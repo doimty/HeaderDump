@@ -13,6 +13,9 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <spawn.h>
+#include <mach-o/dyld.h>
+extern char **environ;
 
 static void HDUsage(void) {
     fprintf(stderr,"HeaderDump %s\n"
@@ -36,7 +39,7 @@ static NSDictionary *HDAppJSON(HDumpApp *app) {
 }
 static NSDictionary *HDImageJSON(HDumpImage *image) {
     uint32_t crypt=0;HDMachOIsEncrypted(image.path,&crypt);
-    return @{@"name":image.name,@"path":image.path,@"kind":image.kind,@"executable":image.hostExecutable?:image.path,@"encrypted":@(crypt!=0),@"cryptid":@(crypt)};
+    return @{@"name":image.name,@"path":image.path,@"kind":image.kind,@"executable":image.hostExecutable?:image.path,@"encrypted":(crypt!=0?@YES:@NO),@"cryptid":@(crypt)};
 }
 static NSString *HDEnclosingApp(NSString *path) {
     NSString *p=path;while(p.length>1){if([p.pathExtension.lowercaseString isEqualToString:@"app"])return p;p=p.stringByDeletingLastPathComponent;}return nil;
@@ -177,12 +180,24 @@ static int HDMain(int argc,const char *argv[]) {
     if(jobs.count)for(HDumpImage *image in images)if(!image.hostExecutable)return HDFail(HDError(65,@"Cannot mix injected app images with local images in one export."));
     NSString *cachePath=cache&&[mode isEqualToString:@"ipsw"]?HDSharedCachePath():nil;
     if(cache&&[mode isEqualToString:@"ipsw"]&&!cachePath)return HDFail(HDError(66,@"dyld_shared_cache_arm64e was not found in the system or Cryptex locations."));
-    // Child cannot pass paths to the supervisor; the complete plan above is inherited read-only by convention.
+    // Worker side: re-executed hdump (never a bare fork(): libobjc aborts a forked child that hits +initialize).
+    // The supervisor passes the resolved output path in argv, so both processes compute the same plan.
+    const char *workerFD=getenv("HDUMP_WORKER_FD");
+    if(workerFD){int fd=atoi(workerFD);unsetenv("HDUMP_WORKER_FD");if(fd<3)return HDFail(HDError(64,@"Invalid worker channel."));int code=0;@try{code=HDDumpWorker(mode,target,output,requests,jobs,cachePath,searchPath,zip,fd);}@catch(NSException *exception){code=HDFail(HDError(70,exception.reason));}close(fd);fflush(NULL);return code;}
+    char self[4096];uint32_t selfSize=sizeof(self);if(_NSGetExecutablePath(self,&selfSize)!=0)return HDFail(HDError(71,@"Cannot resolve hdump executable path."));
+    char *selfReal=realpath(self,NULL);NSString *selfPath=selfReal?@(selfReal):@(self);free(selfReal);
     int channel[2];if(socketpair(AF_UNIX,SOCK_STREAM,0,channel)!=0)return HDFail(HDError(71,@(strerror(errno))));
     fcntl(channel[0],F_SETFD,FD_CLOEXEC);fcntl(channel[1],F_SETFD,FD_CLOEXEC);
-    fflush(NULL);pid_t worker=fork();
-    if(worker<0){close(channel[0]);close(channel[1]);return HDFail(HDError(71,@(strerror(errno))));}
-    if(worker==0){close(channel[0]);int code=0;@try{code=HDDumpWorker(mode,target,output,requests,jobs,cachePath,searchPath,zip,channel[1]);}@catch(NSException *exception){code=HDFail(HDError(70,exception.reason));}close(channel[1]);fflush(NULL);_exit(code);}
+    NSMutableArray<NSString *> *workerArgs=[NSMutableArray arrayWithObjects:selfPath,@"dump",@"--mode",mode,@"-o",output,nil];
+    if(filter)[workerArgs addObjectsFromArray:@[@"--image",filter]];if(zip)[workerArgs addObject:@"--zip"];[workerArgs addObjectsFromArray:@[@"--",target]];
+    size_t argCount=workerArgs.count;char **workerArgv=calloc(argCount+1,sizeof(char *));for(size_t i=0;i<argCount;i++)workerArgv[i]=strdup(workerArgs[i].fileSystemRepresentation);
+    size_t envCount=0;while(environ[envCount])envCount++;char **workerEnv=calloc(envCount+2,sizeof(char *));size_t envOut=0;
+    for(size_t i=0;i<envCount;i++)if(strncmp(environ[i],"HDUMP_WORKER_FD=",16)!=0)workerEnv[envOut++]=environ[i];
+    workerEnv[envOut++]="HDUMP_WORKER_FD=3";workerEnv[envOut]=NULL;
+    posix_spawn_file_actions_t actions;posix_spawn_file_actions_init(&actions);posix_spawn_file_actions_adddup2(&actions,channel[1],3);
+    fflush(NULL);pid_t worker=0;int spawnError=posix_spawn(&worker,self,&actions,NULL,workerArgv,workerEnv);
+    posix_spawn_file_actions_destroy(&actions);for(size_t i=0;i<argCount;i++)free(workerArgv[i]);free(workerArgv);free(workerEnv);
+    if(spawnError!=0){close(channel[0]);close(channel[1]);return HDFail(HDError(71,@(strerror(spawnError))));}
     close(channel[1]);return HDSupervise(worker,channel[0],jobs,runtime?HDRealPath(runtime):@"");
 }
 int main(int argc,const char *argv[]) {
