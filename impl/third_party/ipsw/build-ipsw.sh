@@ -49,7 +49,7 @@ export HD_IPSW_CLANG="$CC" HD_IPSW_SDK="$SDK"
     go build -trimpath -buildmode=exe -ldflags='-s -w -linkmode=external' \
     -o "$work/ipsw" ./cmd/ipsw
 ) >&2
-"$LIPO" -verify_arch arm64 "$work/ipsw"
+"$LIPO" "$work/ipsw" -verify_arch arm64
 "$STRIP" -S -x "$work/ipsw"
 "$LDID" -S"$here/ipsw.entitlements" "$work/ipsw"
 mkdir -p "$here/build"

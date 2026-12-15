@@ -58,7 +58,7 @@ workflows:
           for b in usr/bin/hdump usr/lib/hdump/libhdumpruntime.dylib Applications/HeaderDump.app/HeaderDump; do
             binary="$work/root/$b"
             test -x "$binary"
-            xcrun lipo -verify_arch arm64 arm64e "$binary"
+            xcrun lipo "$binary" -verify_arch arm64 arm64e
             echo "$b: $(xcrun lipo -archs "$binary")"
             for arch in arm64 arm64e; do
               links="$(xcrun otool -arch "$arch" -L "$binary")"
@@ -67,7 +67,7 @@ workflows:
           done
           helper="$work/root/usr/libexec/hdump/ipsw"
           test -x "$helper"
-          xcrun lipo -verify_arch arm64 "$helper"
+          xcrun lipo "$helper" -verify_arch arm64
           echo "ipsw: $(xcrun lipo -archs "$helper")"
           test -s "$work/root/usr/share/doc/com.doimty.headerdump/ipsw.LICENSE"
           grep -Fxq 'Tag: v3.1.600' "$work/root/usr/share/doc/com.doimty.headerdump/ipsw.UPSTREAM"

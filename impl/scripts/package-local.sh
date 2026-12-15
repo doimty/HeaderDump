@@ -89,7 +89,7 @@ chmod 0755 "$stage/Applications/HeaderDump.app/HeaderDump"
 
 if [ "$BUNDLE_IPSW" = 1 ]; then
   install -m 0755 third_party/ipsw/build/ipsw "$stage/usr/libexec/hdump/ipsw"
-  "$LIPO" -verify_arch arm64 "$stage/usr/libexec/hdump/ipsw" >&2
+  "$LIPO" "$stage/usr/libexec/hdump/ipsw" -verify_arch arm64 >&2
   "$LDID" -Sthird_party/ipsw/ipsw.entitlements "$stage/usr/libexec/hdump/ipsw" >&2
   mkdir -p "$stage/usr/share/doc/com.doimty.headerdump"
   install -m 0644 third_party/ipsw/build/LICENSE "$stage/usr/share/doc/com.doimty.headerdump/ipsw.LICENSE"
