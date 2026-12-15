@@ -119,8 +119,17 @@ static BOOL HDCopyContainerOutput(NSString *base,NSString *session,NSError **err
     }
     return [fm removeItemAtPath:base error:error];
 }
-static NSString *const HDRequestsDirectory=@"/var/mobile/Library/Caches/HeaderDump/requests";
-static NSString *const HDTweaksDirectory=@"/Library/MobileSubstrate/DynamicLibraries";
+// The supervisor sees the real root filesystem; tweak and request paths live under jbroot.
+static NSString *HDRequestsDirectoryPath(void){return HDJBPath("/var/mobile/Library/Caches/HeaderDump/requests");}
+static NSString *HDTweaksDirectoryPath(void){
+    // Dopamine/ElleKit read jbroot/usr/lib/TweakInject; MobileSubstrate/DynamicLibraries links there.
+    for(NSString *candidate in @[HDJBPath("/usr/lib/TweakInject")?:@"",HDJBPath("/Library/MobileSubstrate/DynamicLibraries")?:@""]){
+        BOOL dir=NO;if(candidate.length && [NSFileManager.defaultManager fileExistsAtPath:candidate isDirectory:&dir] && dir)return candidate;
+    }
+    return HDJBPath("/usr/lib/TweakInject");
+}
+#define HDRequestsDirectory HDRequestsDirectoryPath()
+#define HDTweaksDirectory HDTweaksDirectoryPath()
 static NSString *const HDTweakName=@"zzzHeaderDumpRuntime";
 static BOOL HDCleanupFrontBoardJob(NSError **error){
     NSFileManager *fm=NSFileManager.defaultManager;NSError *failure=nil;
@@ -146,11 +155,10 @@ static BOOL HDPrepareFrontBoardJob(NSString *bundleID,NSDictionary *job,NSString
     if(!bundleID.length || ![bundleID.lastPathComponent isEqualToString:bundleID]){if(error)*error=HDError(65,@"Invalid FrontBoard bundle identifier.");return NO;}
     id images=[NSJSONSerialization JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding] options:0 error:error];
     if(![images isKindOfClass:NSArray.class]){if(error && !*error)*error=HDError(65,@"Invalid FrontBoard image requests.");return NO;}
-    // These are jbroot paths in the root supervisor, not host /rootfs paths.
     if(![fm createDirectoryAtPath:HDRequestsDirectory withIntermediateDirectories:YES attributes:@{NSFilePosixPermissions:@0755} error:error] || !HDFBSAttributes(HDRequestsDirectory,0755,HD_MOBILE_UID,HD_MOBILE_GID,error))return NO;
     NSString *request=[HDRequestsDirectory stringByAppendingPathComponent:[bundleID stringByAppendingString:@".json"]];
     if(!HDWriteJSON(@{@"token":job[@"token"],@"session":job[@"session"],@"images":images,@"created":@((long long)time(NULL))},request,error) || !HDFBSAttributes(request,0644,HD_MOBILE_UID,HD_MOBILE_GID,error))return NO;
-    if(![fm createDirectoryAtPath:HDTweaksDirectory withIntermediateDirectories:YES attributes:@{NSFilePosixPermissions:@0755} error:error])return NO;
+    BOOL tweakDir=NO;if(![fm fileExistsAtPath:HDTweaksDirectory isDirectory:&tweakDir] || !tweakDir){if(error)*error=HDError(69,[@"Tweak loader directory not found: " stringByAppendingString:HDTweaksDirectory?:@"(jbroot unavailable)"]);return NO;}
     NSString *dylib=[HDTweaksDirectory stringByAppendingPathComponent:[HDTweakName stringByAppendingString:@".dylib"]];
     NSString *filter=[HDTweaksDirectory stringByAppendingPathComponent:[HDTweakName stringByAppendingString:@".plist"]];
     // Copy bytes so even a source symlink produces a regular, independently removable dylib.
