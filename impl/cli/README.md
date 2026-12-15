@@ -12,7 +12,13 @@ Only root/mobile callers are accepted. The root supervisor launches fixed,
 precomputed jobs; output workers permanently drop real/effective/saved UID and GID
 and supplementary groups to mobile:mobile. Direct spawns try the mobile persona
 before dyld initialization, then retry as root if the persona attempt fails.
-No root-owned output is created or repaired by following user-supplied paths.
+Static exports create the empty output directory and `.hdump-decrypted` as mobile,
+then restore root in the supervisor to decrypt encrypted Mach-O images, including
+`.appex`, using `mremap_encrypted` (syscall 489 fallback). New copies are created
+exclusively, owned by mobile:mobile with mode 0644 and cryptid cleared; the mobile
+worker passes those paths to ipsw without launching the target. Fat files select
+the device-compatible arm64e/arm64 slice, also selected with ipsw's `--arch` flag.
+Partial copies are removed on failure.
 
 `--launcher auto|spawn|fbs` defaults to auto; a failed direct spawn falls back to
 FrontBoard for application executables. FrontBoard uses no debug environment:
@@ -39,4 +45,4 @@ Runtime loading can invoke target initializers. Metadata cannot recover stripped
 category names, category-only properties, block/function signatures or Swift-only
 classes; unavailable information is recorded as comments/warnings. Generated
 headers referencing private superclasses or external category owners require
-those declaring headers. ipsw must support `class-dump --headers --output`.
+those declaring headers. ipsw must support `class-dump --headers --output --arch`.

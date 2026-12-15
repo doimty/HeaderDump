@@ -29,10 +29,10 @@ commands = [p for p in root.rglob('*.go')
 if len(commands) != 1:
     raise SystemExit('ipsw: cannot identify the pinned class-dump command')
 text = commands[0].read_text()
-for flag, kind in [('headers', 'Bool'), ('output', 'String')]:
+for flag, kind in [('headers', 'Bool'), ('output', 'String'), ('arch', 'String')]:
     if not re.search(r'\.' + kind + r'\w*\(\s*"' + flag + r'"', text):
         raise SystemExit('ipsw: class-dump no longer provides --' + flag)
-print('ipsw: checked class-dump --headers --output in ' + str(commands[0]), file=sys.stderr)
+print('ipsw: checked class-dump --headers --output --arch in ' + str(commands[0]), file=sys.stderr)
 CHECK_FLAGS
 
 # Upstream's apsd stub names the macOS framework layout (Versions/A), which does not exist on iOS

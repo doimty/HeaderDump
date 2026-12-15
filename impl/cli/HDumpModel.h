@@ -24,6 +24,7 @@ NSArray<HDumpImage *> *HDImagesForApp(HDumpApp *app);
 BOOL HDMachOIsEncrypted(NSString *path, uint32_t *_Nullable cryptID);
 BOOL HDIsMachO(NSString *path);
 BOOL HDInspectMachO(NSString *path, uint32_t *_Nullable fileType, uint32_t *_Nullable cryptID, NSError **error);
+NSString *_Nullable HDMachOArchitecture(NSString *path, NSError **error);
 NSString *_Nullable HDExecutableForBundle(NSString *path);
 NSString *_Nullable HDSharedCachePath(void);
 NSString *_Nullable HDResolveSharedCacheImage(NSString *name);

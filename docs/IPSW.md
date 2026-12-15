@@ -1,8 +1,9 @@
 # ipsw 静态导出与打包
 
 HeaderDump 使用 blacktop/ipsw 生成磁盘 Mach-O 和 dyld shared cache 的 Objective-C
-头文件。它补充运行时导出：静态模式无需启动目标应用，但不能解密 App Store 的加密
-主程序；遇到 `cryptid != 0` 时应使用 `hdump dump --mode runtime`。
+头文件。静态模式无需启动目标应用；App Store 加密主程序及 `.appex` 由 root supervisor
+通过 FairPlay 解密，副本保存到输出目录的 `.hdump-decrypted/`（mobile:mobile、0644、
+`cryptid=0`），再交给 mobile worker 调用 ipsw。需安装 setuid root 的 hdump；解密失败会明确报错。
 
 ## 固定版本与编译
 
@@ -59,7 +60,8 @@ ipsw 的关键构建参数：
 ipsw class-dump /path/to/MachO --headers --output /var/mobile/Documents/HeaderDump/MachO-ipsw
 ```
 
-即 `ipsw class-dump <macho> --headers --output DIR`。共享缓存形式增加第二个
+即 `ipsw class-dump <macho> --headers --output DIR`。CLI 还传入 `--arch arm64e|arm64`，
+确保 fat/universal 文件使用与解密一致的设备兼容 slice。共享缓存形式增加第二个
 位置参数（镜像名称）：
 
 ```sh

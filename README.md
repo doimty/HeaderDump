@@ -4,7 +4,7 @@ RootHide（Dopamine RootHide，iOS 15–16，arm64e）用的 Objective-C 头文�
 
 ## 两种模式
 - **运行时（classdump）**：系统框架/动态库/共享缓存镜像直接在 hdump 内 dlopen 后用 ObjC runtime 生成头文件；App 主程序、内置 Framework、PlugIns 通过启动目标 + 注入 `libhdumpruntime.dylib` 在进程内导出，所以**加密的 App Store 应用也能导**。
-- **ipsw（静态）**：调用内置的 `ipsw class-dump`（blacktop/ipsw，固定版本交叉编译），支持磁盘上的 Mach-O 和 dyld_shared_cache 镜像；加密主程序会提示改用运行时模式。
+- **ipsw（静态）**：调用内置的 `ipsw class-dump`（blacktop/ipsw，固定版本交叉编译），支持磁盘上的 Mach-O 和 dyld_shared_cache 镜像；root supervisor 自动解密 App Store 主程序及 `.appex`，无需启动目标。
 
 ## 命令行
 ```

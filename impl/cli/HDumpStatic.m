@@ -2,6 +2,11 @@
 #import "HDumpFiles.h"
 #import "HDumpModel.h"
 #import "HDumpProcess.h"
+#import "HDumpDecrypt.h"
+#include <errno.h>
+#include <grp.h>
+#include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 NSString *HDLocateIPSW(NSString *searchPath) {
@@ -14,15 +19,52 @@ NSString *HDLocateIPSW(NSString *searchPath) {
         path=HDHostPath(path);if(access(path.fileSystemRepresentation,X_OK)==0)return path;
     }return nil;
 }
+BOOL HDPrepareStaticRequests(NSMutableArray<NSDictionary *> *requests,NSString *output,BOOL supervisor,NSError **error) {
+    NSString *view=HDHostPath(output),*directory=[view stringByAppendingPathComponent:@".hdump-decrypted"];
+    NSFileManager *fm=NSFileManager.defaultManager;
+    if(supervisor){
+        // Output creation uses mobile credentials even though FairPlay needs root afterwards.
+        uid_t uid=geteuid();gid_t gid=getegid(),mobile=HD_MOBILE_GID;BOOL ready=NO;
+        if(uid==0 && (setgroups(1,&mobile)!=0 || setegid(mobile)!=0 || seteuid(HD_MOBILE_UID)!=0)){
+            int saved=errno;seteuid(uid);setegid(gid);if(error)*error=HDError(77,[NSString stringWithFormat:@"Cannot prepare mobile output: %s",strerror(saved)]);return NO;
+        }
+        @try{
+            ready=HDPrepareOutputDirectory(view,error) && [fm createDirectoryAtPath:directory withIntermediateDirectories:NO attributes:@{NSFilePosixPermissions:@0755} error:error];
+        }@finally{
+            if(uid==0 && (seteuid(uid)!=0 || setegid(gid)!=0)){ready=NO;if(error)*error=HDError(77,@"Cannot restore root supervisor credentials for FairPlay decryption.");}
+        }
+        if(!ready)return NO;
+    }
+    for(NSString *path in @[view,directory]){
+        struct stat st;
+        if(lstat(path.fileSystemRepresentation,&st)!=0 || !S_ISDIR(st.st_mode) || st.st_uid!=HD_MOBILE_UID || st.st_gid!=HD_MOBILE_GID){if(error)*error=HDError(73,@"Static output must be a mobile:mobile directory without a final symlink.");return NO;}
+    }
+    // Before the worker runs, only the supervisor's scratch directory may be present.
+    NSArray *entries=[fm contentsOfDirectoryAtPath:view error:error];if(!entries)return NO;
+    if(entries.count!=1 || ![entries[0] isEqualToString:@".hdump-decrypted"]){if(error)*error=HDError(73,@"Static output changed before the worker started; choose a new -o directory.");return NO;}
+    for(NSUInteger i=0;i<requests.count;i++){
+        NSDictionary *request=requests[i];NSString *path=request[@"path"];uint32_t crypt=0;
+        if(!HDInspectMachO(path,NULL,&crypt,error))return NO;if(!crypt)continue;
+        NSString *copy=[directory stringByAppendingPathComponent:[request[@"output"] lastPathComponent]];
+        if(supervisor && !HDDecryptMachO(path,copy,error))return NO;
+        struct stat st;
+        if(lstat(copy.fileSystemRepresentation,&st)!=0 || !S_ISREG(st.st_mode) || st.st_uid!=HD_MOBILE_UID || st.st_gid!=HD_MOBILE_GID || (st.st_mode&0777)!=0644){if(error)*error=HDError(65,[NSString stringWithFormat:@"FairPlay decryption failed for %@: the root supervisor did not provide a mobile-owned 0644 copy.",path]);return NO;}
+        if(!HDInspectMachO(copy,NULL,&crypt,error))return NO;
+        if(crypt){if(error)*error=HDError(65,[NSString stringWithFormat:@"FairPlay decryption failed for %@: the copy still has cryptid=%u.",path,crypt]);return NO;}
+        NSMutableDictionary *prepared=[request mutableCopy];prepared[@"path"]=HDRealPath(copy);requests[i]=prepared;
+    }
+    return YES;
+}
 BOOL HDStaticDump(NSString *tool,NSArray<NSDictionary *> *requests,NSString *cache,NSError **error) {
     NSUInteger done=0;
     for(NSDictionary *request in requests){
         NSString *path=request[@"path"],*output=HDHostPath(request[@"output"]);
         HDSetProgress(done,requests.count,path.lastPathComponent);
-        if(!cache){uint32_t crypt=0;if(!HDInspectMachO(path,NULL,&crypt,error))return NO;if(crypt){if(error)*error=HDError(65,[NSString stringWithFormat:@"%@ is encrypted (cryptid=%u). Use --mode runtime.",path,crypt]);return NO;}}
+        if(!cache){uint32_t crypt=0;if(!HDInspectMachO(path,NULL,&crypt,error))return NO;if(crypt){if(error)*error=HDError(65,[NSString stringWithFormat:@"FairPlay decryption failed for %@: encrypted input reached the worker (cryptid=%u).",path,crypt]);return NO;}}
         NSMutableArray *args=[NSMutableArray arrayWithObject:@"class-dump"];
         [args addObject:cache?HDHostPath(cache):HDHostPath(path)];
         if(cache)[args addObject:path.lastPathComponent];
+        else{NSString *architecture=HDMachOArchitecture(path,error);if(!architecture)return NO;[args addObjectsFromArray:@[@"--arch",architecture]];}
         // The build script validates these flags against the pinned source before packaging.
         [args addObjectsFromArray:@[@"--headers",@"--output",output]];
         NSArray *env=@[@"PATH=/usr/bin:/bin",@"HOME=/var/mobile",@"USER=mobile",@"LOGNAME=mobile",@"TERM=dumb",@"NO_COLOR=1"];

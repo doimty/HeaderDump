@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #import "HDumpModel.h"
 #import "HDumpFiles.h"
+#import "HDumpDecrypt.h"
 #import <mach-o/fat.h>
 #import <libkern/OSByteOrder.h>
 #import <fcntl.h>
@@ -32,7 +33,7 @@ static NSString *HDCanonicalExistingPath(NSString *path) {
 }
 
 // Bound every read to its slice, including load commands in fat files. Fail closed.
-BOOL HDInspectMachO(NSString *path,uint32_t *fileType,uint32_t *cryptID,NSError **error) {
+static BOOL HDInspectMachOSlice(NSString *path,uint32_t *fileType,uint32_t *cryptID,NSString **architecture,NSError **error) {
     if(fileType)*fileType=0;if(cryptID)*cryptID=0;
     int fd=open(HDHostPath(path).fileSystemRepresentation,O_RDONLY|O_CLOEXEC);
     struct stat st;BOOL ok=NO;uint64_t base=0,size=0;uint32_t magic=0;
@@ -59,8 +60,8 @@ BOOL HDInspectMachO(NSString *path,uint32_t *fileType,uint32_t *cryptID,NSError 
                 cpu=swap?OSSwapInt32(b.cputype):b.cputype;sub=swap?OSSwapInt32(b.cpusubtype):b.cpusubtype;
                 slice=swap?OSSwapInt32(b.offset):b.offset;n=swap?OSSwapInt32(b.size):b.size;
             }
-            int rank=((sub & ~CPU_SUBTYPE_MASK)==CPU_SUBTYPE_ARM64E)?2:1;
-            if(cpu==CPU_TYPE_ARM64 && rank>best) {if(slice>(uint64_t)st.st_size || n>(uint64_t)st.st_size-slice || n<28)goto finish;base=slice;size=n;best=rank;found=YES;}
+            int rank=HDArm64SliceRank((uint32_t)sub);
+            if(cpu==CPU_TYPE_ARM64 && rank>0 && rank>best) {if(slice>(uint64_t)st.st_size || n>(uint64_t)st.st_size-slice || n<28)goto finish;base=slice;size=n;best=rank;found=YES;}
         }
         if(!found || pread(fd,&magic,4,(off_t)base)!=4)goto finish;
     }
@@ -92,6 +93,7 @@ BOOL HDInspectMachO(NSString *path,uint32_t *fileType,uint32_t *cryptID,NSError 
             cursor+=len;
         }
         if(cursor!=limit)goto finish;
+        if(architecture){uint32_t sub=swap?OSSwapInt32(h.cpusubtype):(uint32_t)h.cpusubtype;*architecture=(sub & ~CPU_SUBTYPE_MASK)==CPU_SUBTYPE_ARM64E?@"arm64e":@"arm64";}
         if(fileType)*fileType=swap?OSSwapInt32(h.filetype):h.filetype;
         if(cryptID)*cryptID=encrypted;ok=YES;
     }
@@ -99,6 +101,12 @@ finish:
     if(fd>=0)close(fd);
     if(!ok && error)*error=HDError(65,[NSString stringWithFormat:@"Cannot read a valid arm64 Mach-O: %@",path]);
     return ok;
+}
+BOOL HDInspectMachO(NSString *path,uint32_t *fileType,uint32_t *cryptID,NSError **error) {
+    return HDInspectMachOSlice(path,fileType,cryptID,NULL,error);
+}
+NSString *HDMachOArchitecture(NSString *path,NSError **error) {
+    NSString *architecture=nil;return HDInspectMachOSlice(path,NULL,NULL,&architecture,error)?architecture:nil;
 }
 BOOL HDMachOIsEncrypted(NSString *path,uint32_t *cryptID) {
     uint32_t value=0;BOOL ok=HDInspectMachO(path,NULL,&value,NULL);if(cryptID)*cryptID=value;return ok && value!=0;

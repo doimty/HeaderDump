@@ -63,7 +63,9 @@ Works on encrypted App Store apps because classes are read from the live process
 - Mach-O on disk: `ipsw class-dump <macho> --headers --output DIR` (check the real flags of the pinned ipsw version).
 - Shared cache image: `ipsw class-dump <dsc path> <ImageName> --headers --output DIR`; dsc path
   /System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e (or /private/preboot/Cryptexes/OS/... on iOS 16).
-- Refuse an encrypted main executable (cryptid != 0) with a clear message suggesting runtime mode.
+- Encrypted on-disk images (including .appex) are decrypted by the root supervisor with
+  mremap_encrypted before the mobile worker runs ipsw; copies live in <out>/.hdump-decrypted
+  as mobile:mobile, mode 0644, with cryptid cleared. No target process is launched.
 
 ## App (HeaderDump.app)
 UIKit Swift, MntKit Theme/NavyUI look (cards, glass, brand colour from the app icon — make a simple icon:

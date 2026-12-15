@@ -100,11 +100,12 @@ static BOOL HDInjectedResults(NSDictionary *job,NSMutableArray *results,NSError 
     if(![marker[@"ok"] isKindOfClass:NSNumber.class] || ![marker[@"ok"] boolValue] || ![summary[@"ok"] isKindOfClass:NSNumber.class] || ![summary[@"ok"] boolValue] || ![summary[@"images"] isKindOfClass:NSArray.class] || [summary[@"images"] count]!=[job[@"requests"] count]){if(error)*error=HDError(70,[summary[@"error"] isKindOfClass:NSString.class]?summary[@"error"]:@"Runtime failed.");return NO;}
     [results addObjectsFromArray:summary[@"images"]];return YES;
 }
-static int HDDumpWorker(NSString *mode,NSString *target,NSString *output,NSArray *requests,NSArray *jobs,NSString *cachePath,NSString *searchPath,BOOL zip,int channel) {
+static int HDDumpWorker(NSString *mode,NSString *target,NSString *output,NSMutableArray *requests,NSArray *jobs,NSString *cachePath,NSString *searchPath,BOOL zip,int channel) {
     NSError *error=nil;
     if(!HDSetMobileCredentials(&error))return HDFail(error);
     NSString *view=HDHostPath(output);
-    if(!HDPrepareOutputDirectory(view,&error))return HDFail(error);
+    if([mode isEqualToString:@"ipsw"] && !cachePath){if(!HDPrepareStaticRequests(requests,output,NO,&error))return HDFail(error);}
+    else if(!HDPrepareOutputDirectory(view,&error))return HDFail(error);
     NSMutableArray *results=[NSMutableArray array],*skipped=[NSMutableArray array];
     if([mode isEqualToString:@"ipsw"]){
         NSString *tool=HDLocateIPSW(searchPath);
@@ -120,7 +121,7 @@ static int HDDumpWorker(NSString *mode,NSString *target,NSString *output,NSArray
                 // App extensions cannot be launched through FrontBoard and RootHide blocks direct spawn;
                 // skip them so the main app's headers are still delivered.
                 if([job[@"executable"] rangeOfString:@".appex/"].location==NSNotFound)return HDFail(error);
-                fprintf(stderr,"WARN skipped extension %s: %s\n",HDProtocolText([job[@"executable"] lastPathComponent]).UTF8String,HDProtocolText(error.localizedDescription?:@"failed").UTF8String);fflush(stderr);
+                fprintf(stderr,"WARN skipped extension %s: %s; --mode ipsw can dump extensions\n",HDProtocolText([job[@"executable"] lastPathComponent]).UTF8String,HDProtocolText(error.localizedDescription?:@"failed").UTF8String);fflush(stderr);
                 [skipped addObject:@{@"executable":job[@"executable"],@"error":error.localizedDescription?:@"failed"}];error=nil;
             }
             HDSetProgress([job[@"base"] unsignedIntegerValue]+[job[@"requests"] count],requests.count,[job[@"executable"] lastPathComponent]);
@@ -177,7 +178,6 @@ static int HDMain(int argc,const char *argv[]) {
     BOOL cache=NO;NSArray<HDumpImage *> *images=HDTargetImages(target,&cache,&error);if(!images)return HDFail(error);
     if(filter){NSMutableArray *selected=[NSMutableArray array];for(HDumpImage *image in images)if([image.name isEqualToString:filter]||[image.path isEqualToString:filter]||[image.path.lastPathComponent isEqualToString:filter])[selected addObject:image];if(selected.count!=1)return HDFail(HDError(64,@"--image must match exactly one image name or full image path."));images=selected;}
     if(!images.count)return HDFail(HDError(66,@"Target contains no readable Mach-O images."));
-    if([mode isEqualToString:@"ipsw"] && !cache)for(HDumpImage *image in images){uint32_t crypt=0;if(!HDInspectMachO(image.path,NULL,&crypt,&error))return HDFail(error);if(crypt)return HDFail(HDError(65,[NSString stringWithFormat:@"%@ is encrypted (cryptid=%u). Use --mode runtime.",image.name,crypt]));}
     if(!output)output=HDDefaultOutputPath(target.lastPathComponent.stringByDeletingPathExtension,mode);
     if(!output.isAbsolutePath)output=[NSFileManager.defaultManager.currentDirectoryPath stringByAppendingPathComponent:output];
     output=HDRealPath(HDHostPath(output.stringByStandardizingPath));
@@ -196,6 +196,7 @@ static int HDMain(int argc,const char *argv[]) {
     // The supervisor passes the resolved output path in argv, so both processes compute the same plan.
     const char *workerFD=getenv("HDUMP_WORKER_FD");
     if(workerFD){int fd=atoi(workerFD);unsetenv("HDUMP_WORKER_FD");if(fd<3)return HDFail(HDError(64,@"Invalid worker channel."));int code=0;@try{code=HDDumpWorker(mode,target,output,requests,jobs,cachePath,searchPath,zip,fd);}@catch(NSException *exception){code=HDFail(HDError(70,exception.reason));}close(fd);fflush(NULL);return code;}
+    if([mode isEqualToString:@"ipsw"] && !cache && !HDPrepareStaticRequests(requests,output,YES,&error))return HDFail(error);
     char self[4096];uint32_t selfSize=sizeof(self);if(_NSGetExecutablePath(self,&selfSize)!=0)return HDFail(HDError(71,@"Cannot resolve hdump executable path."));
     char *selfReal=realpath(self,NULL);NSString *selfPath=selfReal?@(selfReal):@(self);free(selfReal);
     int channel[2];if(socketpair(AF_UNIX,SOCK_STREAM,0,channel)!=0)return HDFail(HDError(71,@(strerror(errno))));
