@@ -78,7 +78,7 @@ static int HDSpawn(NSString *tool,NSArray<NSString *> *arguments,NSArray<NSStrin
     if(!rc)rc=posix_spawn_file_actions_addopen(&actions,STDERR_FILENO,"/dev/null",O_WRONLY,0);
     if(!rc)rc=posix_spawn(pid,tool.fileSystemRepresentation,&actions,&attr,argv,env);
     posix_spawn_file_actions_destroy(&actions);posix_spawnattr_destroy(&attr);
-    if(usePersona&&(rc==EPERM||rc==EINVAL||rc==ENOTSUP||rc==ESRCH)){fprintf(stderr,"hdump: persona spawn refused (%s), retrying as root\n",strerror(rc));continue;}
+    if(usePersona&&rc){fprintf(stderr,"hdump: persona spawn failed (%d: %s), retrying as root\n",rc,strerror(rc));continue;}
     break;
     }
     if(!rc&&injected&&kill(*pid,SIGCONT)!=0){rc=errno;HDKill(*pid);int status;while(waitpid(*pid,&status,0)<0&&errno==EINTR){}}
