@@ -50,16 +50,15 @@ BOOL HDLaunchAppViaFBS(NSString *bundleID,NSDictionary<NSString *,NSString *> *e
     if(!cls || ![cls respondsToSelector:shared]){if(error)*error=HDError(69,@"FrontBoardServices is unavailable.");return NO;}
     id service=((id(*)(id,SEL))objc_msgSend)(cls,shared);
     if(!service || ![service respondsToSelector:open] || ![service respondsToSelector:port]){if(error)*error=HDError(69,@"FBSSystemService does not support openApplication.");return NO;}
-    // A running instance would ignore the debug environment; kill it first.
+    // A fresh process is needed for the runtime constructor and tweak-loader filter.
     pid_t old=HDFBSPid(service,bundleID);
     if(old>0){kill(old,SIGKILL);for(int i=0;i<60 && kill(old,0)==0;i++)HDSleepMS(50);}
-    NSDictionary *debug=@{
+    NSMutableDictionary *options=[@{
+        HDFBSKey(lib,"FBSOpenApplicationOptionKeyUnlockDevice",@"__UnlockDevice"):@YES,
+    } mutableCopy];
+    if(environment.count)options[HDFBSKey(lib,"FBSOpenApplicationOptionKeyDebuggingOptions",@"__DebugOptions")]=@{
         HDFBSKey(lib,"FBSDebugOptionKeyEnvironment",@"__Environment"):environment,
         HDFBSKey(lib,"FBSDebugOptionKeyArguments",@"__Arguments"):@[],
-    };
-    NSDictionary *options=@{
-        HDFBSKey(lib,"FBSOpenApplicationOptionKeyDebuggingOptions",@"__DebugOptions"):debug,
-        HDFBSKey(lib,"FBSOpenApplicationOptionKeyUnlockDevice",@"__UnlockDevice"):@YES,
     };
     mach_port_t client=((mach_port_t(*)(id,SEL))objc_msgSend)(service,port);
     dispatch_semaphore_t done=dispatch_semaphore_create(0);__block NSError *launchError=nil;

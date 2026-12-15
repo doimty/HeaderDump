@@ -119,27 +119,77 @@ static BOOL HDCopyContainerOutput(NSString *base,NSString *session,NSError **err
     }
     return [fm removeItemAtPath:base error:error];
 }
-static BOOL HDRunFrontBoardJob(NSString *bundleID,NSDictionary *job,NSString *runtime,NSString *json,NSError **error){
-    if(hdSignal){if(error)*error=HDError(128+hdSignal,@"Export interrupted.");return NO;}
-    NSDictionary *environment=@{@"DYLD_INSERT_LIBRARIES":runtime,@"HDUMP_OUT":job[@"session"],@"HDUMP_IMAGES":json,@"HDUMP_TOKEN":job[@"token"],@"HDUMP_CONTAINER_OUT":@"1"};
-    pid_t pid=0;if(!HDLaunchAppViaFBS(bundleID,environment,&pid,error))return NO;
-    NSString *container=nil,*base=nil;double end=HDClock()+30,exitedAt=0;BOOL finished=NO;
-    for(;;){
-        if(hdSignal)break;
-        if(!container)container=HDAppDataContainer(bundleID);
-        if(container){
-            base=HDHostPath([container stringByAppendingPathComponent:[NSString stringWithFormat:@"tmp/hdump-%@",job[@"token"]]]);
-            if([NSFileManager.defaultManager fileExistsAtPath:[base stringByAppendingPathComponent:@"session/done.json"]]){finished=YES;break;}
+static NSString *const HDRequestsDirectory=@"/var/mobile/Library/Caches/HeaderDump/requests";
+static NSString *const HDTweaksDirectory=@"/Library/MobileSubstrate/DynamicLibraries";
+static NSString *const HDTweakName=@"zzzHeaderDumpRuntime";
+static BOOL HDCleanupFrontBoardJob(NSError **error){
+    NSFileManager *fm=NSFileManager.defaultManager;NSError *failure=nil;
+    for(NSString *directory in @[HDRequestsDirectory,HDTweaksDirectory]){
+        struct stat st;
+        if(lstat(directory.fileSystemRepresentation,&st)!=0){if(errno!=ENOENT && !failure)failure=HDError(74,@(strerror(errno)));continue;}
+        NSError *readError=nil;NSArray *leaves=[fm contentsOfDirectoryAtPath:directory error:&readError];
+        if(!leaves){if(!failure)failure=readError;continue;}
+        for(NSString *leaf in leaves){
+            if([directory isEqualToString:HDTweaksDirectory] && ![leaf hasPrefix:[HDTweakName stringByAppendingString:@"."]])continue;
+            NSError *removeError=nil;
+            if(![fm removeItemAtPath:[directory stringByAppendingPathComponent:leaf] error:&removeError] && !failure)failure=removeError;
         }
-        double now=HDClock();
-        if(pid>0 && !exitedAt && kill(pid,0)<0 && errno==ESRCH)exitedAt=now;
-        if(exitedAt && now-exitedAt>=1){finished=YES;break;}
-        if(now>=end)break;
-        struct timespec delay={.tv_sec=0,.tv_nsec=50000000};nanosleep(&delay,NULL);
     }
-    if(pid>0)kill(pid,SIGKILL);
-    if(hdSignal || !finished){if(error)*error=HDError(hdSignal?128+hdSignal:124,hdSignal?@"Export interrupted.":@"FrontBoard-launched app did not finish");return NO;}
-    return HDCopyContainerOutput(base,HDHostPath(job[@"session"]),error);
+    if(failure && error)*error=failure;return failure==nil;
+}
+static BOOL HDFBSAttributes(NSString *path,mode_t mode,uid_t uid,gid_t gid,NSError **error){
+    if(chown(path.fileSystemRepresentation,uid,gid)==0 && chmod(path.fileSystemRepresentation,mode)==0)return YES;
+    if(error)*error=HDError(74,@(strerror(errno)));return NO;
+}
+static BOOL HDPrepareFrontBoardJob(NSString *bundleID,NSDictionary *job,NSString *runtime,NSString *json,NSError **error){
+    NSFileManager *fm=NSFileManager.defaultManager;
+    if(!bundleID.length || ![bundleID.lastPathComponent isEqualToString:bundleID]){if(error)*error=HDError(65,@"Invalid FrontBoard bundle identifier.");return NO;}
+    id images=[NSJSONSerialization JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding] options:0 error:error];
+    if(![images isKindOfClass:NSArray.class]){if(error && !*error)*error=HDError(65,@"Invalid FrontBoard image requests.");return NO;}
+    // These are jbroot paths in the root supervisor, not host /rootfs paths.
+    if(![fm createDirectoryAtPath:HDRequestsDirectory withIntermediateDirectories:YES attributes:@{NSFilePosixPermissions:@0755} error:error] || !HDFBSAttributes(HDRequestsDirectory,0755,HD_MOBILE_UID,HD_MOBILE_GID,error))return NO;
+    NSString *request=[HDRequestsDirectory stringByAppendingPathComponent:[bundleID stringByAppendingString:@".json"]];
+    if(!HDWriteJSON(@{@"token":job[@"token"],@"session":job[@"session"],@"images":images,@"created":@((long long)time(NULL))},request,error) || !HDFBSAttributes(request,0644,HD_MOBILE_UID,HD_MOBILE_GID,error))return NO;
+    if(![fm createDirectoryAtPath:HDTweaksDirectory withIntermediateDirectories:YES attributes:@{NSFilePosixPermissions:@0755} error:error])return NO;
+    NSString *dylib=[HDTweaksDirectory stringByAppendingPathComponent:[HDTweakName stringByAppendingString:@".dylib"]];
+    NSString *filter=[HDTweaksDirectory stringByAppendingPathComponent:[HDTweakName stringByAppendingString:@".plist"]];
+    // Copy bytes so even a source symlink produces a regular, independently removable dylib.
+    NSData *library=[NSData dataWithContentsOfFile:HDHostPath(runtime) options:0 error:error];
+    if(!library || ![library writeToFile:dylib options:NSDataWritingAtomic error:error] || !HDFBSAttributes(dylib,0644,0,0,error))return NO;
+    NSData *plist=[NSPropertyListSerialization dataWithPropertyList:@{@"Filter":@{@"Bundles":@[bundleID]}} format:NSPropertyListXMLFormat_v1_0 options:0 error:error];
+    return plist && [plist writeToFile:filter options:NSDataWritingAtomic error:error] && HDFBSAttributes(filter,0644,0,0,error);
+}
+static BOOL HDRunFrontBoardJob(NSString *bundleID,NSDictionary *job,NSString *runtime,NSString *json,NSError **error){
+    pid_t pid=0;BOOL ok=NO;
+    @try{
+        if(!HDCleanupFrontBoardJob(error))return NO;
+        if(hdSignal){if(error)*error=HDError(128+hdSignal,@"Export interrupted.");return NO;}
+        if(!HDPrepareFrontBoardJob(bundleID,job,runtime,json,error))return NO;
+        if(hdSignal){if(error)*error=HDError(128+hdSignal,@"Export interrupted.");return NO;}
+        if(!HDLaunchAppViaFBS(bundleID,@{},&pid,error))return NO;
+        NSString *container=nil,*base=nil;double end=HDClock()+30,exitedAt=0;BOOL finished=NO;
+        for(;;){
+            if(hdSignal)break;
+            if(!container)container=HDAppDataContainer(bundleID);
+            if(container){
+                base=HDHostPath([container stringByAppendingPathComponent:[NSString stringWithFormat:@"tmp/hdump-%@",job[@"token"]]]);
+                if([NSFileManager.defaultManager fileExistsAtPath:[base stringByAppendingPathComponent:@"session/done.json"]]){finished=YES;break;}
+            }
+            double now=HDClock();
+            if(pid>0 && !exitedAt && kill(pid,0)<0 && errno==ESRCH)exitedAt=now;
+            if(exitedAt && now-exitedAt>=1){finished=YES;break;}
+            if(now>=end)break;
+            struct timespec delay={.tv_sec=0,.tv_nsec=50000000};nanosleep(&delay,NULL);
+        }
+        if(pid>0){kill(pid,SIGKILL);pid=0;}
+        if(hdSignal || !finished){if(error)*error=HDError(hdSignal?128+hdSignal:124,hdSignal?@"Export interrupted.":@"FrontBoard-launched app did not finish");return NO;}
+        ok=HDCopyContainerOutput(base,HDHostPath(job[@"session"]),error);
+    }@finally{
+        if(pid>0)kill(pid,SIGKILL);
+        NSError *cleanupError=nil;
+        if(!HDCleanupFrontBoardJob(&cleanupError)){if(error && !*error)*error=cleanupError;ok=NO;}
+    }
+    return ok;
 }
 typedef struct {int32_t code;char message[1024];} HDReply;
 BOOL HDRequestInjectedJob(int channel,NSUInteger index,NSDictionary *job,NSError **error){
