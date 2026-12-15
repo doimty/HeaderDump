@@ -21,5 +21,5 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 BOOL HDIdentifier(NSString *name);
 NSString *HDComment(NSString *text);
-nullable NSString *HDDemangle(NSString *name);
+NSString *_Nullable HDDemangle(NSString *name);
 NS_ASSUME_NONNULL_END

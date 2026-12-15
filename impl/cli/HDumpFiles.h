@@ -8,13 +8,13 @@ NS_ASSUME_NONNULL_BEGIN
 NSError *HDError(NSInteger code, NSString *message);
 NSString *HDHostPath(NSString *logicalPath);
 NSString *HDRealPath(NSString *viewPath);
-nullable NSString *HDJBPath(const char *logicalPath);
+NSString *_Nullable HDJBPath(const char *logicalPath);
 NSString *HDSafeName(NSString *name);
 NSString *HDDefaultOutputPath(NSString *name, NSString *mode);
 BOOL HDPrepareOutputDirectory(NSString *path, NSError **error);
 BOOL HDSetMobileCredentials(NSError **error);
 BOOL HDWriteJSON(id object, NSString *path, NSError **error);
-nullable id HDReadJSON(NSString *path);
+id _Nullable HDReadJSON(NSString *path);
 BOOL HDWriteZipForDirectory(NSString *directory, NSString *_Nullable *_Nullable zipPath, NSError **error);
 NSString *HDProtocolText(NSString *text);
 void HDSetProgress(NSUInteger done, NSUInteger total, NSString *item);
