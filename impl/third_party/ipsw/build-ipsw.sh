@@ -35,6 +35,15 @@ for flag, kind in [('headers', 'Bool'), ('output', 'String')]:
 print('ipsw: checked class-dump --headers --output in ' + str(commands[0]), file=sys.stderr)
 CHECK_FLAGS
 
+# Upstream's apsd stub names the macOS framework layout (Versions/A), which does not exist on iOS
+# and makes dyld abort at launch. Point it at the flat iOS framework binary.
+tbd="$work/src/internal/apsd/ApplePushService.tbd"
+if [ -f "$tbd" ]; then
+  sed -i.bak "s#ApplePushService.framework/Versions/A/ApplePushService#ApplePushService.framework/ApplePushService#" "$tbd"
+  rm -f "$tbd.bak"
+  ! grep -q 'Versions/A' "$tbd"
+fi
+
 # A wrapper keeps SDK paths with spaces intact and also covers Go's external linker.
 cat > "$work/ios-clang" <<'CLANG'
 #!/bin/bash
@@ -50,6 +59,10 @@ export HD_IPSW_CLANG="$CC" HD_IPSW_SDK="$SDK"
     -o "$work/ipsw" ./cmd/ipsw
 ) >&2
 "$LIPO" "$work/ipsw" -verify_arch arm64
+# iOS frameworks are flat bundles; any Versions/ load command would abort in dyld.
+if otool -L "$work/ipsw" | grep -q '\.framework/Versions/'; then
+  otool -L "$work/ipsw" >&2; echo 'ipsw: links a macOS-layout framework' >&2; exit 1
+fi
 "$STRIP" -S -x "$work/ipsw"
 "$LDID" -S"$here/ipsw.entitlements" "$work/ipsw"
 mkdir -p "$here/build"
