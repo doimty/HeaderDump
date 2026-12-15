@@ -115,7 +115,7 @@ static void HDWalkApps(NSString *directory, NSMutableArray<HDumpApp *> *result, 
     NSFileManager *fm = NSFileManager.defaultManager;
     BOOL isDir = NO;
     if (![fm fileExistsAtPath:view isDirectory:&isDir] || !isDir) return;
-    NSArray<NSString *> *entries = [fm contentsOfDirectoryAtPath:view error:nil];
+    NSArray<NSString *> *entries = [[fm contentsOfDirectoryAtPath:view error:nil] sortedArrayUsingSelector:@selector(compare:)];
     for (NSString *entry in entries) {
         if ([entry hasPrefix:@"."]) continue;
         NSString *candidate = [view stringByAppendingPathComponent:entry];

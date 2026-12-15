@@ -34,9 +34,15 @@ static NSString *HDProperty(objc_property_t property,HDTypeDecoder *decoder,BOOL
     if(![flags containsObject:@"readonly"])[flags addObject:@"readwrite"];
     NSUInteger ownership=0;
     for(NSString *flag in @[@"copy",@"strong",@"weak"])if([flags containsObject:flag])ownership++;
-    if(ownership>1){[flags removeObject:@"strong"];[flags removeObject:@"weak"];if(![flags containsObject:@"copy"])[flags addObject:@"strong"];[decoder.warnings addObject:@"Conflicting property ownership attributes; selected one."];}
+    if(ownership>1){[flags removeObject:@"strong"];[flags removeObject:@"weak"];if(![flags containsObject:@"copy"])[flags addObject:@"strong"];[decoder warn:@"Conflicting property ownership attributes; selected one."];}
     if(!ownership)[flags addObject:@"assign"];
-    if([type.kind isEqualToString:@"array"] || [type.kind isEqualToString:@"bitfield"] || [type.base isEqualToString:@"void"]){type=[HDType new];[decoder.warnings addObject:@"Invalid property type replaced by void *. "];}
+    if([type.kind isEqualToString:@"array"] || [type.kind isEqualToString:@"bitfield"] || [type.base isEqualToString:@"void"]){type=[HDType new];[decoder warn:@"Invalid property type replaced by void *. "];}
+    if(!type.objectType){
+        if([flags containsObject:@"copy"] || [flags containsObject:@"strong"] || [flags containsObject:@"weak"])[decoder warn:@"Object ownership attribute on a non-object property; used assign."];
+        [flags removeObject:@"copy"];[flags removeObject:@"strong"];[flags removeObject:@"weak"];
+        if(![flags containsObject:@"assign"])[flags addObject:@"assign"];
+    }
+    flags=[[NSOrderedSet orderedSetWithArray:flags].array mutableCopy];
     return [NSString stringWithFormat:@"@property%@ %@;%@\n",flags.count?[NSString stringWithFormat:@" (%@)",[flags componentsJoinedByString:@", "]]:@"",[type declaration:name],dynamic?@" // @dynamic":@""];
 }
 static NSString *HDMethod(SEL sel,const char *encoding,Method method,BOOL instance,HDTypeDecoder *decoder) {
@@ -46,7 +52,7 @@ static NSString *HDMethod(SEL sel,const char *encoding,Method method,BOOL instan
     if(!selector.length || arguments>256 || (arguments && ![selector hasSuffix:@":"]))return @"";
     for(NSUInteger i=0;i<(arguments?:1);i++)if(!HDIdentifier(labels[i]))return @"";
     NSArray<HDType *> *types=[decoder decodeMethod:method?method_getTypeEncoding(method):encoding];
-    if(types.count!=arguments+3){[decoder.warnings addObject:[@"Inconsistent signature for " stringByAppendingString:selector]];return @"";}
+    if(types.count!=arguments+3){[decoder warn:[@"Inconsistent signature for " stringByAppendingString:selector]];return @"";}
     HDType *result=types[0];
     NSMutableString *line=[NSMutableString stringWithFormat:@"%c (%@)",instance?'-':'+',result.abstractType];
     if(!arguments)[line appendString:selector];
@@ -181,15 +187,15 @@ NSDictionary *HDGenerateHeaders(NSString *image,NSString *directory,NSError **er
     }free(names);
     NSSet *local=[NSSet setWithArray:classes.allKeys];
     for(NSString *name in [classes.allKeys sortedArrayUsingSelector:@selector(compare:)]){
-        @autoreleasepool {@try{bodies[[name stringByAppendingString:@".h"]]=HDClassHeader(classes[name],decoder,protocols,local);}@catch(NSException *exception){[skipped addObject:name];[decoder.warnings addObject:HDComment(exception.reason?:@"Class metadata exception.")];}}
+        @autoreleasepool {@try{bodies[[name stringByAppendingString:@".h"]]=HDClassHeader(classes[name],decoder,protocols,local);}@catch(NSException *exception){[skipped addObject:name];[decoder warn:HDComment(exception.reason?:@"Class metadata exception.")];}}
     }
-    unsigned externalCount=0;Class *external=objc_copyClassList(&externalCount);
+    unsigned externalCount=0;Class __unsafe_unretained *external=objc_copyClassList(&externalCount);
     for(unsigned i=0;external && i<MIN(externalCount,1000000u);i++){
         NSString *name=HDString(class_getName(external[i]));if([local containsObject:name])continue;
         @autoreleasepool {@try{
             NSString *body=HDExternalCategories(external[i],image,decoder);
             if(body)bodies[[name stringByAppendingString:@"+Categories.h"]]=body;
-        }@catch(NSException *exception){[decoder.warnings addObject:HDComment(exception.reason?:@"Category metadata exception.")];}}
+        }@catch(NSException *exception){[decoder warn:HDComment(exception.reason?:@"Category metadata exception.")];}}
     }
     free(external);
     // Adopted protocols plus protocols physically residing in this image, where dladdr can attribute them.
@@ -204,7 +210,7 @@ NSDictionary *HDGenerateHeaders(NSString *image,NSString *directory,NSError **er
         NSMutableSet *pending=[NSMutableSet setWithArray:protocols.allKeys];[pending minusSet:processed];if(!pending.count)break;
         for(NSString *name in [pending.allObjects sortedArrayUsingSelector:@selector(compare:)]){
             @try{bodies[[name stringByAppendingString:@"-Protocol.h"]]=HDProtocolHeader(protocols[name],decoder);}
-            @catch(NSException *exception){[decoder.warnings addObject:[NSString stringWithFormat:@"Protocol %@: %@",name,HDComment(exception.reason?:@"Metadata exception")]];}
+            @catch(NSException *exception){[decoder warn:[NSString stringWithFormat:@"Protocol %@: %@",name,HDComment(exception.reason?:@"Metadata exception")]];}
             [processed addObject:name];
         }
     }

@@ -51,16 +51,20 @@ NSString *HDDemangle(NSString *name) {
 - (instancetype)init {
     if((self=[super init])){_definitions=[NSMutableDictionary dictionary];_tags=[NSMutableDictionary dictionary];_order=[NSMutableArray array];_classes=[NSMutableSet set];_protocols=[NSMutableSet set];_warnings=[NSMutableArray array];}return self;
 }
+- (void)warn:(NSString *)message {
+    if(self.warnings.count<256)[self.warnings addObject:message];
+    else if(self.warnings.count==256)[self.warnings addObject:@"Further metadata warnings suppressed."];
+}
 - (NSString *)quoted:(const char **)cursor end:(const char *)end {
     if(*cursor>=end || **cursor!='"')return @"";
     (*cursor)++;const char *start=*cursor;
     while(*cursor<end && **cursor!='"')(*cursor)++;
     NSString *s=[[NSString alloc] initWithBytes:start length:(NSUInteger)(*cursor-start) encoding:NSUTF8StringEncoding]?:@"";
-    if(*cursor<end)(*cursor)++;else [self.warnings addObject:@"Unterminated quoted type name."];return s;
+    if(*cursor<end)(*cursor)++;else [self warn:@"Unterminated quoted type name."];return s;
 }
 - (HDType *)parse:(const char **)cursor end:(const char *)end depth:(NSUInteger)depth {
     HDType *t=[HDType new];
-    if(depth>64 || *cursor>=end){[self.warnings addObject:@"Truncated encoding or recursion limit; represented as void *. "];return t;}
+    if(depth>64 || *cursor>=end){[self warn:@"Truncated encoding or recursion limit; represented as void *. "];return t;}
     BOOL isConst=NO,isComplex=NO;
     while(*cursor<end && **cursor && strchr("rnNoORVAj",**cursor)) {if(**cursor=='r')isConst=YES;if(**cursor=='j')isComplex=YES;(*cursor)++;}
     if(*cursor>=end)return t;
@@ -73,9 +77,10 @@ NSString *HDDemangle(NSString *name) {
         case 'l':t.base=@"long";break;case 'L':t.base=@"unsigned long";break;
         case 'q':t.base=@"long long";break;case 'Q':t.base=@"unsigned long long";break;
         case 'f':t.base=@"float";break;case 'd':t.base=@"double";break;case 'D':t.base=@"long double";break;
-        case 'B':t.base=@"BOOL";break;case '#':t.base=@"Class";break;case ':':t.base=@"SEL";break;
+        case 'B':t.base=@"BOOL";break;case '#':t.base=@"Class";t.objectType=YES;break;case ':':t.base=@"SEL";break;
         case '*':t.base=@"char *";break;
         case '@': {
+            t.objectType=YES;
             t.base=@"id";
             if(*cursor<end && **cursor=='?'){(*cursor)++;t.base=@"id /* block; runtime encoding omits its signature */";break;}
             NSString *s=[self quoted:cursor end:end];
@@ -95,12 +100,12 @@ NSString *HDDemangle(NSString *name) {
         case '[': {
             NSUInteger count=0;while(*cursor<end && **cursor>='0' && **cursor<='9'){count=MIN(1048576u,count*10+(unsigned)(**cursor-'0'));(*cursor)++;}
             t.child=[self parse:cursor end:end depth:depth+1];
-            if(*cursor<end && **cursor==']')(*cursor)++;else [self.warnings addObject:@"Unterminated array encoding."];
+            if(*cursor<end && **cursor==']')(*cursor)++;else [self warn:@"Unterminated array encoding."];
             t.kind=@"array";t.count=MAX(1u,count);break;
         }
         case 'b': {
             NSUInteger bits=0;while(*cursor<end && **cursor>='0' && **cursor<='9'){bits=MIN(65536u,bits*10+(unsigned)(**cursor-'0'));(*cursor)++;}
-            if(bits>0 && bits<=64){t.kind=@"bitfield";t.count=bits;}else{t.base=@"unsigned long long /* unsupported bitfield width */";[self.warnings addObject:@"Invalid or oversized bitfield width."];}break;
+            if(bits>0 && bits<=64){t.kind=@"bitfield";t.count=bits;}else{t.base=@"unsigned long long /* unsupported bitfield width */";[self warn:@"Invalid or oversized bitfield width."];}break;
         }
         case '{':case '(': {
             const char *start=*cursor-1;char close=c=='{'?'}':')';const char *tagStart=*cursor;
@@ -127,38 +132,42 @@ NSString *HDDemangle(NSString *name) {
                 if(*cursor<end && **cursor==close){
                     NSString *definition=[NSString stringWithFormat:@"%@ %@ {\n%@\n};\n",kind,tag,[fields componentsJoinedByString:@"\n"]];
                     if(!self.definitions[tag]){self.definitions[tag]=definition;[self.order addObject:tag];}
-                    else if(![self.definitions[tag] isEqualToString:definition])[self.warnings addObject:[NSString stringWithFormat:@"Conflicting layouts for %@; kept first complete layout.",tag]];
+                    else if(![self.definitions[tag] isEqualToString:definition])[self warn:[NSString stringWithFormat:@"Conflicting layouts for %@; kept first complete layout.",tag]];
                 }
             }
-            if(*cursor<end && **cursor==close)(*cursor)++;else {[self.warnings addObject:@"Unterminated aggregate encoding."];*cursor=end;}
+            if(*cursor<end && **cursor==close)(*cursor)++;else {[self warn:@"Unterminated aggregate encoding."];*cursor=end;}
             break;
         }
         case '?':t.base=@"void * /* unknown or function pointer */";break;
-        default:[self.warnings addObject:[NSString stringWithFormat:@"Unsupported type encoding byte 0x%02x.",(unsigned char)c]];break;
+        default:[self warn:[NSString stringWithFormat:@"Unsupported type encoding byte 0x%02x.",(unsigned char)c]];break;
     }
     if(isComplex && ([t.base isEqualToString:@"float"] || [t.base isEqualToString:@"double"] || [t.base isEqualToString:@"long double"]))t.base=[t.base stringByAppendingString:@" _Complex"];
+    if(isConst && [t.kind isEqualToString:@"pointer"]){
+        HDType *leaf=t.child;while([leaf.kind isEqualToString:@"pointer"])leaf=leaf.child;
+        if([leaf.kind isEqualToString:@"scalar"])leaf.base=[@"const " stringByAppendingString:leaf.base];
+    }
     if(isConst && [t.kind isEqualToString:@"scalar"])t.base=[@"const " stringByAppendingString:t.base];
     return t;
 }
 - (HDType *)decode:(const char *)encoding {
-    if(!encoding){[self.warnings addObject:@"Missing type encoding."];return [HDType new];}
+    if(!encoding){[self warn:@"Missing type encoding."];return [HDType new];}
     size_t n=strnlen(encoding,65536);
-    if(n==65536){[self.warnings addObject:@"Type encoding exceeds 64 KiB."];return [HDType new];}
+    if(n==65536){[self warn:@"Type encoding exceeds 64 KiB."];return [HDType new];}
     const char *p=encoding;return [self parse:&p end:encoding+n depth:0];
 }
 - (NSArray<HDType *> *)decodeMethod:(const char *)encoding {
     size_t length=encoding?strnlen(encoding,65536):0;
-    if(!length || length==65536){[self.warnings addObject:@"Missing or oversized method encoding."];return @[];}
+    if(!length || length==65536){[self warn:@"Missing or oversized method encoding."];return @[];}
     const char *cursor=encoding,*end=encoding+length;
     NSMutableArray<HDType *> *types=[NSMutableArray array];
     while(cursor<end && types.count<259){
         const char *before=cursor;[types addObject:[self parse:&cursor end:end depth:0]];
-        if(cursor<=before){[self.warnings addObject:@"Method type parser made no progress."];return @[];}
+        if(cursor<=before){[self warn:@"Method type parser made no progress."];return @[];}
         // Frame size and signed register/stack offsets are not part of a type.
         if(cursor<end && (*cursor=='+' || *cursor=='-'))cursor++;
         while(cursor<end && *cursor>='0' && *cursor<='9')cursor++;
     }
-    if(cursor!=end){[self.warnings addObject:@"Method argument limit exceeded."];return @[];}
+    if(cursor!=end){[self warn:@"Method argument limit exceeded."];return @[];}
     return types;
 }
 - (NSString *)structureHeader {

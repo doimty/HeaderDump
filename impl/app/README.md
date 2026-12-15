@@ -1,0 +1,41 @@
+# HeaderDump.app
+
+UIKit frontend for the existing `hdump` CLI. No header generation runs in the app.
+The visual palette and card treatment follow MntKit's `Theme.swift` and `NavyUI.swift`.
+Body and header source use a Dynamic Type system font, starting at 17 pt.
+
+On a Mac with Xcode, build using the same environment as MntKit's standalone script:
+
+```sh
+SWIFTC="$(xcrun --sdk iphoneos -f swiftc)" \
+CC="$(xcrun --sdk iphoneos -f clang)" \
+SDK="$(xcrun --sdk iphoneos --show-sdk-path)" \
+ARCHS=arm64e LDID=ldid ROOTHIDE_LIB=/path/to/libroothide \
+make -C impl/app
+```
+
+Output: `impl/app/build/HeaderDump.app`. `ARCHS="arm64 arm64e"` uses `LIPO`.
+The arm64e bridge and Swift importer both use `-fno-ptrauth-objc-class-ro` for iOS 15.
+The app is signed with `HeaderDump.entitlements`; the installed CLI retains its own
+privilege model. No shell is involved in spawning the CLI.
+
+`jbroot("/usr/bin/hdump")` locates the tool, with `/var/jb/usr/bin/hdump` fallback.
+The bridge translates host filesystem views through `/rootfs` when RootHide exposes it,
+and uses `F_GETPATH` to return real paths to Filza. App and image lists decode the CLI's
+JSON. System image discovery uses read-only dyld shared-cache metadata, plus filesystem
+framework/library enumeration; when the optional cache API is unavailable, the UI says so.
+All exports, including system frameworks, invoke `hdump dump` with an argument array.
+
+Every export gets a unique directory and requests `--zip`. Existing exports without ZIPs
+can be shared using Foundation's coordinated `.forUploading` directory archive. The
+Exported tab remembers earlier output locations. Active output cannot be deleted or
+shared until its job finishes. A failed export leaves its files available for inspection.
+
+Pillow regenerates the checked-in opaque RGB icons: `python3 impl/app/icon/make_icon.py`.
+The icon's indigo brand fill is `#2C49AE`, with white text contrast above 4.5:1; light and
+dark accent text, secondary text, warning text and syntax colours use matching contrast.
+
+No builds or device execution were performed when writing this app. Validate on a
+RootHide iOS 15/16 device: JSON loading, encrypted badge and ipsw rejection, image
+selection, both export modes and progress, header viewing, ZIP sharing, Filza, deletion,
+custom output folders, English/Chinese, light/dark, VoiceOver and larger text sizes.

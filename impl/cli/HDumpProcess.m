@@ -6,6 +6,7 @@
 #import "HDumpProcess.h"
 #import "HDumpFiles.h"
 #include <fcntl.h>
+#include <grp.h>
 #include <poll.h>
 #include <signal.h>
 #include <spawn.h>
@@ -105,9 +106,16 @@ BOOL HDRequestInjectedJob(int channel,NSUInteger index,NSDictionary *job,NSError
 }
 int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString *runtime){
     NSUInteger nextJob=0;int status=0;double interruptedAt=0;
+    if(geteuid()==0){
+        gid_t group=HD_MOBILE_GID;
+        if(setgroups(1,&group)!=0){
+            kill(worker,SIGKILL);while(waitpid(worker,&status,0)<0 && errno==EINTR){}
+            close(channel);fprintf(stderr,"ERR Cannot restrict supervisor supplementary groups.\n");return 77;
+        }
+    }
     for(;;){
         if(hdSignal){if(!interruptedAt)interruptedAt=HDClock();kill(worker,HDClock()-interruptedAt>1?SIGKILL:SIGTERM);}
-        pid_t done=waitpid(worker,&status,WNOHANG);if(done==worker)break;if(done<0&&errno!=EINTR){close(channel);return 71;}
+        pid_t done=waitpid(worker,&status,WNOHANG);if(done==worker)break;if(done<0&&errno!=EINTR){close(channel);fprintf(stderr,"ERR Cannot wait for output worker.\n");return 71;}
         struct pollfd p={.fd=channel,.events=POLLIN};int ready=poll(&p,1,100);
         if(ready<0&&errno==EINTR)continue;
         if(ready<0){kill(worker,SIGTERM);continue;}

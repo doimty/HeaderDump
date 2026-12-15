@@ -1,0 +1,229 @@
+import UIKit
+
+struct ExportItem {
+    let url: URL
+    let directory: Bool
+    let date: Date?
+    let size: Int?
+    var name: String { url.lastPathComponent }
+}
+
+enum ExportFiles {
+    static func openInFilza(_ url: URL, from controller: UIViewController) {
+        let path = Paths.real(url.path)
+        var allowed = CharacterSet.urlPathAllowed; allowed.remove(charactersIn: "?#%")
+        guard let encoded = path.addingPercentEncoding(withAllowedCharacters: allowed), let link = URL(string: "filza://view" + encoded) else { return }
+        UIApplication.shared.open(link, options: [:]) { opened in
+            if !opened { controller.showError(HDError(L("filza_missing"))) }
+        }
+    }
+    static func archive(_ item: URL, completion: @escaping (Result<URL, Error>) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                let fm = FileManager.default
+                let isDirectory = try item.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true
+                if !isDirectory { DispatchQueue.main.async { completion(.success(item)) }; return }
+                let sibling = URL(fileURLWithPath: item.path + ".zip")
+                if fm.fileExists(atPath: sibling.path) { DispatchQueue.main.async { completion(.success(sibling)) }; return }
+                let cache = fm.temporaryDirectory.appendingPathComponent("HeaderDump-Share-" + UUID().uuidString, isDirectory: true)
+                try fm.createDirectory(at: cache, withIntermediateDirectories: true)
+                let target = cache.appendingPathComponent(item.lastPathComponent + ".zip")
+                var coordinationError: NSError?; var copyError: Error?; var copied = false
+                NSFileCoordinator(filePresenter: nil).coordinate(readingItemAt: item, options: .forUploading, error: &coordinationError) { archive in
+                    do { try fm.copyItem(at: archive, to: target); copied = true } catch { copyError = error }
+                }
+                if let error = coordinationError { throw error }; if let error = copyError { throw error }
+                guard copied else { throw HDError(L("archive_failed")) }
+                DispatchQueue.main.async { completion(.success(target)) }
+            } catch { DispatchQueue.main.async { completion(.failure(error)) } }
+        }
+    }
+    static func canDelete(_ url: URL) -> Bool {
+        let job = ExportJob.shared
+        guard job.running, let output = job.output else { return true }
+        let active = Paths.url(output).standardizedFileURL.path
+        let candidate = url.standardizedFileURL.path
+        return !(active == candidate || active.hasPrefix(candidate + "/") || candidate.hasPrefix(active + "/") || candidate == active + ".zip")
+    }
+}
+
+final class ExportsController: HouseTableController, UISearchResultsUpdating {
+    private let directory: URL?
+    private let search = UISearchController(searchResultsController: nil)
+    private var items: [ExportItem] = []; private var filtered: [ExportItem] = []
+    private var loading = false; private var errorMessage: String?
+    init(directory: URL? = nil) { self.directory = directory; super.init() }
+    required init?(coder: NSCoder) { fatalError("Use init(directory:)") }
+    override func viewDidLoad() {
+        super.viewDidLoad(); title = directory?.lastPathComponent ?? L("tab_exports")
+        navigationItem.largeTitleDisplayMode = directory == nil ? .always : .never
+        search.searchResultsUpdater = self; search.obscuresBackgroundDuringPresentation = false
+        search.searchBar.placeholder = L("search_exports"); navigationItem.searchController = search; definesPresentationContext = true
+        refreshControl = UIRefreshControl(); refreshControl?.addTarget(self, action: #selector(reload), for: .valueChanged)
+        if directory != nil {
+            navigationItem.rightBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "ellipsis.circle"), menu: UIMenu(children: directoryActions()))
+            navigationItem.rightBarButtonItem?.accessibilityLabel = L("actions")
+        }
+        NotificationCenter.default.addObserver(self, selector: #selector(reload), name: .exportsChanged, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(reload), name: .settingsChanged, object: nil)
+    }
+    override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); reload() }
+    @objc private func reload() {
+        guard !loading else { return }; loading = true
+        let roots = directory.map { [$0] } ?? Preferences.knownRoots.map { Paths.url($0) }
+        DispatchQueue.global(qos: .userInitiated).async {
+            var entries: [ExportItem] = []; var errors: [String] = []
+            let keys: Set<URLResourceKey> = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey, .fileSizeKey]
+            for root in roots {
+                do {
+                    let urls = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles])
+                    for url in urls {
+                        let value = try url.resourceValues(forKeys: keys)
+                        guard value.isSymbolicLink != true, value.isDirectory == true || value.isRegularFile == true else { continue }
+                        entries.append(ExportItem(url: url, directory: value.isDirectory == true, date: value.contentModificationDate, size: value.fileSize))
+                    }
+                } catch {
+                    if (error as NSError).code != NSFileReadNoSuchFileError { errors.append(error.localizedDescription) }
+                }
+            }
+            entries.sort { a, b in
+                if a.directory != b.directory { return a.directory }
+                if self.directory == nil { return (a.date ?? .distantPast) > (b.date ?? .distantPast) }
+                return a.name.localizedStandardCompare(b.name) == .orderedAscending
+            }
+            DispatchQueue.main.async {
+                self.items = entries; self.errorMessage = errors.isEmpty ? nil : errors.joined(separator: "\n")
+                self.loading = false; self.refreshControl?.endRefreshing(); self.filter()
+            }
+        }
+    }
+    func updateSearchResults(for searchController: UISearchController) { filter() }
+    private func filter() {
+        let query = search.searchBar.text ?? ""
+        filtered = items.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
+        tableView.reloadData(); showEmpty(filtered.isEmpty ? (errorMessage ?? L(items.isEmpty ? "no_exports" : "no_results")) : nil)
+    }
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { filtered.count }
+    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+        if let directory = directory { return Paths.real(directory.path) }
+        let job = ExportJob.shared
+        return (job.running ? "\(job.title) · \(job.message)\n" : "") + Preferences.outputRoot
+    }
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let item = filtered[indexPath.row]
+        var details: [String] = []
+        if let date = item.date { details.append(DateFormatter.localizedString(from: date, dateStyle: .medium, timeStyle: .short)) }
+        if !item.directory, let size = item.size { details.append(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)) }
+        return row(title: item.name, detail: details.joined(separator: " · "),
+                   symbol: item.directory ? "folder" : (item.url.pathExtension == "zip" ? "doc.zipper" : "doc.text"))
+    }
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true); let item = filtered[indexPath.row]
+        if item.directory { navigationController?.pushViewController(ExportsController(directory: item.url), animated: true) }
+        else if ["h", "hpp", "json", "txt"].contains(item.url.pathExtension.lowercased()) {
+            navigationController?.pushViewController(HeaderViewer(url: item.url), animated: true)
+        } else { share(item.url) }
+    }
+    private func directoryActions() -> [UIMenuElement] {
+        guard let directory = directory else { return [] }; return actions(for: directory)
+    }
+    private func actions(for url: URL) -> [UIMenuElement] {
+        [UIAction(title: L("share_zip"), image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in self?.shareArchive(url) },
+         UIAction(title: L("open_filza"), image: UIImage(systemName: "folder")) { [weak self] _ in
+            guard let self = self else { return }; ExportFiles.openInFilza(url, from: self)
+         },
+         UIAction(title: L("delete"), image: UIImage(systemName: "trash"), attributes: .destructive) { [weak self] _ in self?.confirmDelete(url) }]
+    }
+    override func tableView(_ tableView: UITableView, contextMenuConfigurationForRowAt indexPath: IndexPath, point: CGPoint) -> UIContextMenuConfiguration? {
+        let url = filtered[indexPath.row].url
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in UIMenu(children: self?.actions(for: url) ?? []) }
+    }
+    override func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
+        let url = filtered[indexPath.row].url
+        let action = UIContextualAction(style: .destructive, title: L("delete")) { [weak self] _, _, done in self?.confirmDelete(url); done(false) }
+        let config = UISwipeActionsConfiguration(actions: [action]); config.performsFirstActionWithFullSwipe = false; return config
+    }
+    private func shareArchive(_ url: URL) {
+        guard ExportFiles.canDelete(url) else { showError(HDError(L("export_in_progress"))); return }
+        let spinner = UIActivityIndicatorView(style: .medium); spinner.startAnimating()
+        navigationItem.titleView = spinner
+        ExportFiles.archive(url) { [weak self] result in
+            guard let self = self else { return }; self.navigationItem.titleView = nil
+            switch result { case .success(let url): self.share(url); case .failure(let error): self.showError(error) }
+        }
+    }
+    private func confirmDelete(_ url: URL) {
+        guard ExportFiles.canDelete(url) else { showError(HDError(L("export_in_progress"))); return }
+        let alert = UIAlertController(title: L("delete"), message: LF("delete_confirm", url.lastPathComponent), preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: L("cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: L("delete"), style: .destructive) { [weak self] _ in
+            guard ExportFiles.canDelete(url) else { return }
+            DispatchQueue.global(qos: .userInitiated).async {
+                do {
+                    try FileManager.default.removeItem(at: url)
+                    DispatchQueue.main.async {
+                        NotificationCenter.default.post(name: .exportsChanged, object: nil)
+                        if self?.directory == url { self?.navigationController?.popViewController(animated: true) } else { self?.reload() }
+                    }
+                } catch { DispatchQueue.main.async { self?.showError(error) } }
+            }
+        })
+        present(alert, animated: true)
+    }
+}
+
+final class HeaderViewer: UIViewController {
+    private let url: URL
+    private let textView = UITextView()
+    private var source = ""
+    init(url: URL) { self.url = url; super.init(nibName: nil, bundle: nil) }
+    required init?(coder: NSCoder) { fatalError("Use init(url:)") }
+    override func viewDidLoad() {
+        super.viewDidLoad(); title = url.lastPathComponent; navigationItem.largeTitleDisplayMode = .never
+        view.backgroundColor = Glass.base
+        textView.backgroundColor = Glass.panel; textView.isEditable = false; textView.isSelectable = true
+        textView.font = Theme.font(); textView.adjustsFontForContentSizeCategory = true
+        textView.textContainerInset = UIEdgeInsets(top: 20, left: 16, bottom: 24, right: 16)
+        textView.alwaysBounceVertical = true; view.addSubview(textView); textView.pin(to: view)
+        navigationItem.rightBarButtonItems = [
+            UIBarButtonItem(image: UIImage(systemName: "square.and.arrow.up"), style: .plain, target: self, action: #selector(shareHeader)),
+            UIBarButtonItem(image: UIImage(systemName: "folder"), style: .plain, target: self, action: #selector(filza))]
+        navigationItem.rightBarButtonItems?[0].accessibilityLabel = L("share_header")
+        navigationItem.rightBarButtonItems?[1].accessibilityLabel = L("open_filza")
+        NotificationCenter.default.addObserver(self, selector: #selector(render), name: UIContentSizeCategory.didChangeNotification, object: nil)
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                let size = try self.url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                guard size <= 8 * 1024 * 1024 else { throw HDError(L("header_too_large")) }
+                let data = try Data(contentsOf: self.url)
+                guard let text = String(data: data, encoding: .utf8) else { throw HDError(L("invalid_text")) }
+                DispatchQueue.main.async { self.source = text; self.render() }
+            } catch { DispatchQueue.main.async { self.showError(error) } }
+        }
+    }
+    @objc private func render() {
+        let selection = textView.selectedRange
+        let paragraph = NSMutableParagraphStyle(); paragraph.lineSpacing = 4
+        let result = NSMutableAttributedString(string: source, attributes: [.font: Theme.font(), .foregroundColor: Glass.text, .paragraphStyle: paragraph])
+        let rules: [(String, UIColor)] = [
+            (#"\b(?:void|id|BOOL|bool|int|float|double|char|long|short|unsigned|signed|const|struct|enum|typedef|nonatomic|atomic|strong|weak|copy|assign|readonly|readwrite|nullable|nonnull|instancetype|Class|SEL)\b"#, Theme.accent),
+            (#"@(?:interface|implementation|end|protocol|property|class|optional|required|public|private|protected|selector)\b|^\s*#\s*(?:import|include|define|pragma|if|endif|ifdef|ifndef)\b"#, Glass.dyn(Glass.rgb(0x7A3389), Glass.rgb(0xE0B3F4))),
+            (#"@?\"(?:\\.|[^\"\\])*\""#, Glass.dyn(Glass.rgb(0x17633E), Glass.rgb(0x8FD8B6))),
+            (#"//[^\n]*|/\*[\s\S]*?\*/"#, Glass.secondary)]
+        let range = NSRange(location: 0, length: result.length)
+        for (pattern, color) in rules {
+            if let regex = try? NSRegularExpression(pattern: pattern, options: [.anchorsMatchLines]) {
+                regex.enumerateMatches(in: source, range: range) { match, _, _ in
+                    if let match = match { result.addAttribute(.foregroundColor, value: color, range: match.range) }
+                }
+            }
+        }
+        textView.attributedText = result
+        if NSMaxRange(selection) <= result.length { textView.selectedRange = selection }
+    }
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous); if isViewLoaded && previous?.userInterfaceStyle != traitCollection.userInterfaceStyle { render() }
+    }
+    @objc private func shareHeader() { share(url, anchor: navigationItem.rightBarButtonItems?.first) }
+    @objc private func filza() { ExportFiles.openInFilza(url, from: self) }
+}

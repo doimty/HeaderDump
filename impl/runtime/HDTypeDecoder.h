@@ -6,6 +6,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic,copy) NSString *kind;
 @property(nonatomic,strong,nullable) HDType *child;
 @property(nonatomic) NSUInteger count;
+@property(nonatomic) BOOL objectType;
 - (NSString *)declaration:(NSString *)name;
 - (NSString *)abstractType;
 @end
@@ -15,6 +16,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic,strong,readonly) NSMutableArray<NSString *> *warnings;
 - (HDType *)decode:(nullable const char *)encoding;
 - (NSArray<HDType *> *)decodeMethod:(nullable const char *)encoding;
+- (void)warn:(NSString *)message;
 - (NSString *)structureHeader;
 @end
 BOOL HDIdentifier(NSString *name);

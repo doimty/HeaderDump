@@ -142,7 +142,8 @@ static int HDMain(int argc,const char *argv[]) {
         else return HDFail(HDError(64,@"Use list apps [--json] or list images <bundle-id|.app> [--json]."));
         if(!HDSetMobileCredentials(&error))return HDFail(error);
         if(json){if(!HDPrintJSON(items,&error))return HDFail(error?:HDError(74,@"Cannot write JSON."));}
-        else for(NSDictionary *item in items){if(item[@"bundleID"])printf("%s\t%s\t%s\t%s\t%s\t%s\n",[item[@"bundleID"] UTF8String],[item[@"name"] UTF8String],[item[@"version"] UTF8String],[item[@"path"] UTF8String],[item[@"executable"] UTF8String],[item[@"encrypted"] boolValue]?"encrypted":"clear");else printf("%s\t%s\t%s\t%s\n",[item[@"kind"] UTF8String],[item[@"name"] UTF8String],[item[@"path"] UTF8String],[item[@"encrypted"] boolValue]?"encrypted":"clear");}
+        else for(NSDictionary *item in items){if(item[@"bundleID"])printf("%s\t%s\t%s\t%s\t%s\t%s\n",[HDProtocolText(item[@"bundleID"]) UTF8String],[HDProtocolText(item[@"name"]) UTF8String],[HDProtocolText(item[@"version"]) UTF8String],[HDProtocolText(item[@"path"]) UTF8String],[HDProtocolText(item[@"executable"]) UTF8String],[item[@"encrypted"] boolValue]?"encrypted":"clear");else printf("%s\t%s\t%s\t%s\n",[HDProtocolText(item[@"kind"]) UTF8String],[HDProtocolText(item[@"name"]) UTF8String],[HDProtocolText(item[@"path"]) UTF8String],[item[@"encrypted"] boolValue]?"encrypted":"clear");}
+        if(fflush(stdout)!=0)return HDFail(HDError(74,@"Cannot write list output."));
         return 0;
     }
     if(![command isEqualToString:@"dump"]){HDUsage();return HDFail(HDError(64,@"Unknown command."));}
