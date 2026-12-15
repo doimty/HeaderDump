@@ -21,8 +21,9 @@ static void HDUsage(void) {
     fprintf(stderr,"HeaderDump %s\n"
         "usage: hdump list apps [--json]\n"
         "       hdump list images <bundle-id|path> [--json]\n"
-        "       hdump dump --mode runtime|ipsw <target> [-o DIR] [--image NAME] [--zip]\n"
-        "       hdump version\n",HD_VERSION);
+        "       hdump dump --mode runtime|ipsw <target> [-o DIR] [--image NAME] [--zip] [--decrypt]\n"
+        "       hdump version\n"
+        "       --decrypt: experimental FairPlay decryption for encrypted ipsw input; quit the target first\n",HD_VERSION);
 }
 static int HDFail(NSError *error) {
     NSString *line=HDProtocolText(error.localizedDescription?:@"Unknown error");
@@ -100,11 +101,11 @@ static BOOL HDInjectedResults(NSDictionary *job,NSMutableArray *results,NSError 
     if(![marker[@"ok"] isKindOfClass:NSNumber.class] || ![marker[@"ok"] boolValue] || ![summary[@"ok"] isKindOfClass:NSNumber.class] || ![summary[@"ok"] boolValue] || ![summary[@"images"] isKindOfClass:NSArray.class] || [summary[@"images"] count]!=[job[@"requests"] count]){if(error)*error=HDError(70,[summary[@"error"] isKindOfClass:NSString.class]?summary[@"error"]:@"Runtime failed.");return NO;}
     [results addObjectsFromArray:summary[@"images"]];return YES;
 }
-static int HDDumpWorker(NSString *mode,NSString *target,NSString *output,NSMutableArray *requests,NSArray *jobs,NSString *cachePath,NSString *searchPath,BOOL zip,int channel) {
+static int HDDumpWorker(NSString *mode,NSString *target,NSString *output,NSMutableArray *requests,NSArray *jobs,NSString *cachePath,NSString *searchPath,BOOL zip,BOOL decrypt,int channel) {
     NSError *error=nil;
     if(!HDSetMobileCredentials(&error))return HDFail(error);
     NSString *view=HDHostPath(output);
-    if([mode isEqualToString:@"ipsw"] && !cachePath){if(!HDPrepareStaticRequests(requests,output,NO,&error))return HDFail(error);}
+    if([mode isEqualToString:@"ipsw"] && !cachePath){if(!HDPrepareStaticRequests(requests,output,NO,decrypt,&error))return HDFail(error);}
     else if(!HDPrepareOutputDirectory(view,&error))return HDFail(error);
     NSMutableArray *results=[NSMutableArray array],*skipped=[NSMutableArray array];
     if([mode isEqualToString:@"ipsw"]){
@@ -161,11 +162,12 @@ static int HDMain(int argc,const char *argv[]) {
         return 0;
     }
     if(![command isEqualToString:@"dump"]){HDUsage();return HDFail(HDError(64,@"Unknown command."));}
-    NSString *mode=nil,*target=nil,*output=nil,*filter=nil,*launcher=@"auto";BOOL zip=NO,endOptions=NO;
+    NSString *mode=nil,*target=nil,*output=nil,*filter=nil,*launcher=@"auto";BOOL zip=NO,decrypt=NO,endOptions=NO;
     for(int i=2;i<argc;i++){
         NSString *arg=@(argv[i]);
         if(!endOptions && [arg isEqualToString:@"--"]){endOptions=YES;continue;}
         if(!endOptions && [arg isEqualToString:@"--zip"]){zip=YES;continue;}
+        if(!endOptions && [arg isEqualToString:@"--decrypt"]){decrypt=YES;continue;}
         if(!endOptions && ([arg isEqualToString:@"--mode"]||[arg isEqualToString:@"-o"]||[arg isEqualToString:@"--image"]||[arg isEqualToString:@"--launcher"])){
             if(++i>=argc)return HDFail(HDError(64,[arg stringByAppendingString:@" requires a value."]));
             if([arg isEqualToString:@"--mode"])mode=@(argv[i]);else if([arg isEqualToString:@"-o"])output=@(argv[i]);else if([arg isEqualToString:@"--launcher"])launcher=@(argv[i]);else filter=@(argv[i]);continue;
@@ -195,14 +197,14 @@ static int HDMain(int argc,const char *argv[]) {
     // Worker side: re-executed hdump (never a bare fork(): libobjc aborts a forked child that hits +initialize).
     // The supervisor passes the resolved output path in argv, so both processes compute the same plan.
     const char *workerFD=getenv("HDUMP_WORKER_FD");
-    if(workerFD){int fd=atoi(workerFD);unsetenv("HDUMP_WORKER_FD");if(fd<3)return HDFail(HDError(64,@"Invalid worker channel."));int code=0;@try{code=HDDumpWorker(mode,target,output,requests,jobs,cachePath,searchPath,zip,fd);}@catch(NSException *exception){code=HDFail(HDError(70,exception.reason));}close(fd);fflush(NULL);return code;}
-    if([mode isEqualToString:@"ipsw"] && !cache && !HDPrepareStaticRequests(requests,output,YES,&error))return HDFail(error);
+    if(workerFD){int fd=atoi(workerFD);unsetenv("HDUMP_WORKER_FD");if(fd<3)return HDFail(HDError(64,@"Invalid worker channel."));int code=0;@try{code=HDDumpWorker(mode,target,output,requests,jobs,cachePath,searchPath,zip,decrypt,fd);}@catch(NSException *exception){code=HDFail(HDError(70,exception.reason));}close(fd);fflush(NULL);return code;}
+    if([mode isEqualToString:@"ipsw"] && !cache && !HDPrepareStaticRequests(requests,output,YES,decrypt,&error))return HDFail(error);
     char self[4096];uint32_t selfSize=sizeof(self);if(_NSGetExecutablePath(self,&selfSize)!=0)return HDFail(HDError(71,@"Cannot resolve hdump executable path."));
     char *selfReal=realpath(self,NULL);NSString *selfPath=selfReal?@(selfReal):@(self);free(selfReal);
     int channel[2];if(socketpair(AF_UNIX,SOCK_STREAM,0,channel)!=0)return HDFail(HDError(71,@(strerror(errno))));
     fcntl(channel[0],F_SETFD,FD_CLOEXEC);fcntl(channel[1],F_SETFD,FD_CLOEXEC);
     NSMutableArray<NSString *> *workerArgs=[NSMutableArray arrayWithObjects:selfPath,@"dump",@"--mode",mode,@"-o",output,@"--launcher",launcher,nil];
-    if(filter)[workerArgs addObjectsFromArray:@[@"--image",filter]];if(zip)[workerArgs addObject:@"--zip"];[workerArgs addObjectsFromArray:@[@"--",target]];
+    if(filter)[workerArgs addObjectsFromArray:@[@"--image",filter]];if(zip)[workerArgs addObject:@"--zip"];if(decrypt)[workerArgs addObject:@"--decrypt"];[workerArgs addObjectsFromArray:@[@"--",target]];
     size_t argCount=workerArgs.count;char **workerArgv=calloc(argCount+1,sizeof(char *));for(size_t i=0;i<argCount;i++)workerArgv[i]=strdup(workerArgs[i].fileSystemRepresentation);
     size_t envCount=0;while(environ[envCount])envCount++;char **workerEnv=calloc(envCount+3,sizeof(char *));size_t envOut=0;
     for(size_t i=0;i<envCount;i++)if(strncmp(environ[i],"HDUMP_WORKER_FD=",16)!=0&&strncmp(environ[i],"HDUMP_WORKER_SEED=",18)!=0)workerEnv[envOut++]=environ[i];

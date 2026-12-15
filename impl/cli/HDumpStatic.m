@@ -19,7 +19,13 @@ NSString *HDLocateIPSW(NSString *searchPath) {
         path=HDHostPath(path);if(access(path.fileSystemRepresentation,X_OK)==0)return path;
     }return nil;
 }
-BOOL HDPrepareStaticRequests(NSMutableArray<NSDictionary *> *requests,NSString *output,BOOL supervisor,NSError **error) {
+BOOL HDPrepareStaticRequests(NSMutableArray<NSDictionary *> *requests,NSString *output,BOOL supervisor,BOOL decrypt,NSError **error) {
+    // Refuse encrypted input before creating output or entering any FairPlay path.
+    if(!decrypt)for(NSDictionary *request in requests){
+        NSString *path=request[@"path"];uint32_t crypt=0;
+        if(!HDInspectMachO(path,NULL,&crypt,error))return NO;
+        if(crypt){if(error)*error=HDError(65,[NSString stringWithFormat:@"%@ is encrypted. Re-run with --decrypt (experimental) or use --mode runtime.",path.lastPathComponent]);return NO;}
+    }
     NSString *view=HDHostPath(output),*directory=[view stringByAppendingPathComponent:@".hdump-decrypted"];
     NSFileManager *fm=NSFileManager.defaultManager;
     if(supervisor){
@@ -45,6 +51,7 @@ BOOL HDPrepareStaticRequests(NSMutableArray<NSDictionary *> *requests,NSString *
     for(NSUInteger i=0;i<requests.count;i++){
         NSDictionary *request=requests[i];NSString *path=request[@"path"];uint32_t crypt=0;
         if(!HDInspectMachO(path,NULL,&crypt,error))return NO;if(!crypt)continue;
+        if(!decrypt){if(error)*error=HDError(65,[NSString stringWithFormat:@"%@ is encrypted. Re-run with --decrypt (experimental) or use --mode runtime.",path.lastPathComponent]);return NO;}
         NSString *copy=[directory stringByAppendingPathComponent:[request[@"output"] lastPathComponent]];
         if(supervisor && !HDDecryptMachO(path,copy,error))return NO;
         struct stat st;

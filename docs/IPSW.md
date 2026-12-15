@@ -1,9 +1,23 @@
 # ipsw 静态导出与打包
 
 HeaderDump 使用 blacktop/ipsw 生成磁盘 Mach-O 和 dyld shared cache 的 Objective-C
-头文件。静态模式无需启动目标应用；App Store 加密主程序及 `.appex` 由 root supervisor
-通过 FairPlay 解密，副本保存到输出目录的 `.hdump-decrypted/`（mobile:mobile、0644、
-`cryptid=0`），再交给 mobile worker 调用 ipsw。需安装 setuid root 的 hdump；解密失败会明确报错。
+头文件。静态模式无需启动目标应用；App Store 加密主程序及 `.appex` 默认报错：
+`<name> is encrypted. Re-run with --decrypt (experimental) or use --mode runtime.`
+显式指定 `hdump dump --mode ipsw <target> --decrypt` 才由 root supervisor 尝试实验性
+FairPlay 解密；需安装 setuid root 的 hdump。加密应用也可使用 `--mode runtime`。
+
+使用 `--decrypt` 前先退出目标应用及扩展。对于 `MH_EXECUTE`，supervisor 在暂存前通过
+`proc_listpids(PROC_ALL_PIDS)` + `proc_pidpath` 枚举进程并比较真实路径；仍在运行时拒绝：
+`<name> is running; quit it (or reboot userspace) before --decrypt.`
+源文件必须位于 `.app` 或 `.appex` 内，且最近的该 bundle 必须含 `SC_Info`，缺少时明确报错。
+
+root 在 `.hdump-decrypted/.stage-<随机值>/<原 BundleDirName>/` 中创建新 vnode 的副本，
+保留原可执行文件名，旁边递归复制 bundle 的 `SC_Info` 普通文件与目录（拒绝符号链接及特殊文件），
+供 FairPlay 查找 `.sinf`/`.supp`。暂存目录归 root、权限 0700；只对暂存副本执行
+`mmap(PROT_READ|PROT_EXEC)` 与 `mremap_encrypted`，绝不映射原文件。成功或失败（含异常）后
+均删除整个暂存目录。最终副本保存到 `.hdump-decrypted/`（mobile:mobile、0644、
+`cryptid=0`），再交给 mobile worker 调用 ipsw。iOS 15.1.1 Dopamine RootHide/PPL 曾因直接映射
+原主程序触发 PMAP_CS 内核 panic，详情见 `DEVLOG.md`；本缓解尚未构建或上机验证。
 
 ## 固定版本与编译
 

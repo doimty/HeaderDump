@@ -12,13 +12,33 @@ Only root/mobile callers are accepted. The root supervisor launches fixed,
 precomputed jobs; output workers permanently drop real/effective/saved UID and GID
 and supplementary groups to mobile:mobile. Direct spawns try the mobile persona
 before dyld initialization, then retry as root if the persona attempt fails.
+
+`hdump dump --mode runtime|ipsw <target> [-o DIR] [--image NAME] [--zip] [--decrypt]`
+accepts `--decrypt` as an experimental opt-in for encrypted static input. Without
+it, encrypted images fail with `<name> is encrypted. Re-run with --decrypt
+(experimental) or use --mode runtime.` The flag is preserved across worker re-exec.
 Static exports create the empty output directory and `.hdump-decrypted` as mobile,
-then restore root in the supervisor to decrypt encrypted Mach-O images, including
-`.appex`, using `mremap_encrypted` (syscall 489 fallback). New copies are created
-exclusively, owned by mobile:mobile with mode 0644 and cryptid cleared; the mobile
-worker passes those paths to ipsw without launching the target. Fat files select
-the device-compatible arm64e/arm64 slice, also selected with ipsw's `--arch` flag.
-Partial copies are removed on failure.
+then restore root in the supervisor. Before staging an encrypted `MH_EXECUTE`, it
+enumerates processes with `proc_listpids`/`proc_pidpath` and compares realpaths;
+a match fails with `<name> is running; quit it (or reboot userspace) before --decrypt.`
+
+Decryption requires the nearest enclosing `.app` or `.appex` bundle and its
+`SC_Info` directory. The supervisor creates a root-owned 0700
+`.hdump-decrypted/.stage-<random>/<BundleDirName>/`, byte-copies the executable
+under its original filename into a fresh vnode, and recursively copies regular
+`SC_Info` files beside it. Symlinks and special files are rejected. Only the staged
+copy is mapped with `PROT_READ|PROT_EXEC` and passed to `mremap_encrypted` (syscall
+489 fallback); the original is never mapped. Mapping the installed main executable
+caused a PMAP_CS duplicate-platform-main-binary kernel panic on iOS 15.1.1 with
+Dopamine RootHide/PPL. Quit the target before using `--decrypt`; this mitigation
+still requires device validation.
+
+Final copies are created exclusively, owned by mobile:mobile with mode 0644 and
+cryptid cleared; the mobile worker passes those paths to ipsw without launching
+the target. Fat files select the device-compatible arm64e/arm64 slice, also
+selected with ipsw's `--arch` flag. The entire private staging tree is removed on
+success and failure, including exception unwinding; partial output copies are
+removed on failure.
 
 `--launcher auto|spawn|fbs` defaults to auto; a failed direct spawn falls back to
 FrontBoard for application executables. FrontBoard uses no debug environment:

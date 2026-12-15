@@ -30,7 +30,7 @@ Only the RootHide scheme is required (iphoneos-arm64e); rootless optional, not n
 ```
 hdump list apps [--json]                    # bundle id, name, version, path, main executable, encrypted?(LC_ENCRYPTION_INFO cryptid)
 hdump list images <bundle-id|path> [--json] # main exe + Frameworks/*.framework + PlugIns/*.appex + *.dylib
-hdump dump --mode runtime|ipsw <target> [-o DIR] [--image NAME] [--zip]
+hdump dump --mode runtime|ipsw <target> [-o DIR] [--image NAME] [--zip] [--decrypt]
    target: bundle id, .app path, Mach-O path, or framework name in the shared cache (e.g. UIKitCore)
    default DIR: /var/mobile/Documents/HeaderDump/<name>-<mode>/   (resolved with jbroot()/rootfs as appropriate; it is a real path, not under jbroot)
 hdump version
@@ -63,9 +63,22 @@ Works on encrypted App Store apps because classes are read from the live process
 - Mach-O on disk: `ipsw class-dump <macho> --headers --output DIR` (check the real flags of the pinned ipsw version).
 - Shared cache image: `ipsw class-dump <dsc path> <ImageName> --headers --output DIR`; dsc path
   /System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e (or /private/preboot/Cryptexes/OS/... on iOS 16).
-- Encrypted on-disk images (including .appex) are decrypted by the root supervisor with
-  mremap_encrypted before the mobile worker runs ipsw; copies live in <out>/.hdump-decrypted
-  as mobile:mobile, mode 0644, with cryptid cleared. No target process is launched.
+- Encrypted on-disk images (including .appex) require experimental `--decrypt`, forwarded
+  to the re-exec'd worker. Without it, fail with `<name> is encrypted. Re-run with
+  --decrypt (experimental) or use --mode runtime.`
+- Before staging an encrypted MH_EXECUTE, enumerate all processes with
+  proc_listpids(PROC_ALL_PIDS) + proc_pidpath and compare realpaths. A match fails with
+  `<name> is running; quit it (or reboot userspace) before --decrypt.`
+- The root supervisor creates a root-owned 0700 staging tree at
+  `<out>/.hdump-decrypted/.stage-<random>/<BundleDirName>/`, using the nearest enclosing
+  .app/.appex directory name. Copy the executable under its original filename into a
+  fresh file, and recursively copy that bundle's SC_Info directory beside it (regular
+  files/directories only, no symlinks); fail clearly if the bundle or SC_Info is absent.
+  Only this staged vnode may be mmap'd PROT_READ|PROT_EXEC for mremap_encrypted: never
+  map the original executable, whose platform-main-binary association can panic PMAP_CS
+  on RootHide/PPL. Always remove the entire staging tree, including on failure.
+- Decrypted output copies live in <out>/.hdump-decrypted as mobile:mobile, mode 0644,
+  with cryptid cleared, then the mobile worker runs ipsw. No target process is launched.
 
 ## App (HeaderDump.app)
 UIKit Swift, MntKit Theme/NavyUI look (cards, glass, brand colour from the app icon — make a simple icon:
