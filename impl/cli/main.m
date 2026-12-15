@@ -105,7 +105,7 @@ static int HDDumpWorker(NSString *mode,NSString *target,NSString *output,NSArray
     if(!HDSetMobileCredentials(&error))return HDFail(error);
     NSString *view=HDHostPath(output);
     if(!HDPrepareOutputDirectory(view,&error))return HDFail(error);
-    NSMutableArray *results=[NSMutableArray array];
+    NSMutableArray *results=[NSMutableArray array],*skipped=[NSMutableArray array];
     if([mode isEqualToString:@"ipsw"]){
         NSString *tool=HDLocateIPSW(searchPath);
         if(!tool)return HDFail(HDError(69,@"ipsw is unavailable. Install an iOS ipsw on PATH or build the pinned helper; see docs/IPSW.md."));
@@ -116,14 +116,22 @@ static int HDDumpWorker(NSString *mode,NSString *target,NSString *output,NSArray
             NSDictionary *job=jobs[i];
             if(![NSFileManager.defaultManager createDirectoryAtPath:HDHostPath(job[@"session"]) withIntermediateDirectories:NO attributes:@{NSFilePosixPermissions:@0700} error:&error])return HDFail(error);
             HDSetProgress([job[@"base"] unsignedIntegerValue],requests.count,[job[@"executable"] lastPathComponent]);
-            if(!HDRequestInjectedJob(channel,i,job,&error) || !HDInjectedResults(job,results,&error))return HDFail(error);
+            if(!HDRequestInjectedJob(channel,i,job,&error) || !HDInjectedResults(job,results,&error)){
+                // App extensions cannot be launched through FrontBoard and RootHide blocks direct spawn;
+                // skip them so the main app's headers are still delivered.
+                if([job[@"executable"] rangeOfString:@".appex/"].location==NSNotFound)return HDFail(error);
+                fprintf(stderr,"WARN skipped extension %s: %s\n",HDProtocolText([job[@"executable"] lastPathComponent]).UTF8String,HDProtocolText(error.localizedDescription?:@"failed").UTF8String);fflush(stderr);
+                [skipped addObject:@{@"executable":job[@"executable"],@"error":error.localizedDescription?:@"failed"}];error=nil;
+            }
             HDSetProgress([job[@"base"] unsignedIntegerValue]+[job[@"requests"] count],requests.count,[job[@"executable"] lastPathComponent]);
         }
+        if(!results.count)return HDFail(HDError(70,@"No image could be dumped."));
     }else{
         NSArray *summaries=HDDumpImages(requests,^(NSUInteger done,NSUInteger total,NSString *item){HDSetProgress(done,total,item);},&error);
         if(!summaries)return HDFail(error);[results addObjectsFromArray:summaries];
     }
     NSMutableDictionary *summary=[@{@"version":@HD_VERSION,@"mode":mode,@"target":target,@"output":HDRealPath(view),@"images":results,@"ok":@YES} mutableCopy];
+    if(skipped.count)summary[@"skipped"]=skipped;
     if(!HDWriteJSON(summary,[view stringByAppendingPathComponent:@"summary.json"],&error))return HDFail(error);
     if(zip){NSString *archive=nil;if(!HDWriteZipForDirectory(view,&archive,&error))return HDFail(error);fprintf(stderr,"ARCHIVE %s\n",HDProtocolText(archive).UTF8String);}
     fprintf(stderr,"OK %s\n",HDProtocolText(HDRealPath(view)).UTF8String);fflush(stderr);return 0;

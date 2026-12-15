@@ -256,7 +256,7 @@ int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString 
                 else if(![launcher isEqualToString:@"spawn"]){
                     NSString *bundleID=HDAppBundleIDForExecutable(job[@"executable"]);
                     if(bundleID){
-                        fprintf(stderr,"hdump: falling back to FrontBoard launch\n");error=nil;
+                        if(!frontboard)fprintf(stderr,"hdump: falling back to FrontBoard launch\n");error=nil;
                         HDRunFrontBoardJob(bundleID,job,runtime,json,&error);
                     }else if(frontboard)error=HDError(69,@"FrontBoard launch requires an application executable.");
                 }
