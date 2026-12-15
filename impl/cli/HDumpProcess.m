@@ -78,12 +78,13 @@ static int HDSpawn(NSString *tool,NSArray<NSString *> *arguments,NSArray<NSStrin
     if(!rc)rc=posix_spawn_file_actions_addopen(&actions,STDERR_FILENO,"/dev/null",O_WRONLY,0);
     if(!rc)rc=posix_spawn(pid,tool.fileSystemRepresentation,&actions,&attr,argv,env);
     posix_spawn_file_actions_destroy(&actions);posix_spawnattr_destroy(&attr);
-    if(usePersona&&rc){fprintf(stderr,"hdump: persona spawn failed (%d: %s), retrying as root\n",rc,strerror(rc));continue;}
+    if(rc==202&&*pid>0){int status;while(waitpid(*pid,&status,0)<0&&errno==EINTR){}*pid=0;} // RootHide hook killed the child after jbdSpawnPatchChild failed
+    if(usePersona&&rc){fprintf(stderr,"hdump: persona spawn failed (rc=%d), retrying as root without persona\n",rc);continue;}
     break;
     }
     if(!rc&&injected&&kill(*pid,SIGCONT)!=0){rc=errno;HDKill(*pid);int status;while(waitpid(*pid,&status,0)<0&&errno==EINTR){}}
 done:
-    free(argv);free(env);if(rc&&error)*error=HDError(71,[NSString stringWithFormat:@"Cannot spawn %@: %@",tool,@(strerror(rc))]);return rc;
+    free(argv);free(env);if(rc&&error)*error=HDError(71,[NSString stringWithFormat:@"Cannot spawn %@: rc=%d (%@)",tool,rc,rc==202?@"RootHide jbdSpawnPatchChild failed; check jailbreakd log":@(strerror(rc))]);return rc;
 }
 int HDRunTool(NSString *tool,NSArray<NSString *> *arguments,NSArray<NSString *> *environment,NSTimeInterval timeout,NSError **error){
     pid_t pid=0;if(HDSpawn(tool,arguments,environment,NO,&pid,error))return 71;return HDWait(pid,timeout,error);
