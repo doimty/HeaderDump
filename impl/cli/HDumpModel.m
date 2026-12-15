@@ -1,3 +1,5 @@
+#include <stdint.h>
+#include <stdlib.h>
 #import "HDumpModel.h"
 #import "HDumpFiles.h"
 #import <mach-o/fat.h>
@@ -18,6 +20,10 @@ static NSString *HDReadString(id value, NSString *fallback) {
     return fallback;
 }
 
+static NSString *HDExecutableName(id value) {
+    NSString *name=HDReadString(value,nil);
+    return name.length && ![name containsString:@"/"] && ![name isEqualToString:@"."] && ![name isEqualToString:@".."] && [name rangeOfCharacterFromSet:[NSCharacterSet controlCharacterSet]].location==NSNotFound?name:nil;
+}
 static NSString *HDHostPathForRead(NSString *path) { return HDHostPath(path); }
 static NSString *HDCanonicalExistingPath(NSString *path) {
     char buffer[PATH_MAX];
@@ -64,6 +70,7 @@ BOOL HDInspectMachO(NSString *path,uint32_t *fileType,uint32_t *cryptID,NSError 
         if(!wide && magic!=MH_MAGIC && magic!=MH_CIGAM)goto finish;
         struct mach_header h;
         if(pread(fd,&h,sizeof(h),(off_t)base)!=sizeof(h))goto finish;
+        if(!wide || (swap?OSSwapInt32(h.cputype):(uint32_t)h.cputype)!=CPU_TYPE_ARM64)goto finish;
         uint32_t count=swap?OSSwapInt32(h.ncmds):h.ncmds;
         uint32_t bytes=swap?OSSwapInt32(h.sizeofcmds):h.sizeofcmds;
         uint64_t cursor=wide?32:28;
@@ -73,14 +80,18 @@ BOOL HDInspectMachO(NSString *path,uint32_t *fileType,uint32_t *cryptID,NSError 
             struct load_command lc;
             if(cursor+sizeof(lc)>limit || pread(fd,&lc,sizeof(lc),(off_t)(base+cursor))!=sizeof(lc))goto finish;
             uint32_t cmd=swap?OSSwapInt32(lc.cmd):lc.cmd,len=swap?OSSwapInt32(lc.cmdsize):lc.cmdsize;
-            if(len<8 || len>limit-cursor)goto finish;
+            if(len<8 || len>limit-cursor || len%(wide?8u:4u))goto finish;
             if(cmd==LC_ENCRYPTION_INFO || cmd==LC_ENCRYPTION_INFO_64) {
                 struct encryption_info_command ec;
                 if(len<(cmd==LC_ENCRYPTION_INFO_64?24u:20u) || pread(fd,&ec,sizeof(ec),(off_t)(base+cursor))!=sizeof(ec))goto finish;
+                uint64_t cryptoff=swap?OSSwapInt32(ec.cryptoff):ec.cryptoff;
+                uint64_t cryptsize=swap?OSSwapInt32(ec.cryptsize):ec.cryptsize;
+                if(cryptoff>size || cryptsize>size-cryptoff)goto finish;
                 encrypted|=swap?OSSwapInt32(ec.cryptid):ec.cryptid;
             }
             cursor+=len;
         }
+        if(cursor!=limit)goto finish;
         if(fileType)*fileType=swap?OSSwapInt32(h.filetype):h.filetype;
         if(cryptID)*cryptID=encrypted;ok=YES;
     }
@@ -115,7 +126,7 @@ static void HDWalkApps(NSString *directory, NSMutableArray<HDumpApp *> *result, 
         NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:infoPath];
         if ([entry.pathExtension.lowercaseString isEqualToString:@"app"] && [info isKindOfClass:NSDictionary.class]) {
             NSString *bundleID = HDReadString(info[@"CFBundleIdentifier"], nil);
-            NSString *exeName = HDReadString(info[@"CFBundleExecutable"], nil);
+            NSString *exeName = HDExecutableName(info[@"CFBundleExecutable"]);
             if (bundleID && exeName) {
                 HDumpApp *app = [HDumpApp new];
                 app.bundleID = bundleID;
@@ -142,7 +153,7 @@ NSArray<HDumpApp *> *HDInstalledApps(NSError **error) {
     NSArray *sorted = [unique.allValues sortedArrayUsingComparator:^NSComparisonResult(HDumpApp *a, HDumpApp *b) {
         return [a.bundleID localizedCaseInsensitiveCompare:b.bundleID];
     }];
-    if (sorted.count == 0 && error) *error = [NSError errorWithDomain:@"HeaderDump" code:3 userInfo:@{NSLocalizedDescriptionKey:@"No installed applications were found in the standard iOS app locations."}];
+    (void)error; // An empty installation list is a successful list operation.
     return sorted;
 }
 
@@ -153,7 +164,7 @@ HDumpApp *HDResolveApp(NSString *target, NSError **error) {
     BOOL dir = NO;
     if ([[target.pathExtension lowercaseString] isEqualToString:@"app"] && [NSFileManager.defaultManager fileExistsAtPath:view isDirectory:&dir] && dir) {
         NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:[view stringByAppendingPathComponent:@"Info.plist"]];
-        NSString *exeName = HDReadString(info[@"CFBundleExecutable"], nil);
+        NSString *exeName = HDExecutableName(info[@"CFBundleExecutable"]);
         if (exeName) {
             HDumpApp *app = [HDumpApp new];
             app.bundleID = HDReadString(info[@"CFBundleIdentifier"], target.lastPathComponent.stringByDeletingPathExtension);
@@ -182,7 +193,7 @@ NSString *HDImageNameFromFrameworkPath(NSString *path) {
         if ([current.pathExtension.lowercaseString isEqualToString:@"framework"]) {
             NSString *infoPath = [current stringByAppendingPathComponent:@"Info.plist"];
             NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:infoPath];
-            NSString *exe = HDReadString(info[@"CFBundleExecutable"], nil);
+            NSString *exe = HDExecutableName(info[@"CFBundleExecutable"]);
             if (exe) return exe;
             return current.lastPathComponent.stringByDeletingPathExtension;
         }
@@ -201,7 +212,8 @@ static void HDAddImage(NSMutableArray<HDumpImage *> *images, NSString *name, NSS
 
 NSString *HDExecutableForBundle(NSString *bundlePath) {
     NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:[HDHostPath(bundlePath) stringByAppendingPathComponent:@"Info.plist"]];
-    NSString *executable = HDReadString(info[@"CFBundleExecutable"], bundlePath.lastPathComponent.stringByDeletingPathExtension);
+    NSString *executable = HDExecutableName(info[@"CFBundleExecutable"] ?: bundlePath.lastPathComponent.stringByDeletingPathExtension);
+    if(!executable)return nil;
     NSString *path = [bundlePath stringByAppendingPathComponent:executable];
     if (HDIsMachO(path)) return path;
     NSString *versions = [bundlePath stringByAppendingPathComponent:@"Versions/Current"];
@@ -210,9 +222,9 @@ NSString *HDExecutableForBundle(NSString *bundlePath) {
 }
 
 static void HDWalkImages(NSString *root, NSString *host, NSMutableArray<HDumpImage *> *images, NSUInteger depth) {
-    if (depth > 10) return;
+    if (depth > 10 || images.count>=4096 || !host.length) return;
     NSFileManager *fm = NSFileManager.defaultManager;
-    NSArray<NSString *> *entries = [fm contentsOfDirectoryAtPath:root error:nil];
+    NSArray<NSString *> *entries = [[fm contentsOfDirectoryAtPath:root error:nil] sortedArrayUsingSelector:@selector(compare:)];
     for (NSString *entry in entries) {
         if ([entry hasPrefix:@"."]) continue;
         NSString *path = [root stringByAppendingPathComponent:entry];
@@ -227,7 +239,7 @@ static void HDWalkImages(NSString *root, NSString *host, NSMutableArray<HDumpIma
             HDWalkImages(path, host, images, depth + 1);
         } else if (isDir && [ext isEqualToString:@"appex"]) {
             NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:[path stringByAppendingPathComponent:@"Info.plist"]];
-            NSString *exe = HDReadString(info[@"CFBundleExecutable"], nil);
+            NSString *exe = HDExecutableName(info[@"CFBundleExecutable"]);
             NSString *binary = exe ? [path stringByAppendingPathComponent:exe] : nil;
             HDAddImage(images, exe ?: entry.stringByDeletingPathExtension, binary, @"appex");
             if(images.count>before)images.lastObject.hostExecutable=HDCanonicalExistingPath(binary);

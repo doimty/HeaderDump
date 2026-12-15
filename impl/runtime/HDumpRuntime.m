@@ -13,12 +13,15 @@ static NSString *HDLoadedImage(NSString *requested) {
     return nil;
 }
 NSArray<NSDictionary *> *HDDumpImages(NSArray<NSDictionary *> *requests,HDProgress progress,NSError **error) {
+    if(![requests isKindOfClass:NSArray.class] || !requests.count || requests.count>4096){if(error)*error=HDError(65,@"Expected 1–4096 image requests.");return nil;}
     NSMutableArray *results=[NSMutableArray array];
-    for(NSDictionary *request in requests){
+    for(id entry in requests){
+        if(![entry isKindOfClass:NSDictionary.class]){if(error)*error=HDError(65,@"Invalid image request object.");return nil;}
+        NSDictionary *request=entry;
         @autoreleasepool {
             NSString *path=request[@"path"],*directory=request[@"output"];
-            if(![path isKindOfClass:NSString.class] || ![directory isKindOfClass:NSString.class]){if(error)*error=HDError(65,@"Invalid image request.");return nil;}
-            progress(results.count,requests.count,path.lastPathComponent);
+            if(![path isKindOfClass:NSString.class] || !path.length || ![directory isKindOfClass:NSString.class] || !directory.isAbsolutePath){if(error)*error=HDError(65,@"Invalid image request.");return nil;}
+            if(progress)progress(results.count,requests.count,path.lastPathComponent);
             NSString *loaded=HDLoadedImage(path);
             if(!loaded){
                 // Shared-cache install names are rootfs names; on-disk jb images need the host view.
@@ -29,7 +32,7 @@ NSArray<NSDictionary *> *HDDumpImages(NSArray<NSDictionary *> *requests,HDProgre
                 if(!loaded){if(error)*error=HDError(69,[NSString stringWithFormat:@"Loaded image not registered with dyld: %@",path]);return nil;}
             }
             NSDictionary *result=HDGenerateHeaders(loaded,HDHostPath(directory),error);if(!result)return nil;
-            [results addObject:result];progress(results.count,requests.count,path.lastPathComponent);
+            [results addObject:result];if(progress)progress(results.count,requests.count,path.lastPathComponent);
         }
     }
     return results;

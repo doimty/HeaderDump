@@ -1,0 +1,104 @@
+# HeaderDump RootHide: Apple clang + swiftc, native arm64/arm64e, Go helper arm64.
+workflows:
+  headerdump-roothide:
+    name: HeaderDump (RootHide, Xcode)
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: 16.4
+    scripts:
+      - name: Tools
+        script: |
+          set -euo pipefail
+          export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
+          brew install ldid dpkg go
+          xcodebuild -version
+          go version
+      - name: RootHide headers and lib (pinned)
+        script: |
+          set -euo pipefail
+          git init -q /tmp/rhh
+          git -C /tmp/rhh fetch -q --depth 1 https://github.com/roothide/headers.git e1132e2bbc3ca15c50e2311bcd349cb7353409e1
+          git -C /tmp/rhh checkout -q FETCH_HEAD
+          test "$(git -C /tmp/rhh rev-parse HEAD)" = e1132e2bbc3ca15c50e2311bcd349cb7353409e1
+          git init -q /tmp/rhl
+          git -C /tmp/rhl fetch -q --depth 1 https://github.com/roothide/lib.git 85e9b5b8aff11bbefc59525c64c8f55149926e56
+          git -C /tmp/rhl checkout -q FETCH_HEAD
+          test "$(git -C /tmp/rhl rev-parse HEAD)" = 85e9b5b8aff11bbefc59525c64c8f55149926e56
+      - name: Build ipsw
+        script: |
+          set -euo pipefail
+          export CC="$(xcrun --sdk iphoneos -f clang)"
+          export SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          export LIPO="$(xcrun -f lipo)" STRIP="$(xcrun -f strip)" LDID=ldid
+          make -C impl ipsw
+      - name: Build deb
+        script: |
+          set -euo pipefail
+          export CC="$(xcrun --sdk iphoneos -f clang)" SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          export SWIFTC="$(xcrun --sdk iphoneos -f swiftc)" LIPO="$(xcrun -f lipo)" LDID=ldid
+          export ROOTHIDE_INC=/tmp/rhh ROOTHIDE_LIB=/tmp/rhl/iphone/roothide
+          export ARCHS="arm64 arm64e" SCHEME=roothide BUNDLE_IPSW=1
+          "$SWIFTC" --version
+          deb="$(impl/scripts/package-local.sh)"
+          test -f "$deb"
+          test "$deb" = "$CM_BUILD_DIR/out/com.doimty.headerdump_0.1.0_iphoneos-arm64e.deb"
+      - name: Check package
+        script: |
+          set -euo pipefail
+          work="$(mktemp -d "${TMPDIR:-/tmp}/headerdump-check.XXXXXX")"
+          trap 'rm -rf "$work"' EXIT
+          deb="$CM_BUILD_DIR/out/com.doimty.headerdump_0.1.0_iphoneos-arm64e.deb"
+          test -f "$deb"
+          test "$(dpkg-deb -f "$deb" Package)" = com.doimty.headerdump
+          test "$(dpkg-deb -f "$deb" Version)" = 0.1.0
+          test "$(dpkg-deb -f "$deb" Architecture)" = iphoneos-arm64e
+          dpkg-deb -x "$deb" "$work/root"
+          dpkg-deb -e "$deb" "$work/control"
+          for b in usr/bin/hdump usr/lib/hdump/libhdumpruntime.dylib Applications/HeaderDump.app/HeaderDump; do
+            binary="$work/root/$b"
+            test -x "$binary"
+            xcrun lipo -verify_arch arm64 arm64e "$binary"
+            echo "$b: $(xcrun lipo -archs "$binary")"
+            for arch in arm64 arm64e; do
+              links="$(xcrun otool -arch "$arch" -L "$binary")"
+              grep -Fq '@loader_path/.jbroot/usr/lib/libroothide.dylib' <<< "$links"
+            done
+          done
+          helper="$work/root/usr/libexec/hdump/ipsw"
+          test -x "$helper"
+          xcrun lipo -verify_arch arm64 "$helper"
+          echo "ipsw: $(xcrun lipo -archs "$helper")"
+          test -s "$work/root/usr/share/doc/com.doimty.headerdump/ipsw.LICENSE"
+          grep -Fxq 'Tag: v3.1.600' "$work/root/usr/share/doc/com.doimty.headerdump/ipsw.UPSTREAM"
+          ldid -e "$work/root/usr/bin/hdump" > "$work/cli.plist"
+          ldid -e "$work/root/usr/lib/hdump/libhdumpruntime.dylib" > "$work/runtime.plist"
+          ldid -e "$work/root/Applications/HeaderDump.app/HeaderDump" > "$work/app.plist"
+          ldid -e "$helper" > "$work/ipsw.plist"
+          python3 - "$work" <<'CHECK_ENTITLEMENTS'
+          from pathlib import Path
+          import plistlib
+          import sys
+          root = Path(sys.argv[1])
+          for name in ('cli', 'runtime', 'app', 'ipsw'):
+              with (root / (name + '.plist')).open('rb') as f:
+                  entitlements = plistlib.load(f)
+              assert entitlements.get('platform-application') is True, name
+              if name in ('cli', 'runtime', 'ipsw'):
+                  assert entitlements.get('com.apple.private.security.no-sandbox') is True, name
+                  assert entitlements.get('com.apple.private.security.container-required') is False, name
+              if name == 'cli':
+                  for key in ('get-task-allow', 'task_for_pid-allow', 'run-unsigned-code'):
+                      assert entitlements.get(key) is True, key
+          with (root / 'root/Applications/HeaderDump.app/Info.plist').open('rb') as f:
+              assert plistlib.load(f)['CFBundleExecutable'] == 'HeaderDump'
+          CHECK_ENTITLEMENTS
+          test -x "$work/control/postinst"
+          grep -Fq 'chown root:wheel "$tool"' "$work/control/postinst"
+          grep -Fq 'chmod 4755 "$tool"' "$work/control/postinst"
+          grep -Fq 'uicache -p "$app"' "$work/control/postinst"
+          /bin/sh -n "$work/control/postinst"
+          dpkg-deb -f "$deb" Package Version Architecture Depends
+          shasum -a 256 "$deb"
+    artifacts:
+      - out/*.deb

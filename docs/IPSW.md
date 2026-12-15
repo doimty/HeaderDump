@@ -1,0 +1,95 @@
+# ipsw 静态导出与打包
+
+HeaderDump 使用 blacktop/ipsw 生成磁盘 Mach-O 和 dyld shared cache 的 Objective-C
+头文件。它补充运行时导出：静态模式无需启动目标应用，但不能解密 App Store 的加密
+主程序；遇到 `cryptid != 0` 时应使用 `hdump dump --mode runtime`。
+
+## 固定版本与编译
+
+源码固定为 `https://github.com/blacktop/ipsw.git` 的发布标签 **v3.1.600**，不跟随
+默认分支。`impl/third_party/ipsw/build-ipsw.sh` 浅克隆该标签，检查 `class-dump`
+命令仍注册 `--headers` 和 `--output`，然后编译 `./cmd/ipsw`。构建产物为
+`impl/third_party/ipsw/build/ipsw`；同目录保存上游 LICENSE、标签和实际 commit，
+打包时一起保存在 `/usr/share/doc/com.doimty.headerdump/`。
+
+在带 iPhoneOS SDK 的 macOS/Xcode 环境中执行（CI 使用 Xcode 16.4）：
+
+```sh
+brew install ldid dpkg go
+export CC="$(xcrun --sdk iphoneos -f clang)"
+export SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+export SWIFTC="$(xcrun --sdk iphoneos -f swiftc)"
+export LIPO="$(xcrun -f lipo)" LDID=ldid
+export ROOTHIDE_INC=/tmp/rhh
+export ROOTHIDE_LIB=/tmp/rhl/iphone/roothide
+export ARCHS="arm64 arm64e"
+make -C impl ipsw
+make -C impl package
+```
+
+RootHide 的头文件和库使用 `codemagic.yaml` 中的固定 commit。`ROOTHIDE_INC`
+必须含 `roothide.h`，`ROOTHIDE_LIB` 必须含 `libroothide.tbd` 或对应 dylib。
+CLI、运行时 dylib 和 Swift app 使用同一 SDK；arm64e 的 ObjC 编译必须传
+`-fno-ptrauth-objc-class-ro`，Swift app 的 clang importer 使用
+`-Xcc -fno-ptrauth-objc-class-ro`。app 的独立 Makefile 必须接收这些环境变量，
+并输出 `impl/app/build/HeaderDump.app/{Info.plist,HeaderDump}`；签名文件为
+`impl/app/HeaderDump.entitlements`。本打包流程通过 `make -C impl/app` 构建它。
+
+ipsw 的关键构建参数：
+
+- `GOOS=ios GOARCH=arm64 CGO_ENABLED=1`：真正的 iOS 设备可执行文件；Go 没有
+  `arm64e` 架构，此 helper 只带 arm64，可由 arm64e 设备运行。
+- `CC` 默认来自 `xcrun --sdk iphoneos -f clang`；临时 wrapper 给 cgo 和外部
+  链接器统一传 `-target arm64-apple-ios15.0 -isysroot "$SDK"`，并设置 `SDKROOT`。
+- `-trimpath -buildmode=exe -ldflags='-s -w -linkmode=external'`：移除构建路径、
+  Go 符号/调试信息，并使用 iOS cgo 所需的外部链接器。`GOOS=ios` 自动启用
+  ios/darwin 约束，不添加未经确认的功能标签。
+- Apple `strip -S -x` 在签名前执行；随后 `ldid -Sipsw.entitlements` 写入
+  platform-application、no-sandbox 和 container-required=false。
+
+打包默认要求成功构建 helper，不会把 macOS 的 Homebrew ipsw 放进 deb，也不会
+执行交叉编译产物。完整 deb 输出到仓库根目录 `out/`；脚本 stdout 只有 deb
+的绝对路径，构建日志发往 stderr。
+
+## 调用协议
+
+磁盘 Mach-O：
+
+```sh
+ipsw class-dump /path/to/MachO --headers --output /var/mobile/Documents/HeaderDump/MachO-ipsw
+```
+
+即 `ipsw class-dump <macho> --headers --output DIR`。共享缓存形式增加第二个
+位置参数（镜像名称）：
+
+```sh
+ipsw class-dump /System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e UIKitCore --headers --output /var/mobile/Documents/HeaderDump/UIKitCore-ipsw
+```
+
+即 `ipsw class-dump <dsc path> <ImageName> --headers --output DIR`。iOS 16 的缓存
+也可能位于 `/private/preboot/Cryptexes/OS/` 下；CLI 负责寻找实际路径。升级固定
+标签时，应同时复核上游命令对这两种位置参数的处理，并在设备上验证生成 `.h`。
+构建脚本的源码检查只能验证旗标注册，不能代替设备验证。
+
+## PATH 回退
+
+默认 helper 安装在 `jbroot:/usr/libexec/hdump/ipsw`。现有 CLI 优先使用它；
+缺失或不可执行时，在调用者的 `PATH` 中寻找可执行的 `ipsw`，忽略相对路径。
+这一步和静态导出在降权到 mobile 后进行。没有找到时会返回明确错误。
+
+cgo/iOS 构建仍依赖上游及其依赖项对 iOS 的支持；缺少 Apple SDK、依赖只支持
+macOS 或链接 iOS 不提供的系统库都会使交叉编译失败。本次只编写打包文件，
+没有运行构建或设备代码，尚不能确认固定版本的完整依赖链能在 iOS 上编译。
+如果构建失败，应保留错误日志并使用显式回退：
+
+```sh
+BUNDLE_IPSW=0 make -C impl package
+```
+
+这样 deb 只省略 bundled ipsw，设备上需另行安装兼容上述命令形式的 **iOS** ipsw，
+并保证它在启动 hdump 时的 `PATH` 中。app 启动时的 PATH 可能与终端不同，优先
+将用户安装的 helper 放在 jbroot 的 `/usr/bin`。CI 的正式工作流始终打包 helper，
+不会自动跳过失败。
+
+`hdump` 由 postinst 先 `chown root:wheel` 再 `chmod 4755`，用于现有运行时模式的
+root supervisor；静态 helper 不是 setuid。postinst 同时用 `uicache -p` 注册 app。

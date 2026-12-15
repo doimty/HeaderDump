@@ -16,5 +16,6 @@ BOOL HDSetMobileCredentials(NSError **error);
 BOOL HDWriteJSON(id object, NSString *path, NSError **error);
 nullable id HDReadJSON(NSString *path);
 BOOL HDWriteZipForDirectory(NSString *directory, NSString *_Nullable *_Nullable zipPath, NSError **error);
+NSString *HDProtocolText(NSString *text);
 void HDSetProgress(NSUInteger done, NSUInteger total, NSString *item);
 NS_ASSUME_NONNULL_END

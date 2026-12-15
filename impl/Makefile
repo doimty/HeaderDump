@@ -1,29 +1,36 @@
-# HeaderDump RootHide build. Requires Apple's Xcode iPhoneOS SDK and clang.
+# Apple Xcode toolchain; RootHide only. See docs/IPSW.md for the helper build.
 SHELL := /bin/bash
 .DEFAULT_GOAL := all
 
 ifeq ($(origin CC),default)
 CC := $(shell xcrun --sdk iphoneos -f clang 2>/dev/null)
 endif
+CC ?= $(shell xcrun --sdk iphoneos -f clang 2>/dev/null)
 SDK ?= $(shell xcrun --sdk iphoneos --show-sdk-path 2>/dev/null)
-LIPO ?= $(shell xcrun -f lipo 2>/dev/null)
-LDID ?= ldid
 SWIFTC ?= $(shell xcrun --sdk iphoneos -f swiftc 2>/dev/null)
-ARCHS ?= arm64e
+LIPO ?= $(shell xcrun -f lipo 2>/dev/null)
+STRIP ?= $(shell xcrun -f strip 2>/dev/null)
+LDID ?= ldid
+ARCHS ?= arm64 arm64e
 SCHEME := roothide
+BUNDLE_IPSW ?= 1
+
+export CC SDK SWIFTC LIPO STRIP LDID ARCHS SCHEME BUNDLE_IPSW
+export ROOTHIDE_INC ROOTHIDE_LIB
 
 .PHONY: all package app ipsw clean
 all: package
 
+# package-local.sh builds the native tools and invokes the app's own Makefile.
+# Its stdout contains only the absolute deb path; compiler/make logs go to stderr.
 package:
-	CC='$(CC)' SDK='$(SDK)' LIPO='$(LIPO)' LDID='$(LDID)' SWIFTC='$(SWIFTC)' ARCHS='$(ARCHS)' SCHEME=roothide scripts/package-local.sh
+	@./scripts/package-local.sh
 
-# Hook for the app work in Part 2. package-local.sh picks up this product when it exists.
 app:
-	@if [[ -f app/Makefile ]]; then $(MAKE) -C app; else echo 'HeaderDump.app source is not present yet'; fi
+	@$(MAKE) -C app
 
 ipsw:
-	CC='$(CC)' SDK='$(SDK)' LDID='$(LDID)' third_party/ipsw/build.sh
+	@./third_party/ipsw/build-ipsw.sh
 
 clean:
-	rm -rf build packages
+	rm -rf build third_party/ipsw/build ../out

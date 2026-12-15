@@ -1,0 +1,62 @@
+#!/bin/bash
+# Cross-build the pinned upstream CLI for a physical iOS device. Never execute it here.
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+readonly IPSW_TAG=v3.1.600
+readonly IPSW_REPO=https://github.com/blacktop/ipsw.git
+: "${CC:=$(xcrun --sdk iphoneos -f clang)}"
+: "${SDK:=$(xcrun --sdk iphoneos --show-sdk-path)}"
+: "${STRIP:=$(xcrun -f strip)}" "${LIPO:=$(xcrun -f lipo)}" "${LDID:=ldid}"
+for tool in git go python3 "$CC" "$STRIP" "$LIPO" "$LDID"; do
+  command -v "$tool" >/dev/null || { echo "ipsw: missing tool: $tool" >&2; exit 1; }
+done
+[ -d "$SDK" ] || { echo "ipsw: SDK must be an iPhoneOS SDK directory" >&2; exit 1; }
+compiler_version="$("$CC" --version)"
+case "$compiler_version" in *'Apple clang'*) ;; *) echo 'ipsw: use Apple clang from xcrun --sdk iphoneos' >&2; exit 1;; esac
+work="$(mktemp -d "${TMPDIR:-/tmp}/headerdump-ipsw.XXXXXX")"
+trap 'rm -rf "$work"' EXIT
+
+git clone --quiet --depth 1 --single-branch --branch "$IPSW_TAG" "$IPSW_REPO" "$work/src" >&2
+[ "$(git -C "$work/src" describe --tags --exact-match HEAD)" = "$IPSW_TAG" ]
+# Check the CLI contract in the pinned source without running the iOS executable.
+python3 - "$work/src" <<'CHECK_FLAGS'
+from pathlib import Path
+import re
+import sys
+root = Path(sys.argv[1]) / 'cmd/ipsw/cmd'
+commands = [p for p in root.rglob('*.go')
+            if re.search(r'Use\s*:\s*"class-dump\b', p.read_text())]
+if len(commands) != 1:
+    raise SystemExit('ipsw: cannot identify the pinned class-dump command')
+text = commands[0].read_text()
+for flag, kind in [('headers', 'Bool'), ('output', 'String')]:
+    if not re.search(r'\.' + kind + r'\w*\(\s*"' + flag + r'"', text):
+        raise SystemExit('ipsw: class-dump no longer provides --' + flag)
+print('ipsw: checked class-dump --headers --output in ' + str(commands[0]), file=sys.stderr)
+CHECK_FLAGS
+
+# A wrapper keeps SDK paths with spaces intact and also covers Go's external linker.
+cat > "$work/ios-clang" <<'CLANG'
+#!/bin/bash
+exec "$HD_IPSW_CLANG" -target arm64-apple-ios15.0 -isysroot "$HD_IPSW_SDK" "$@"
+CLANG
+chmod 0755 "$work/ios-clang"
+export HD_IPSW_CLANG="$CC" HD_IPSW_SDK="$SDK"
+(
+  cd "$work/src"
+  # ios supplies the ios/darwin build constraints; no speculative feature tags.
+  GOOS=ios GOARCH=arm64 CGO_ENABLED=1 CC="$work/ios-clang" SDKROOT="$SDK" \
+    go build -trimpath -buildmode=exe -ldflags='-s -w -linkmode=external' \
+    -o "$work/ipsw" ./cmd/ipsw
+) >&2
+"$LIPO" -verify_arch arm64 "$work/ipsw"
+"$STRIP" -S -x "$work/ipsw"
+"$LDID" -S"$here/ipsw.entitlements" "$work/ipsw"
+mkdir -p "$here/build"
+install -m 0755 "$work/ipsw" "$here/build/ipsw"
+install -m 0644 "$work/src/LICENSE" "$here/build/LICENSE"
+{
+  printf 'Repository: %s\nTag: %s\nCommit: ' "$IPSW_REPO" "$IPSW_TAG"
+  git -C "$work/src" rev-parse HEAD
+} > "$here/build/UPSTREAM"
+printf '%s\n' "$here/build/ipsw"

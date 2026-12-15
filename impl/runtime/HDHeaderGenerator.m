@@ -1,3 +1,9 @@
+#include <stdint.h>
+#include <string.h>
+#include <unistd.h>
+#if __has_feature(ptrauth_calls)
+#include <ptrauth.h>
+#endif
 #import "HDHeaderGenerator.h"
 #import "HDTypeDecoder.h"
 #import "HDumpFiles.h"
@@ -24,6 +30,13 @@ static NSString *HDProperty(objc_property_t property,HDTypeDecoder *decoder,BOOL
         else if([key isEqualToString:@"D"])dynamic=YES;
     }
     free(attrs);
+    if(![flags containsObject:@"nonatomic"])[flags addObject:@"atomic"];
+    if(![flags containsObject:@"readonly"])[flags addObject:@"readwrite"];
+    NSUInteger ownership=0;
+    for(NSString *flag in @[@"copy",@"strong",@"weak"])if([flags containsObject:flag])ownership++;
+    if(ownership>1){[flags removeObject:@"strong"];[flags removeObject:@"weak"];if(![flags containsObject:@"copy"])[flags addObject:@"strong"];[decoder.warnings addObject:@"Conflicting property ownership attributes; selected one."];}
+    if(!ownership)[flags addObject:@"assign"];
+    if([type.kind isEqualToString:@"array"] || [type.kind isEqualToString:@"bitfield"] || [type.base isEqualToString:@"void"]){type=[HDType new];[decoder.warnings addObject:@"Invalid property type replaced by void *. "];}
     return [NSString stringWithFormat:@"@property%@ %@;%@\n",flags.count?[NSString stringWithFormat:@" (%@)",[flags componentsJoinedByString:@", "]]:@"",[type declaration:name],dynamic?@" // @dynamic":@""];
 }
 static NSString *HDMethod(SEL sel,const char *encoding,Method method,BOOL instance,HDTypeDecoder *decoder) {
@@ -32,29 +45,62 @@ static NSString *HDMethod(SEL sel,const char *encoding,Method method,BOOL instan
     NSUInteger arguments=labels.count-1;
     if(!selector.length || arguments>256 || (arguments && ![selector hasSuffix:@":"]))return @"";
     for(NSUInteger i=0;i<(arguments?:1);i++)if(!HDIdentifier(labels[i]))return @"";
-    NSMethodSignature *signature=nil;
-    if(!method && encoding && strnlen(encoding,65536)<65536){@try{signature=[NSMethodSignature signatureWithObjCTypes:encoding];}@catch(NSException *exception){[decoder.warnings addObject:@"Invalid protocol method signature."];}}
-    unsigned actual=method?method_getNumberOfArguments(method):(unsigned)signature.numberOfArguments;
-    if(actual!=arguments+2){[decoder.warnings addObject:[@"Inconsistent signature for " stringByAppendingString:selector]];return @"";}
-    char *ret=method?method_copyReturnType(method):NULL;
-    HDType *result=[decoder decode:method?ret:signature.methodReturnType];free(ret);
+    NSArray<HDType *> *types=[decoder decodeMethod:method?method_getTypeEncoding(method):encoding];
+    if(types.count!=arguments+3){[decoder.warnings addObject:[@"Inconsistent signature for " stringByAppendingString:selector]];return @"";}
+    HDType *result=types[0];
     NSMutableString *line=[NSMutableString stringWithFormat:@"%c (%@)",instance?'-':'+',result.abstractType];
     if(!arguments)[line appendString:selector];
     for(NSUInteger i=0;i<arguments;i++){
-        char *arg=method?method_copyArgumentType(method,(unsigned)i+2):NULL;
-        HDType *type=[decoder decode:method?arg:[signature getArgumentTypeAtIndex:i+2]];free(arg);
+        HDType *type=types[i+3];
         [line appendFormat:@"%@%@:(%@)arg%lu",i?@" ":@"",labels[i],type.abstractType,(unsigned long)i+1];
     }
     [line appendString:@";\n"];return line;
 }
 static NSString *HDCategory(Method method,NSString *className) {
-    Dl_info info={0};if(!dladdr((const void *)method_getImplementation(method),&info) || !info.dli_sname)return nil;
+    IMP implementation=method_getImplementation(method);
+    const void *address=(const void *)implementation;
+#if __has_feature(ptrauth_calls)
+    address=ptrauth_strip(address,ptrauth_key_function_pointer);
+#endif
+    Dl_info info={0};if(!dladdr(address,&info) || !info.dli_sname)return nil;
     NSString *symbol=HDString(info.dli_sname);
     NSString *prefix=[NSString stringWithFormat:@"[%@(",className];NSRange start=[symbol rangeOfString:prefix];
     if(start.location==NSNotFound)return nil;
     NSString *tail=[symbol substringFromIndex:NSMaxRange(start)];NSRange end=[tail rangeOfString:@")"];
     if(end.location==NSNotFound)return nil;
     NSString *name=[tail substringToIndex:end.location];return HDIdentifier(name)?name:nil;
+}
+// Public runtime APIs merge categories into the class. Attribute methods by their
+// implementation image so categories extending classes in other images are exported.
+static NSString *HDExternalCategories(Class cls,NSString *image,HDTypeDecoder *decoder) {
+    NSString *name=HDString(class_getName(cls));
+    if(!HDIdentifier(name) || [name hasPrefix:@"_Tt"] || [name hasPrefix:@"$s"])return nil;
+    NSMutableDictionary<NSString *,NSMutableArray<NSString *> *> *groups=[NSMutableDictionary dictionary];
+    for(unsigned meta=0;meta<2;meta++){
+        unsigned count=0;Method *methods=class_copyMethodList(meta?object_getClass(cls):cls,&count);
+        NSMutableSet *seen=[NSMutableSet set];
+        for(unsigned i=0;methods && i<MIN(count,65536u);i++){
+            const void *address=(const void *)method_getImplementation(methods[i]);
+#if __has_feature(ptrauth_calls)
+            address=ptrauth_strip(address,ptrauth_key_function_pointer);
+#endif
+            Dl_info info={0};
+            if(!dladdr(address,&info) || ![HDString(info.dli_fname) isEqualToString:image])continue;
+            NSString *selector=HDString(sel_getName(method_getName(methods[i])));
+            if([seen containsObject:selector])continue;[seen addObject:selector];
+            NSString *line=HDMethod(method_getName(methods[i]),NULL,methods[i],!meta,decoder);
+            if(!line.length)continue;
+            NSString *category=HDCategory(methods[i],name)?:@"HeaderDumpRecovered";
+            if(!groups[category])groups[category]=[NSMutableArray array];
+            [groups[category] addObject:line];
+        }
+        free(methods);
+    }
+    if(!groups.count)return nil;
+    NSMutableString *out=[NSMutableString stringWithFormat:@"// Import the declaring header for %@ before this file.\n",name];
+    for(NSString *category in [groups.allKeys sortedArrayUsingSelector:@selector(compare:)])
+        [out appendFormat:@"@interface %@ (%@)\n%@\n@end\n",name,category,[groups[category] componentsJoinedByString:@""]];
+    return out;
 }
 static NSArray<NSString *> *HDAdoptions(Protocol *__unsafe_unretained *protocols,unsigned count) {
     NSMutableArray *names=[NSMutableArray array];
@@ -71,7 +117,7 @@ static NSString *HDProtocolHeader(Protocol *p,HDTypeDecoder *decoder) {
     unsigned count=0;Protocol *__unsafe_unretained *parents=protocol_copyProtocolList(p,&count);
     NSArray *adopt=HDAdoptions(parents,count);free(parents);
     NSMutableString *out=[NSMutableString stringWithFormat:@"@protocol %@%@\n",HDString(protocol_getName(p)),HDAdoptString(adopt)];
-    for(unsigned required=0;required<2;required++){
+    for(int required=1;required>=0;required--){
         [out appendString:required?@"@required\n":@"@optional\n"];
         for(unsigned instance=0;instance<2;instance++){
             objc_property_t *properties=protocol_copyPropertyList2(p,&count,required,instance);
@@ -96,6 +142,7 @@ static NSString *HDClassHeader(Class cls,HDTypeDecoder *decoder,NSMutableDiction
     for(unsigned i=0;ivars && i<MIN(count,65536u);i++){
         NSString *ivar=HDString(ivar_getName(ivars[i]));if(!HDIdentifier(ivar))continue;
         HDType *type=[decoder decode:ivar_getTypeEncoding(ivars[i])];
+        if([type.base isEqualToString:@"void"] && [type.kind isEqualToString:@"scalar"])type.base=@"void * /* invalid void ivar */";
         [out appendFormat:@"    %@; // offset %td\n",[type declaration:ivar],ivar_getOffset(ivars[i])];
     }
     if(ivars && count)[out appendString:@"}\n"];free(ivars);
@@ -122,9 +169,8 @@ static NSString *HDClassHeader(Class cls,HDTypeDecoder *decoder,NSMutableDiction
     return out;
 }
 NSDictionary *HDGenerateHeaders(NSString *image,NSString *directory,NSError **error) {
-    if(geteuid()!=HD_MOBILE_UID){if(error)*error=HDError(77,@"Header generation requires mobile credentials.");return nil;}
-    NSFileManager *fm=NSFileManager.defaultManager;
-    if(![fm createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:@{NSFilePosixPermissions:@0755} error:error])return nil;
+    if(getuid()!=HD_MOBILE_UID || geteuid()!=HD_MOBILE_UID || getgid()!=HD_MOBILE_GID || getegid()!=HD_MOBILE_GID){if(error)*error=HDError(77,@"Header generation requires mobile:mobile credentials.");return nil;}
+    if(!HDPrepareOutputDirectory(directory,error))return nil;
     HDTypeDecoder *decoder=[HDTypeDecoder new];NSMutableDictionary *bodies=[NSMutableDictionary dictionary],*protocols=[NSMutableDictionary dictionary];
     NSMutableArray *skipped=[NSMutableArray array];NSMutableDictionary<NSString *,id> *classes=[NSMutableDictionary dictionary];
     unsigned count=0;const char **names=objc_copyClassNamesForImage(image.UTF8String,&count);
@@ -137,6 +183,15 @@ NSDictionary *HDGenerateHeaders(NSString *image,NSString *directory,NSError **er
     for(NSString *name in [classes.allKeys sortedArrayUsingSelector:@selector(compare:)]){
         @autoreleasepool {@try{bodies[[name stringByAppendingString:@".h"]]=HDClassHeader(classes[name],decoder,protocols,local);}@catch(NSException *exception){[skipped addObject:name];[decoder.warnings addObject:HDComment(exception.reason?:@"Class metadata exception.")];}}
     }
+    unsigned externalCount=0;Class *external=objc_copyClassList(&externalCount);
+    for(unsigned i=0;external && i<MIN(externalCount,1000000u);i++){
+        NSString *name=HDString(class_getName(external[i]));if([local containsObject:name])continue;
+        @autoreleasepool {@try{
+            NSString *body=HDExternalCategories(external[i],image,decoder);
+            if(body)bodies[[name stringByAppendingString:@"+Categories.h"]]=body;
+        }@catch(NSException *exception){[decoder.warnings addObject:HDComment(exception.reason?:@"Category metadata exception.")];}}
+    }
+    free(external);
     // Adopted protocols plus protocols physically residing in this image, where dladdr can attribute them.
     Protocol *__unsafe_unretained *all=objc_copyProtocolList(&count);
     for(unsigned i=0;all && i<MIN(count,1000000u);i++){
@@ -147,7 +202,11 @@ NSDictionary *HDGenerateHeaders(NSString *image,NSString *directory,NSError **er
     for(NSUInteger pass=0;pass<64;pass++){
         for(NSString *name in decoder.protocols.allObjects)HDCollectProtocol(objc_getProtocol(name.UTF8String),protocols,0);
         NSMutableSet *pending=[NSMutableSet setWithArray:protocols.allKeys];[pending minusSet:processed];if(!pending.count)break;
-        for(NSString *name in [pending.allObjects sortedArrayUsingSelector:@selector(compare:)]){bodies[[name stringByAppendingString:@"-Protocol.h"]]=HDProtocolHeader(protocols[name],decoder);[processed addObject:name];}
+        for(NSString *name in [pending.allObjects sortedArrayUsingSelector:@selector(compare:)]){
+            @try{bodies[[name stringByAppendingString:@"-Protocol.h"]]=HDProtocolHeader(protocols[name],decoder);}
+            @catch(NSException *exception){[decoder.warnings addObject:[NSString stringWithFormat:@"Protocol %@: %@",name,HDComment(exception.reason?:@"Metadata exception")]];}
+            [processed addObject:name];
+        }
     }
     NSString *structs=[HDSafeName(image.lastPathComponent) stringByAppendingString:@"-Structs.h"];
     NSMutableString *preamble=[NSMutableString stringWithFormat:@"// HeaderDump %s — %@\n// Runtime metadata: category properties may be merged; private superclasses need their headers.\n#pragma once\n#import <Foundation/Foundation.h>\n#import \"%@\"\n",HD_VERSION,HDComment(image),structs];

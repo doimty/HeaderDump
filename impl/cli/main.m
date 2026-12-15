@@ -1,3 +1,8 @@
+#include <errno.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #import "HDumpFiles.h"
 #import "HDumpModel.h"
 #import "HDumpProcess.h"
@@ -17,13 +22,14 @@ static void HDUsage(void) {
         "       hdump version\n",HD_VERSION);
 }
 static int HDFail(NSError *error) {
-    NSString *line=[[error.localizedDescription componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet] componentsJoinedByString:@" "];
+    NSString *line=HDProtocolText(error.localizedDescription?:@"Unknown error");
     fprintf(stderr,"ERR %s\n",line.UTF8String?:"Unknown error");return error.code>0&&error.code<256?(int)error.code:70;
 }
 static BOOL HDPrintJSON(id object,NSError **error) {
     NSData *data=[NSJSONSerialization dataWithJSONObject:object options:NSJSONWritingPrettyPrinted|NSJSONWritingSortedKeys error:error];
     if(!data)return NO;
-    return fwrite(data.bytes,1,data.length,stdout)==data.length && fputc('\n',stdout)!=EOF;
+    BOOL ok=fwrite(data.bytes,1,data.length,stdout)==data.length && fputc('\n',stdout)!=EOF && fflush(stdout)==0;
+    if(!ok && error)*error=HDError(74,@"Cannot write JSON output.");return ok;
 }
 static NSDictionary *HDAppJSON(HDumpApp *app) {
     return @{@"bundleID":app.bundleID,@"name":app.name,@"version":app.version,@"path":app.path,@"executable":app.executable,@"encrypted":@(app.encrypted)};
@@ -41,7 +47,11 @@ static NSArray<HDumpImage *> *HDTargetImages(NSString *target,BOOL *cache,NSErro
     if(app)return HDImagesForApp(app);
     NSString *path=target;
     if([path.pathExtension.lowercaseString isEqualToString:@"framework"] || [path.pathExtension.lowercaseString isEqualToString:@"appex"]){
-        path=HDExecutableForBundle(HDHostPath(path))?:[path stringByAppendingPathComponent:HDImageNameFromFrameworkPath(HDHostPath(path))];
+        NSString *bundle=path;
+        path=HDExecutableForBundle(HDHostPath(bundle));
+        if(!path && [bundle.pathExtension.lowercaseString isEqualToString:@"framework"])
+            path=[bundle stringByAppendingPathComponent:bundle.lastPathComponent.stringByDeletingPathExtension];
+        if(!path){if(error)*error=HDError(66,@"Bundle has no readable executable.");return nil;}
     }
     BOOL disk=HDIsMachO(path);uint32_t type=0;
     if(disk)HDInspectMachO(path,&type,NULL,NULL);
@@ -82,7 +92,7 @@ static BOOL HDInjectedResults(NSDictionary *job,NSMutableArray *results,NSError 
     if(![marker isKindOfClass:NSDictionary.class] || ![summary isKindOfClass:NSDictionary.class] || ![marker[@"token"] isEqual:job[@"token"]] || ![summary[@"token"] isEqual:job[@"token"]]){
         if(error)*error=HDError(70,@"Injected runtime exited without a valid completion marker. Check Dopamine's injection hook and library signature.");return NO;
     }
-    if(![summary[@"ok"] boolValue] || ![summary[@"images"] isKindOfClass:NSArray.class]){if(error)*error=HDError(70,[summary[@"error"] isKindOfClass:NSString.class]?summary[@"error"]:@"Runtime failed.");return NO;}
+    if(![marker[@"ok"] isKindOfClass:NSNumber.class] || ![marker[@"ok"] boolValue] || ![summary[@"ok"] isKindOfClass:NSNumber.class] || ![summary[@"ok"] boolValue] || ![summary[@"images"] isKindOfClass:NSArray.class] || [summary[@"images"] count]!=[job[@"requests"] count]){if(error)*error=HDError(70,[summary[@"error"] isKindOfClass:NSString.class]?summary[@"error"]:@"Runtime failed.");return NO;}
     [results addObjectsFromArray:summary[@"images"]];return YES;
 }
 static int HDDumpWorker(NSString *mode,NSString *target,NSString *output,NSArray *requests,NSArray *jobs,NSString *cachePath,NSString *searchPath,BOOL zip,int channel) {
@@ -101,7 +111,7 @@ static int HDDumpWorker(NSString *mode,NSString *target,NSString *output,NSArray
             NSDictionary *job=jobs[i];
             if(![NSFileManager.defaultManager createDirectoryAtPath:HDHostPath(job[@"session"]) withIntermediateDirectories:NO attributes:@{NSFilePosixPermissions:@0700} error:&error])return HDFail(error);
             HDSetProgress([job[@"base"] unsignedIntegerValue],requests.count,[job[@"executable"] lastPathComponent]);
-            if(!HDRequestInjectedJob(channel,i,&error) || !HDInjectedResults(job,results,&error))return HDFail(error);
+            if(!HDRequestInjectedJob(channel,i,job,&error) || !HDInjectedResults(job,results,&error))return HDFail(error);
             HDSetProgress([job[@"base"] unsignedIntegerValue]+[job[@"requests"] count],requests.count,[job[@"executable"] lastPathComponent]);
         }
     }else{
@@ -110,8 +120,8 @@ static int HDDumpWorker(NSString *mode,NSString *target,NSString *output,NSArray
     }
     NSMutableDictionary *summary=[@{@"version":@HD_VERSION,@"mode":mode,@"target":target,@"output":HDRealPath(view),@"images":results,@"ok":@YES} mutableCopy];
     if(!HDWriteJSON(summary,[view stringByAppendingPathComponent:@"summary.json"],&error))return HDFail(error);
-    if(zip){NSString *archive=nil;if(!HDWriteZipForDirectory(view,&archive,&error))return HDFail(error);fprintf(stderr,"ARCHIVE %s\n",archive.UTF8String);}
-    fprintf(stderr,"OK %s\n",HDRealPath(view).UTF8String);return 0;
+    if(zip){NSString *archive=nil;if(!HDWriteZipForDirectory(view,&archive,&error))return HDFail(error);fprintf(stderr,"ARCHIVE %s\n",HDProtocolText(archive).UTF8String);}
+    fprintf(stderr,"OK %s\n",HDProtocolText(HDRealPath(view)).UTF8String);fflush(stderr);return 0;
 }
 static int HDMain(int argc,const char *argv[]) {
     // Only mobile and root may use this setuid program. Preserve PATH solely for an unprivileged ipsw lookup.
@@ -128,7 +138,7 @@ static int HDMain(int argc,const char *argv[]) {
         for(int i=3;i<argc;i++){if(strcmp(argv[i],"--json")==0)json=YES;else if(argv[i][0]=='-')return HDFail(HDError(64,@"Unknown list option."));else [pos addObject:@(argv[i])];}
         NSMutableArray *items=[NSMutableArray array];
         if([what isEqualToString:@"apps"] && !pos.count){NSArray *apps=HDInstalledApps(&error);if(error)return HDFail(error);for(HDumpApp *app in apps)[items addObject:HDAppJSON(app)];}
-        else if([what isEqualToString:@"images"] && pos.count==1){HDumpApp *app=HDResolveApp(pos[0],&error);if(!app)return HDFail(error);for(HDumpImage *image in HDImagesForApp(app))[items addObject:HDImageJSON(image)];}
+        else if([what isEqualToString:@"images"] && pos.count==1){BOOL cache=NO;NSArray *images=HDTargetImages(pos[0],&cache,&error);if(!images)return HDFail(error);for(HDumpImage *image in images)[items addObject:HDImageJSON(image)];}
         else return HDFail(HDError(64,@"Use list apps [--json] or list images <bundle-id|.app> [--json]."));
         if(!HDSetMobileCredentials(&error))return HDFail(error);
         if(json){if(!HDPrintJSON(items,&error))return HDFail(error?:HDError(74,@"Cannot write JSON."));}
@@ -155,7 +165,8 @@ static int HDMain(int argc,const char *argv[]) {
     if([mode isEqualToString:@"ipsw"] && !cache)for(HDumpImage *image in images){uint32_t crypt=0;if(!HDInspectMachO(image.path,NULL,&crypt,&error))return HDFail(error);if(crypt)return HDFail(HDError(65,[NSString stringWithFormat:@"%@ is encrypted (cryptid=%u). Use --mode runtime.",image.name,crypt]));}
     if(!output)output=HDDefaultOutputPath(target.lastPathComponent.stringByDeletingPathExtension,mode);
     if(!output.isAbsolutePath)output=[NSFileManager.defaultManager.currentDirectoryPath stringByAppendingPathComponent:output];
-    output=HDRealPath(output.stringByStandardizingPath);
+    output=HDRealPath(HDHostPath(output.stringByStandardizingPath));
+    if(![HDProtocolText(output) isEqualToString:output])return HDFail(HDError(64,@"Output path contains protocol control characters or exceeds 4096 characters."));
     NSMutableArray *requests=[NSMutableArray array];NSArray *jobs=HDJobs(images,output,requests);
     if(![mode isEqualToString:@"runtime"])jobs=@[];
     if(jobs.count && jobs.count>4096)return HDFail(HDError(65,@"Too many injection jobs."));

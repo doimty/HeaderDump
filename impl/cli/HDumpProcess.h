@@ -3,7 +3,7 @@
 NS_ASSUME_NONNULL_BEGIN
 // Root supervisor receives only job indices; paths and arguments are fixed before dropping privileges.
 int HDSupervise(pid_t worker, int channel, NSArray<NSDictionary *> *jobs, NSString *runtime);
-BOOL HDRequestInjectedJob(int channel, NSUInteger index, NSError **error);
+BOOL HDRequestInjectedJob(int channel, NSUInteger index, NSDictionary *job, NSError **error);
 int HDRunTool(NSString *tool, NSArray<NSString *> *arguments, NSArray<NSString *> *environment, NSTimeInterval timeout, NSError **error);
 void HDInstallSignalHandlers(void);
 BOOL HDInterrupted(void);

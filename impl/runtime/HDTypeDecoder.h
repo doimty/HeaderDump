@@ -14,6 +14,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic,strong,readonly) NSMutableSet<NSString *> *protocols;
 @property(nonatomic,strong,readonly) NSMutableArray<NSString *> *warnings;
 - (HDType *)decode:(nullable const char *)encoding;
+- (NSArray<HDType *> *)decodeMethod:(nullable const char *)encoding;
 - (NSString *)structureHeader;
 @end
 BOOL HDIdentifier(NSString *name);

@@ -1,3 +1,8 @@
+#include <errno.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #import "HDumpProcess.h"
 #import "HDumpFiles.h"
 #include <fcntl.h>
@@ -27,7 +32,7 @@ static int HDWait(pid_t pid,NSTimeInterval timeout,NSError **error){
         pid_t rc=waitpid(pid,&status,WNOHANG);
         if(rc==pid)break;
         if(rc<0&&errno!=EINTR){if(error)*error=HDError(71,@(strerror(errno)));return 71;}
-        if(hdSignal || HDClock()>=end){HDKill(pid);while(waitpid(pid,&status,0)<0&&errno==EINTR){}if(error)*error=HDError(hdSignal?130:124,hdSignal?@"Export interrupted.":@"Child timed out; its process group was killed.");return hdSignal?130:124;}
+        if(hdSignal || HDClock()>=end){HDKill(pid);while(waitpid(pid,&status,0)<0&&errno==EINTR){}if(error)*error=HDError(hdSignal?128+hdSignal:124,hdSignal?@"Export interrupted.":@"Child timed out; its process group was killed.");return hdSignal?128+hdSignal:124;}
         struct timespec delay={.tv_sec=0,.tv_nsec=50000000};nanosleep(&delay,NULL);
     }
     if(WIFSIGNALED(status)){int code=128+WTERMSIG(status);if(error)*error=HDError(code,[NSString stringWithFormat:@"Child terminated by signal %d.",WTERMSIG(status)]);return code;}
@@ -44,6 +49,7 @@ static int HDSpawn(NSString *tool,NSArray<NSString *> *arguments,NSArray<NSStrin
     int rc=posix_spawnattr_init(&attr);if(rc)goto done;
     rc=posix_spawn_file_actions_init(&actions);if(rc){posix_spawnattr_destroy(&attr);goto done;}
     short flags=POSIX_SPAWN_SETPGROUP|POSIX_SPAWN_SETSIGDEF|POSIX_SPAWN_SETSIGMASK;
+    flags|=POSIX_SPAWN_CLOEXEC_DEFAULT;
     if(injected)flags|=POSIX_SPAWN_START_SUSPENDED;
     rc=posix_spawnattr_setflags(&attr,flags);
     if(!rc)rc=posix_spawnattr_setpgroup(&attr,0);
@@ -63,8 +69,7 @@ static int HDSpawn(NSString *tool,NSArray<NSString *> *arguments,NSArray<NSStrin
     if(!rc)rc=posix_spawn_file_actions_addopen(&actions,STDIN_FILENO,"/dev/null",O_RDONLY,0);
     // Children cannot forge hdump's PROGRESS / OK / ERR protocol.
     if(!rc)rc=posix_spawn_file_actions_addopen(&actions,STDOUT_FILENO,"/dev/null",O_WRONLY,0);
-    if(injected && !rc)rc=posix_spawn_file_actions_addopen(&actions,STDERR_FILENO,"/dev/null",O_WRONLY,0);
-    if(!injected && !rc)rc=posix_spawn_file_actions_adddup2(&actions,STDERR_FILENO,STDOUT_FILENO);
+    if(!rc)rc=posix_spawn_file_actions_addopen(&actions,STDERR_FILENO,"/dev/null",O_WRONLY,0);
     if(!rc)rc=posix_spawn(pid,tool.fileSystemRepresentation,&actions,&attr,argv,env);
     posix_spawn_file_actions_destroy(&actions);posix_spawnattr_destroy(&attr);
     if(!rc&&injected&&kill(*pid,SIGCONT)!=0){rc=errno;HDKill(*pid);int status;while(waitpid(*pid,&status,0)<0&&errno==EINTR){}}
@@ -75,16 +80,33 @@ int HDRunTool(NSString *tool,NSArray<NSString *> *arguments,NSArray<NSString *> 
     pid_t pid=0;if(HDSpawn(tool,arguments,environment,NO,&pid,error))return 71;return HDWait(pid,timeout,error);
 }
 typedef struct {int32_t code;char message[1024];} HDReply;
-BOOL HDRequestInjectedJob(int channel,NSUInteger index,NSError **error){
+BOOL HDRequestInjectedJob(int channel,NSUInteger index,NSDictionary *job,NSError **error){
     uint32_t request=(uint32_t)index;HDReply reply={0};
-    if(!HDTransfer(channel,&request,sizeof request,YES)||!HDTransfer(channel,&reply,sizeof reply,NO)){if(error)*error=HDError(71,@"Root supervisor disconnected.");return NO;}
+    if(!HDTransfer(channel,&request,sizeof request,YES)){if(error)*error=HDError(71,@"Root supervisor disconnected.");return NO;}
+    NSUInteger previous=NSUIntegerMax;double deadline=HDClock()+35;
+    for(;;){
+        struct pollfd p={.fd=channel,.events=POLLIN};int ready=poll(&p,1,100);
+        if(ready<0 && errno==EINTR && !hdSignal)continue;
+        if(hdSignal || HDClock()>=deadline || ready<0){if(error)*error=HDError(hdSignal?128+hdSignal:124,@"Injection response interrupted or timed out.");return NO;}
+        // Only the mobile worker reads files controlled by the injected process.
+        id progress=HDReadJSON([HDHostPath(job[@"session"]) stringByAppendingPathComponent:@"progress.json"]);
+        if([progress isKindOfClass:NSDictionary.class] && [progress[@"done"] isKindOfClass:NSNumber.class] && [progress[@"total"] isKindOfClass:NSNumber.class] && [progress[@"item"] isKindOfClass:NSString.class]){
+            NSUInteger done=[progress[@"done"] unsignedIntegerValue],total=[job[@"requests"] count];
+            if(done<=total && [progress[@"total"] unsignedIntegerValue]==total && done!=previous){
+                previous=done;HDSetProgress([job[@"base"] unsignedIntegerValue]+done,[job[@"total"] unsignedIntegerValue],progress[@"item"]);
+            }
+        }
+        if(p.revents&POLLIN)break;
+        if(p.revents&(POLLHUP|POLLERR|POLLNVAL)){if(error)*error=HDError(71,@"Root supervisor disconnected.");return NO;}
+    }
+    if(!HDTransfer(channel,&reply,sizeof reply,NO)){if(error)*error=HDError(71,@"Root supervisor disconnected.");return NO;}
     reply.message[sizeof reply.message-1]=0;
     if(reply.code){if(error)*error=HDError(reply.code,@(reply.message));return NO;}return YES;
 }
 int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString *runtime){
-    NSUInteger nextJob=0;int status=0;
+    NSUInteger nextJob=0;int status=0;double interruptedAt=0;
     for(;;){
-        if(hdSignal)kill(worker,SIGTERM);
+        if(hdSignal){if(!interruptedAt)interruptedAt=HDClock();kill(worker,HDClock()-interruptedAt>1?SIGKILL:SIGTERM);}
         pid_t done=waitpid(worker,&status,WNOHANG);if(done==worker)break;if(done<0&&errno!=EINTR){close(channel);return 71;}
         struct pollfd p={.fd=channel,.events=POLLIN};int ready=poll(&p,1,100);
         if(ready<0&&errno==EINTR)continue;
@@ -98,7 +120,7 @@ int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString 
             nextJob++;NSDictionary *job=jobs[index];
             NSData *data=[NSJSONSerialization dataWithJSONObject:job[@"requests"] options:0 error:&error];
             NSString *json=data?[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]:nil;
-            if(json.length>256*1024)error=HDError(65,@"Image request exceeds environment limit.");
+            if(data.length>128*1024)error=HDError(65,@"Image request exceeds environment limit.");
             if(!error){
                 NSArray *env=@[@"PATH=/usr/bin:/bin:/usr/sbin:/sbin",@"HOME=/var/mobile",@"USER=mobile",@"LOGNAME=mobile",@"TMPDIR=/var/mobile/Library/Caches",[NSString stringWithFormat:@"DYLD_INSERT_LIBRARIES=%@",runtime],[NSString stringWithFormat:@"HDUMP_OUT=%@",job[@"session"]],[NSString stringWithFormat:@"HDUMP_IMAGES=%@",json],[NSString stringWithFormat:@"HDUMP_TOKEN=%@",job[@"token"]]];
                 pid_t pid=0;
@@ -109,5 +131,6 @@ int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString 
         if(!HDTransfer(channel,&reply,sizeof reply,YES)){kill(worker,SIGTERM);}
     }
     close(channel);
+    if(WIFSIGNALED(status))fprintf(stderr,"ERR Output worker terminated by signal %d.\n",WTERMSIG(status));
     return WIFEXITED(status)?WEXITSTATUS(status):(WIFSIGNALED(status)?128+WTERMSIG(status):70);
 }

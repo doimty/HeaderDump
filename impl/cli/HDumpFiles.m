@@ -1,3 +1,8 @@
+#import <dispatch/dispatch.h>
+#include <errno.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
 #import "HDumpFiles.h"
 #import <roothide.h>
 #include <fcntl.h>
@@ -29,11 +34,19 @@ NSString *HDHostPath(NSString *path) {
 }
 NSString *HDRealPath(NSString *view) {
     // F_GETPATH bypasses the RootHide view, as in MntKit's MKPaths.
-    int fd = open(view.fileSystemRepresentation,O_RDONLY|O_CLOEXEC);
+    NSString *ancestor=view.stringByStandardizingPath;
+    NSMutableArray<NSString *> *tail=[NSMutableArray array];
+    int fd=-1;
+    while ((fd=open(ancestor.fileSystemRepresentation,O_RDONLY|O_CLOEXEC))<0 && ancestor.length>1) {
+        if(errno!=ENOENT && errno!=ENOTDIR)break;
+        [tail insertObject:ancestor.lastPathComponent atIndex:0];
+        ancestor=ancestor.stringByDeletingLastPathComponent;
+    }
     char path[PATH_MAX] = {0};
     long rc = fd < 0 ? -1 : syscall(SYS_fcntl,fd,F_GETPATH,path);
     if (fd>=0) close(fd);
-    NSString *real = rc==0 && path[0]=='/' ? @(path) : view;
+    NSString *real = rc==0 && path[0]=='/' ? @(path) : ancestor;
+    for(NSString *component in tail)real=[real stringByAppendingPathComponent:component];
     if (HDHasHostView() && HDHasPrefix(real,@"/rootfs")) real = [real substringFromIndex:7];
     return real.length ? real : @"/";
 }
@@ -85,13 +98,30 @@ BOOL HDWriteJSON(id object,NSString *path,NSError **error) {
     return data && [data writeToFile:path options:NSDataWritingAtomic error:error];
 }
 id HDReadJSON(NSString *path) {
+    int fd=open(path.fileSystemRepresentation,O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK);
+    if(fd<0)return nil;
     struct stat st;
-    if(lstat(path.fileSystemRepresentation,&st)!=0 || !S_ISREG(st.st_mode) || st.st_size>8*1024*1024) return nil;
-    NSData *d=[NSData dataWithContentsOfFile:path];
-    return d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
+    if(fstat(fd,&st)!=0 || !S_ISREG(st.st_mode) || st.st_size<0 || st.st_size>8*1024*1024){close(fd);return nil;}
+    NSMutableData *data=[NSMutableData dataWithLength:(NSUInteger)st.st_size];
+    NSUInteger offset=0;BOOL ok=YES;
+    while(offset<data.length){
+        ssize_t n=read(fd,(uint8_t *)data.mutableBytes+offset,data.length-offset);
+        if(n<0 && errno==EINTR)continue;
+        if(n<=0){ok=NO;break;}offset+=(NSUInteger)n;
+    }
+    close(fd);
+    return ok?[NSJSONSerialization JSONObjectWithData:data options:0 error:nil]:nil;
+}
+NSString *HDProtocolText(NSString *text) {
+    NSMutableString *line=[NSMutableString string];
+    for(NSUInteger i=0;i<MIN(text.length,4096u);i++){
+        unichar c=[text characterAtIndex:i];
+        [line appendFormat:@"%C",(c<32 || c==127 || c==0x2028 || c==0x2029)?' ':c];
+    }
+    return line;
 }
 void HDSetProgress(NSUInteger done,NSUInteger total,NSString *item) {
-    NSString *line=[[item componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet] componentsJoinedByString:@" "];
+    NSString *line=HDProtocolText(item);
     fprintf(stderr,"PROGRESS %lu/%lu %s\n",(unsigned long)done,(unsigned long)total,line.UTF8String ?: ""); fflush(stderr);
 }
 
@@ -110,7 +140,7 @@ BOOL HDWriteZipForDirectory(NSString *directory,NSString **zipPath,NSError **err
     if(out<0){if(error)*error=HDError(73,@(strerror(errno)));return NO;}
     NSMutableArray<NSDictionary *> *central=[NSMutableArray array];
     NSDirectoryEnumerator *walk=[NSFileManager.defaultManager enumeratorAtPath:directory];
-    NSString *failure=nil;
+    NSString *failure=walk?nil:@"Cannot enumerate archive input.";
     for(NSString *rel in [[walk allObjects] sortedArrayUsingSelector:@selector(compare:)]) {
         NSString *path=[directory stringByAppendingPathComponent:rel];struct stat st;
         if(lstat(path.fileSystemRepresentation,&st)!=0){failure=@"Cannot stat archive input.";break;}
@@ -121,6 +151,8 @@ BOOL HDWriteZipForDirectory(NSString *directory,NSString **zipPath,NSError **err
         if(name.length>UINT16_MAX || st.st_size<0 || (uint64_t)st.st_size>UINT32_MAX || offset<0 || (uint64_t)offset>UINT32_MAX || central.count>=UINT16_MAX){failure=@"ZIP32 limit exceeded (4 GiB / 65535 files).";break;}
         int in=open(path.fileSystemRepresentation,O_RDONLY|O_NOFOLLOW|O_CLOEXEC);
         if(in<0){failure=@"Cannot open archive input.";break;}
+        struct stat opened;
+        if(fstat(in,&opened)!=0 || !S_ISREG(opened.st_mode) || opened.st_dev!=st.st_dev || opened.st_ino!=st.st_ino || opened.st_size!=st.st_size){close(in);failure=@"Archive input changed.";break;}
         BOOL ok=HDLE(out,0x04034b50,4)&&HDLE(out,20,2)&&HDLE(out,0x808,2)&&HDLE(out,0,2)&&HDLE(out,0,2)&&HDLE(out,33,2)&&HDLE(out,0,4)&&HDLE(out,0,4)&&HDLE(out,0,4)&&HDLE(out,(uint32_t)name.length,2)&&HDLE(out,0,2)&&HDPut(out,name.bytes,name.length);
         uint8_t buffer[65536];uint64_t size=0;uLong crc=crc32(0,Z_NULL,0);
         while(ok){ssize_t n=read(in,buffer,sizeof buffer);if(n<0&&errno==EINTR)continue;if(n<0){ok=NO;break;}if(n==0)break;size+=(uint64_t)n;if(size>UINT32_MAX){ok=NO;break;}crc=crc32(crc,buffer,(uInt)n);ok=HDPut(out,buffer,(size_t)n);}
