@@ -57,7 +57,7 @@ build_native() { # output name, executable|dylib, sources...
     local flags=(-target "$arch-apple-ios15.0" -isysroot "$SDK")
     [ "$arch" != arm64e ] || flags+=(-fno-ptrauth-objc-class-ro)
     if [ "$kind" = dylib ]; then
-      flags+=(-dynamiclib -Wl,-install_name,/usr/lib/hdump/libhdumpruntime.dylib)
+      flags+=(-dynamiclib -Wl,-install_name,/usr/lib/hdump/libhdumpruntime.dylib -Wl,-not_for_dyld_shared_cache)
     fi
     "$CC" "${flags[@]}" -Icli -Iruntime -I"$ROOTHIDE_INC" \
       -DTHEOS_PACKAGE_SCHEME_ROOTHIDE -fobjc-arc -fmodules -O2 -Wall -Wno-unused-function \
