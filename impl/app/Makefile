@@ -31,10 +31,10 @@ $(APP)/.signed: $(SOURCES) $(BRIDGES) Bridge/HDBridge.h $(RESOURCES) HeaderDump.
 	@set -euo pipefail; slices=(); \
 	for arch in $(ARCHS); do \
 	  pac=(); if [[ "$$arch" = arm64e ]]; then pac=(-fno-ptrauth-objc-class-ro); fi; \
-	  "$(CC)" -target "$$arch-apple-ios15.0" -isysroot "$(SDK)" -O2 -fobjc-arc -fblocks "$${pac[@]}" $(RH_C) -c Bridge/HDBridge.m -o "build/bridge.$$arch.o"; \
+	  "$(CC)" -target "$$arch-apple-ios15.0" -isysroot "$(SDK)" -O2 -fobjc-arc -fblocks $${pac[@]+"$${pac[@]}"} $(RH_C) -c Bridge/HDBridge.m -o "build/bridge.$$arch.o"; \
 	  swiftpac=(); if [[ "$$arch" = arm64e ]]; then swiftpac=(-Xcc -fno-ptrauth-objc-class-ro); fi; \
 	  SDKROOT="$(SDK)" "$(SWIFTC)" -target "$$arch-apple-ios15.0" -sdk "$(SDK)" -swift-version 5 -O -wmo -module-name HeaderDump \
-	    -import-objc-header Bridge/HDBridge.h "$${swiftpac[@]}" \
+	    -import-objc-header Bridge/HDBridge.h $${swiftpac[@]+"$${swiftpac[@]}"} \
 	    -Xclang-linker -isysroot -Xclang-linker "$(SDK)" $(SOURCES) "build/bridge.$$arch.o" \
 	    -framework UIKit -framework Foundation $(RH_L) -o "build/HeaderDump.$$arch"; \
 	  slices+=("build/HeaderDump.$$arch"); \
