@@ -1,0 +1,113 @@
+#import "HDumpProcess.h"
+#import "HDumpFiles.h"
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <spawn.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+extern int posix_spawnattr_set_persona_np(const posix_spawnattr_t *,uid_t,uint32_t) __attribute__((weak_import));
+extern int posix_spawnattr_set_persona_uid_np(const posix_spawnattr_t *,uid_t) __attribute__((weak_import));
+extern int posix_spawnattr_set_persona_gid_np(const posix_spawnattr_t *,gid_t) __attribute__((weak_import));
+static volatile sig_atomic_t hdSignal;
+static void HDSignal(int sig){hdSignal=sig;}
+void HDInstallSignalHandlers(void){struct sigaction a={0};a.sa_handler=HDSignal;sigemptyset(&a.sa_mask);sigaction(SIGINT,&a,NULL);sigaction(SIGTERM,&a,NULL);signal(SIGPIPE,SIG_IGN);}
+BOOL HDInterrupted(void){return hdSignal!=0;}
+static double HDClock(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return (double)t.tv_sec+(double)t.tv_nsec/1e9;}
+static BOOL HDTransfer(int fd,void *buffer,size_t size,BOOL writing){
+    char *p=buffer;while(size){ssize_t n=writing?write(fd,p,size):read(fd,p,size);if(n<0&&errno==EINTR&&!hdSignal)continue;if(n<=0)return NO;p+=n;size-=(size_t)n;}return YES;
+}
+static void HDKill(pid_t pid){kill(-pid,SIGKILL);kill(pid,SIGKILL);}
+static int HDWait(pid_t pid,NSTimeInterval timeout,NSError **error){
+    double end=HDClock()+timeout;int status=0;
+    for(;;){
+        pid_t rc=waitpid(pid,&status,WNOHANG);
+        if(rc==pid)break;
+        if(rc<0&&errno!=EINTR){if(error)*error=HDError(71,@(strerror(errno)));return 71;}
+        if(hdSignal || HDClock()>=end){HDKill(pid);while(waitpid(pid,&status,0)<0&&errno==EINTR){}if(error)*error=HDError(hdSignal?130:124,hdSignal?@"Export interrupted.":@"Child timed out; its process group was killed.");return hdSignal?130:124;}
+        struct timespec delay={.tv_sec=0,.tv_nsec=50000000};nanosleep(&delay,NULL);
+    }
+    if(WIFSIGNALED(status)){int code=128+WTERMSIG(status);if(error)*error=HDError(code,[NSString stringWithFormat:@"Child terminated by signal %d.",WTERMSIG(status)]);return code;}
+    int code=WIFEXITED(status)?WEXITSTATUS(status):70;
+    if(code&&error)*error=HDError(code,[NSString stringWithFormat:@"Child exited with status %d.",code]);return code;
+}
+static int HDSpawn(NSString *tool,NSArray<NSString *> *arguments,NSArray<NSString *> *environment,BOOL injected,pid_t *pid,NSError **error){
+    char **argv=calloc(arguments.count+2,sizeof(char *)),**env=calloc(environment.count+1,sizeof(char *));
+    if(!argv||!env){free(argv);free(env);if(error)*error=HDError(71,@"Out of memory.");return ENOMEM;}
+    argv[0]=(char *)tool.fileSystemRepresentation;
+    for(NSUInteger i=0;i<arguments.count;i++)argv[i+1]=(char *)arguments[i].UTF8String;
+    for(NSUInteger i=0;i<environment.count;i++)env[i]=(char *)environment[i].UTF8String;
+    posix_spawnattr_t attr;posix_spawn_file_actions_t actions;
+    int rc=posix_spawnattr_init(&attr);if(rc)goto done;
+    rc=posix_spawn_file_actions_init(&actions);if(rc){posix_spawnattr_destroy(&attr);goto done;}
+    short flags=POSIX_SPAWN_SETPGROUP|POSIX_SPAWN_SETSIGDEF|POSIX_SPAWN_SETSIGMASK;
+    if(injected)flags|=POSIX_SPAWN_START_SUSPENDED;
+    rc=posix_spawnattr_setflags(&attr,flags);
+    if(!rc)rc=posix_spawnattr_setpgroup(&attr,0);
+    sigset_t empty,defaults;sigemptyset(&empty);sigemptyset(&defaults);sigaddset(&defaults,SIGINT);sigaddset(&defaults,SIGTERM);sigaddset(&defaults,SIGPIPE);
+    if(!rc)rc=posix_spawnattr_setsigmask(&attr,&empty);
+    if(!rc)rc=posix_spawnattr_setsigdefault(&attr,&defaults);
+    if(injected && !rc){
+        // Root caller triggers the jailbreak spawn hook. Kernel persona sets mobile credentials
+        // before any dyld initializer, including constructors from the target's own dependencies.
+        if(!posix_spawnattr_set_persona_np||!posix_spawnattr_set_persona_uid_np||!posix_spawnattr_set_persona_gid_np)rc=ENOTSUP;
+        else {
+            rc=posix_spawnattr_set_persona_np(&attr,99,1); // POSIX_SPAWN_PERSONA_FLAGS_OVERRIDE
+            if(!rc)rc=posix_spawnattr_set_persona_uid_np(&attr,HD_MOBILE_UID);
+            if(!rc)rc=posix_spawnattr_set_persona_gid_np(&attr,HD_MOBILE_GID);
+        }
+    }
+    if(!rc)rc=posix_spawn_file_actions_addopen(&actions,STDIN_FILENO,"/dev/null",O_RDONLY,0);
+    // Children cannot forge hdump's PROGRESS / OK / ERR protocol.
+    if(!rc)rc=posix_spawn_file_actions_addopen(&actions,STDOUT_FILENO,"/dev/null",O_WRONLY,0);
+    if(injected && !rc)rc=posix_spawn_file_actions_addopen(&actions,STDERR_FILENO,"/dev/null",O_WRONLY,0);
+    if(!injected && !rc)rc=posix_spawn_file_actions_adddup2(&actions,STDERR_FILENO,STDOUT_FILENO);
+    if(!rc)rc=posix_spawn(pid,tool.fileSystemRepresentation,&actions,&attr,argv,env);
+    posix_spawn_file_actions_destroy(&actions);posix_spawnattr_destroy(&attr);
+    if(!rc&&injected&&kill(*pid,SIGCONT)!=0){rc=errno;HDKill(*pid);int status;while(waitpid(*pid,&status,0)<0&&errno==EINTR){}}
+done:
+    free(argv);free(env);if(rc&&error)*error=HDError(71,[NSString stringWithFormat:@"Cannot spawn %@: %@",tool,@(strerror(rc))]);return rc;
+}
+int HDRunTool(NSString *tool,NSArray<NSString *> *arguments,NSArray<NSString *> *environment,NSTimeInterval timeout,NSError **error){
+    pid_t pid=0;if(HDSpawn(tool,arguments,environment,NO,&pid,error))return 71;return HDWait(pid,timeout,error);
+}
+typedef struct {int32_t code;char message[1024];} HDReply;
+BOOL HDRequestInjectedJob(int channel,NSUInteger index,NSError **error){
+    uint32_t request=(uint32_t)index;HDReply reply={0};
+    if(!HDTransfer(channel,&request,sizeof request,YES)||!HDTransfer(channel,&reply,sizeof reply,NO)){if(error)*error=HDError(71,@"Root supervisor disconnected.");return NO;}
+    reply.message[sizeof reply.message-1]=0;
+    if(reply.code){if(error)*error=HDError(reply.code,@(reply.message));return NO;}return YES;
+}
+int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString *runtime){
+    NSUInteger nextJob=0;int status=0;
+    for(;;){
+        if(hdSignal)kill(worker,SIGTERM);
+        pid_t done=waitpid(worker,&status,WNOHANG);if(done==worker)break;if(done<0&&errno!=EINTR){close(channel);return 71;}
+        struct pollfd p={.fd=channel,.events=POLLIN};int ready=poll(&p,1,100);
+        if(ready<0&&errno==EINTR)continue;
+        if(ready<0){kill(worker,SIGTERM);continue;}
+        if(!(p.revents&POLLIN))continue;
+        uint32_t index=0;
+        if(!HDTransfer(channel,&index,sizeof index,NO)){while(waitpid(worker,&status,0)<0&&errno==EINTR){}break;}
+        NSError *error=nil;HDReply reply={0};
+        if(index!=nextJob || index>=jobs.count)error=HDError(77,@"Invalid injection job index.");
+        else {
+            nextJob++;NSDictionary *job=jobs[index];
+            NSData *data=[NSJSONSerialization dataWithJSONObject:job[@"requests"] options:0 error:&error];
+            NSString *json=data?[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]:nil;
+            if(json.length>256*1024)error=HDError(65,@"Image request exceeds environment limit.");
+            if(!error){
+                NSArray *env=@[@"PATH=/usr/bin:/bin:/usr/sbin:/sbin",@"HOME=/var/mobile",@"USER=mobile",@"LOGNAME=mobile",@"TMPDIR=/var/mobile/Library/Caches",[NSString stringWithFormat:@"DYLD_INSERT_LIBRARIES=%@",runtime],[NSString stringWithFormat:@"HDUMP_OUT=%@",job[@"session"]],[NSString stringWithFormat:@"HDUMP_IMAGES=%@",json],[NSString stringWithFormat:@"HDUMP_TOKEN=%@",job[@"token"]]];
+                pid_t pid=0;
+                if(!HDSpawn(HDHostPath(job[@"executable"]),@[],env,YES,&pid,&error))HDWait(pid,30,&error);
+            }
+        }
+        if(error){reply.code=(int32_t)error.code;strlcpy(reply.message,error.localizedDescription.UTF8String,sizeof reply.message);}
+        if(!HDTransfer(channel,&reply,sizeof reply,YES)){kill(worker,SIGTERM);}
+    }
+    close(channel);
+    return WIFEXITED(status)?WEXITSTATUS(status):(WIFSIGNALED(status)?128+WTERMSIG(status):70);
+}

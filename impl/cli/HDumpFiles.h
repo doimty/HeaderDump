@@ -1,13 +1,20 @@
 #import <Foundation/Foundation.h>
+#include <sys/types.h>
 
 NS_ASSUME_NONNULL_BEGIN
-
+#define HD_VERSION "0.1.0"
+#define HD_MOBILE_UID 501
+#define HD_MOBILE_GID 501
+NSError *HDError(NSInteger code, NSString *message);
 NSString *HDHostPath(NSString *logicalPath);
-NSString *HDJBPath(const char *logicalPath);
+NSString *HDRealPath(NSString *viewPath);
+nullable NSString *HDJBPath(const char *logicalPath);
+NSString *HDSafeName(NSString *name);
 NSString *HDDefaultOutputPath(NSString *name, NSString *mode);
 BOOL HDPrepareOutputDirectory(NSString *path, NSError **error);
 BOOL HDSetMobileCredentials(NSError **error);
-BOOL HDWriteZipForDirectory(NSString *directory, NSString **zipPath, NSError **error);
+BOOL HDWriteJSON(id object, NSString *path, NSError **error);
+nullable id HDReadJSON(NSString *path);
+BOOL HDWriteZipForDirectory(NSString *directory, NSString *_Nullable *_Nullable zipPath, NSError **error);
 void HDSetProgress(NSUInteger done, NSUInteger total, NSString *item);
-
 NS_ASSUME_NONNULL_END

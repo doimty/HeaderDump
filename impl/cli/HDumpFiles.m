@@ -1,0 +1,147 @@
+#import "HDumpFiles.h"
+#import <roothide.h>
+#include <fcntl.h>
+#include <grp.h>
+#include <limits.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#include <zlib.h>
+
+NSError *HDError(NSInteger code, NSString *message) {
+    return [NSError errorWithDomain:@"HeaderDump" code:code userInfo:@{NSLocalizedDescriptionKey:message ?: @"Unknown error"}];
+}
+static BOOL HDHasPrefix(NSString *p, NSString *root) {
+    return [p isEqualToString:root] || [p hasPrefix:[root stringByAppendingString:@"/"]];
+}
+static BOOL HDHasHostView(void) {
+    static BOOL result; static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        struct stat a,b,c;
+        result = stat("/", &a)==0 && stat("/rootfs", &b)==0 &&
+            (a.st_dev!=b.st_dev || a.st_ino!=b.st_ino) && stat("/rootfs/private/var/mobile", &c)==0;
+    });
+    return result;
+}
+NSString *HDHostPath(NSString *path) {
+    if (!path.isAbsolutePath || !HDHasHostView() || HDHasPrefix(path,@"/rootfs")) return path;
+    return [@"/rootfs" stringByAppendingString:path];
+}
+NSString *HDRealPath(NSString *view) {
+    // F_GETPATH bypasses the RootHide view, as in MntKit's MKPaths.
+    int fd = open(view.fileSystemRepresentation,O_RDONLY|O_CLOEXEC);
+    char path[PATH_MAX] = {0};
+    long rc = fd < 0 ? -1 : syscall(SYS_fcntl,fd,F_GETPATH,path);
+    if (fd>=0) close(fd);
+    NSString *real = rc==0 && path[0]=='/' ? @(path) : view;
+    if (HDHasHostView() && HDHasPrefix(real,@"/rootfs")) real = [real substringFromIndex:7];
+    return real.length ? real : @"/";
+}
+NSString *HDJBPath(const char *logical) {
+    const char *p = jbroot(logical);
+    if (!p || p[0]!='/') return nil;
+    NSString *path = @(p);
+    if ([path isEqualToString:@(logical)] && HDHasHostView()) return path;
+    return HDHostPath(path);
+}
+NSString *HDSafeName(NSString *name) {
+    NSMutableString *s=[NSMutableString string];
+    for (NSUInteger i=0;i<MIN(name.length,160u);i++) {
+        unichar c=[name characterAtIndex:i];
+        [s appendFormat:@"%C", ((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='_'||c=='-'||c=='.')?c:'_'];
+    }
+    if (!s.length || [s isEqualToString:@"."] || [s isEqualToString:@".."]) return @"image";
+    return s;
+}
+NSString *HDDefaultOutputPath(NSString *name,NSString *mode) {
+    return [@"/var/mobile/Documents/HeaderDump" stringByAppendingPathComponent:[NSString stringWithFormat:@"%@-%@",HDSafeName(name),mode]];
+}
+BOOL HDSetMobileCredentials(NSError **error) {
+    gid_t groups[]={HD_MOBILE_GID};
+    if (geteuid()==0 && (setgroups(1,groups)!=0 || setgid(HD_MOBILE_GID)!=0 || setuid(HD_MOBILE_UID)!=0)) {
+        if(error)*error=HDError(77,@(strerror(errno))); return NO;
+    }
+    if (getuid()!=HD_MOBILE_UID || geteuid()!=HD_MOBILE_UID || getgid()!=HD_MOBILE_GID || getegid()!=HD_MOBILE_GID) {
+        if(error)*error=HDError(77,@"Output workers must run as mobile:mobile (501:501)."); return NO;
+    }
+    umask(022); return YES;
+}
+BOOL HDPrepareOutputDirectory(NSString *path,NSError **error) {
+    if (geteuid()!=HD_MOBILE_UID) { if(error)*error=HDError(77,@"Refusing to create output with root credentials.");return NO; }
+    if (!path.isAbsolutePath) { if(error)*error=HDError(64,@"Output must be an absolute path.");return NO; }
+    NSFileManager *fm=NSFileManager.defaultManager;
+    if (![fm createDirectoryAtPath:path withIntermediateDirectories:YES attributes:@{NSFilePosixPermissions:@0755} error:error]) return NO;
+    struct stat st;
+    if (lstat(path.fileSystemRepresentation,&st)!=0 || !S_ISDIR(st.st_mode) || st.st_uid!=HD_MOBILE_UID || st.st_gid!=HD_MOBILE_GID) {
+        if(error)*error=HDError(73,@"Output must be a directory owned by mobile:mobile, without a final symlink.");return NO;
+    }
+    NSArray *items=[fm contentsOfDirectoryAtPath:path error:error];
+    if (!items) return NO;
+    if (items.count) { if(error)*error=HDError(73,@"Output directory is not empty; choose a new -o directory.");return NO; }
+    return YES;
+}
+BOOL HDWriteJSON(id object,NSString *path,NSError **error) {
+    NSData *data=[NSJSONSerialization dataWithJSONObject:object options:NSJSONWritingPrettyPrinted|NSJSONWritingSortedKeys error:error];
+    return data && [data writeToFile:path options:NSDataWritingAtomic error:error];
+}
+id HDReadJSON(NSString *path) {
+    struct stat st;
+    if(lstat(path.fileSystemRepresentation,&st)!=0 || !S_ISREG(st.st_mode) || st.st_size>8*1024*1024) return nil;
+    NSData *d=[NSData dataWithContentsOfFile:path];
+    return d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
+}
+void HDSetProgress(NSUInteger done,NSUInteger total,NSString *item) {
+    NSString *line=[[item componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet] componentsJoinedByString:@" "];
+    fprintf(stderr,"PROGRESS %lu/%lu %s\n",(unsigned long)done,(unsigned long)total,line.UTF8String ?: ""); fflush(stderr);
+}
+
+// Streaming ZIP32 (STORE, UTF-8 names, data descriptors). No dependency on an installed zip tool.
+static BOOL HDPut(int fd,const void *bytes,size_t n) {
+    const uint8_t *p=bytes;
+    while(n) { ssize_t k=write(fd,p,n);if(k<0&&errno==EINTR)continue;if(k<=0)return NO;p+=k;n-=(size_t)k; } return YES;
+}
+static BOOL HDLE(int fd,uint32_t v,unsigned n) {
+    uint8_t b[4];for(unsigned i=0;i<n;i++)b[i]=(uint8_t)(v>>(8*i));return HDPut(fd,b,n);
+}
+BOOL HDWriteZipForDirectory(NSString *directory,NSString **zipPath,NSError **error) {
+    NSString *dest=[directory stringByAppendingString:@".zip"];
+    NSString *temp=[dest stringByAppendingFormat:@".%@.tmp",NSUUID.UUID.UUIDString];
+    int out=open(temp.fileSystemRepresentation,O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC|O_NOFOLLOW,0644);
+    if(out<0){if(error)*error=HDError(73,@(strerror(errno)));return NO;}
+    NSMutableArray<NSDictionary *> *central=[NSMutableArray array];
+    NSDirectoryEnumerator *walk=[NSFileManager.defaultManager enumeratorAtPath:directory];
+    NSString *failure=nil;
+    for(NSString *rel in [[walk allObjects] sortedArrayUsingSelector:@selector(compare:)]) {
+        NSString *path=[directory stringByAppendingPathComponent:rel];struct stat st;
+        if(lstat(path.fileSystemRepresentation,&st)!=0){failure=@"Cannot stat archive input.";break;}
+        if(S_ISDIR(st.st_mode))continue;
+        if(!S_ISREG(st.st_mode)){failure=@"ZIP input contains a symlink or special file.";break;}
+        NSData *name=[[directory.lastPathComponent stringByAppendingPathComponent:rel] dataUsingEncoding:NSUTF8StringEncoding];
+        off_t offset=lseek(out,0,SEEK_CUR);
+        if(name.length>UINT16_MAX || st.st_size<0 || (uint64_t)st.st_size>UINT32_MAX || offset<0 || (uint64_t)offset>UINT32_MAX || central.count>=UINT16_MAX){failure=@"ZIP32 limit exceeded (4 GiB / 65535 files).";break;}
+        int in=open(path.fileSystemRepresentation,O_RDONLY|O_NOFOLLOW|O_CLOEXEC);
+        if(in<0){failure=@"Cannot open archive input.";break;}
+        BOOL ok=HDLE(out,0x04034b50,4)&&HDLE(out,20,2)&&HDLE(out,0x808,2)&&HDLE(out,0,2)&&HDLE(out,0,2)&&HDLE(out,33,2)&&HDLE(out,0,4)&&HDLE(out,0,4)&&HDLE(out,0,4)&&HDLE(out,(uint32_t)name.length,2)&&HDLE(out,0,2)&&HDPut(out,name.bytes,name.length);
+        uint8_t buffer[65536];uint64_t size=0;uLong crc=crc32(0,Z_NULL,0);
+        while(ok){ssize_t n=read(in,buffer,sizeof buffer);if(n<0&&errno==EINTR)continue;if(n<0){ok=NO;break;}if(n==0)break;size+=(uint64_t)n;if(size>UINT32_MAX){ok=NO;break;}crc=crc32(crc,buffer,(uInt)n);ok=HDPut(out,buffer,(size_t)n);}
+        close(in);
+        ok=ok&&size==(uint64_t)st.st_size&&HDLE(out,0x08074b50,4)&&HDLE(out,(uint32_t)crc,4)&&HDLE(out,(uint32_t)size,4)&&HDLE(out,(uint32_t)size,4);
+        if(!ok){failure=@"Archive input changed or an I/O error occurred.";break;}
+        [central addObject:@{@"name":name,@"crc":@(crc),@"size":@(size),@"offset":@(offset)}];
+    }
+    off_t start=lseek(out,0,SEEK_CUR);
+    for(NSDictionary *entry in central) {
+        if(failure)break;NSData *name=entry[@"name"];
+        BOOL ok=HDLE(out,0x02014b50,4)&&HDLE(out,0x314,2)&&HDLE(out,20,2)&&HDLE(out,0x808,2)&&HDLE(out,0,2)&&HDLE(out,0,2)&&HDLE(out,33,2)&&HDLE(out,[entry[@"crc"] unsignedIntValue],4)&&HDLE(out,[entry[@"size"] unsignedIntValue],4)&&HDLE(out,[entry[@"size"] unsignedIntValue],4)&&HDLE(out,(uint32_t)name.length,2)&&HDLE(out,0,2)&&HDLE(out,0,2)&&HDLE(out,0,2)&&HDLE(out,0,2)&&HDLE(out,0100644u<<16,4)&&HDLE(out,[entry[@"offset"] unsignedIntValue],4)&&HDPut(out,name.bytes,name.length);
+        if(!ok)failure=@"Cannot write ZIP directory.";
+    }
+    off_t end=lseek(out,0,SEEK_CUR);
+    if(!failure && (start<0 || end<start || (uint64_t)end>UINT32_MAX))failure=@"ZIP32 archive exceeds 4 GiB.";
+    if(!failure && !(HDLE(out,0x06054b50,4)&&HDLE(out,0,2)&&HDLE(out,0,2)&&HDLE(out,(uint32_t)central.count,2)&&HDLE(out,(uint32_t)central.count,2)&&HDLE(out,(uint32_t)(end-start),4)&&HDLE(out,(uint32_t)start,4)&&HDLE(out,0,2)&&fsync(out)==0))failure=@"Cannot finish ZIP archive.";
+    if(close(out)!=0 && !failure)failure=@"Cannot close ZIP archive.";
+    // link is exclusive: never replace an existing archive or follow a destination symlink.
+    if(!failure && link(temp.fileSystemRepresentation,dest.fileSystemRepresentation)!=0)failure=@(strerror(errno));
+    unlink(temp.fileSystemRepresentation);
+    if(failure){if(error)*error=HDError(74,failure);return NO;}
+    if(zipPath)*zipPath=HDRealPath(dest);return YES;
+}

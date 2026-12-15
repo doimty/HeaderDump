@@ -1,0 +1,36 @@
+#import "HDumpRuntime.h"
+#import "HDHeaderGenerator.h"
+#import "HDumpFiles.h"
+#import <mach-o/dyld.h>
+#include <dlfcn.h>
+
+static NSString *HDLoadedImage(NSString *requested) {
+    // dlopen's handle can identify the actual shared-cache path after load.
+    for(uint32_t i=0;i<_dyld_image_count();i++){
+        const char *s=_dyld_get_image_name(i);if(!s)continue;NSString *p=@(s);
+        if([p isEqualToString:requested] || [HDRealPath(p) isEqualToString:HDRealPath(requested)])return p;
+    }
+    return nil;
+}
+NSArray<NSDictionary *> *HDDumpImages(NSArray<NSDictionary *> *requests,HDProgress progress,NSError **error) {
+    NSMutableArray *results=[NSMutableArray array];
+    for(NSDictionary *request in requests){
+        @autoreleasepool {
+            NSString *path=request[@"path"],*directory=request[@"output"];
+            if(![path isKindOfClass:NSString.class] || ![directory isKindOfClass:NSString.class]){if(error)*error=HDError(65,@"Invalid image request.");return nil;}
+            progress(results.count,requests.count,path.lastPathComponent);
+            NSString *loaded=HDLoadedImage(path);
+            if(!loaded){
+                // Shared-cache install names are rootfs names; on-disk jb images need the host view.
+                void *handle=dlopen(path.fileSystemRepresentation,RTLD_NOW|RTLD_LOCAL);
+                if(!handle){const char *why=dlerror();NSString *first=why?@(why):@"dlopen failed";handle=dlopen(HDHostPath(path).fileSystemRepresentation,RTLD_NOW|RTLD_LOCAL);if(!handle){if(error)*error=HDError(69,[NSString stringWithFormat:@"Cannot load %@: %@",path,first]);return nil;}}
+                // Deliberately retain handles until process exit: metadata must remain mapped.
+                loaded=HDLoadedImage(path);
+                if(!loaded){if(error)*error=HDError(69,[NSString stringWithFormat:@"Loaded image not registered with dyld: %@",path]);return nil;}
+            }
+            NSDictionary *result=HDGenerateHeaders(loaded,HDHostPath(directory),error);if(!result)return nil;
+            [results addObject:result];progress(results.count,requests.count,path.lastPathComponent);
+        }
+    }
+    return results;
+}

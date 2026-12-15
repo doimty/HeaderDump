@@ -1,0 +1,155 @@
+#import "HDTypeDecoder.h"
+#include <dlfcn.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+BOOL HDIdentifier(NSString *s) {
+    if(!s.length || s.length>1024)return NO;
+    for(NSUInteger i=0;i<s.length;i++){
+        unichar c=[s characterAtIndex:i];
+        if(!((c>='A'&&c<='Z')||(c>='a'&&c<='z')||c=='_'||(i>0&&c>='0'&&c<='9')))return NO;
+    }return YES;
+}
+NSString *HDComment(NSString *text) {
+    return [[[text stringByReplacingOccurrencesOfString:@"*/" withString:@"* /"] componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet] componentsJoinedByString:@" "];
+}
+NSString *HDDemangle(NSString *name) {
+    typedef char *(*Demangle)(const char *,size_t,char *,size_t *,uint32_t);
+    Demangle fn=(Demangle)dlsym(RTLD_DEFAULT,"swift_demangle");
+    if(!fn)return nil;
+    const char *input=name.UTF8String;char *out=fn(input,strlen(input),NULL,NULL,0);
+    NSString *s=out?[NSString stringWithUTF8String:out]:nil;free(out);return s;
+}
+@implementation HDType
+- (instancetype)init { if((self=[super init])){_base=@"void * /* unknown */";_kind=@"scalar";}return self; }
+- (NSString *)declaration:(NSString *)name {
+    if([self.kind isEqualToString:@"pointer"]){
+        NSString *n=[@"*" stringByAppendingString:name];
+        if([self.child.kind isEqualToString:@"array"])n=[NSString stringWithFormat:@"(%@)",n];
+        return [self.child declaration:n];
+    }
+    if([self.kind isEqualToString:@"array"])return [self.child declaration:[NSString stringWithFormat:@"%@[%lu]",name,(unsigned long)self.count]];
+    if([self.kind isEqualToString:@"bitfield"])return [NSString stringWithFormat:@"%@ %@ : %lu",self.count>32?@"unsigned long long":@"unsigned int",name,(unsigned long)self.count];
+    return name.length?[NSString stringWithFormat:@"%@ %@",self.base,name]:self.base;
+}
+- (NSString *)abstractType {
+    if([self.kind isEqualToString:@"bitfield"])return [NSString stringWithFormat:@"unsigned long long /* bitfield:%lu */",(unsigned long)self.count];
+    return [[self declaration:@""] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+}
+@end
+
+@interface HDTypeDecoder ()
+@property(nonatomic,strong) NSMutableDictionary<NSString *,NSString *> *definitions;
+@property(nonatomic,strong) NSMutableDictionary<NSString *,NSString *> *tags;
+@property(nonatomic,strong) NSMutableArray<NSString *> *order;
+@property(nonatomic,strong,readwrite) NSMutableSet<NSString *> *classes;
+@property(nonatomic,strong,readwrite) NSMutableSet<NSString *> *protocols;
+@property(nonatomic,strong,readwrite) NSMutableArray<NSString *> *warnings;
+@end
+@implementation HDTypeDecoder
+- (instancetype)init {
+    if((self=[super init])){_definitions=[NSMutableDictionary dictionary];_tags=[NSMutableDictionary dictionary];_order=[NSMutableArray array];_classes=[NSMutableSet set];_protocols=[NSMutableSet set];_warnings=[NSMutableArray array];}return self;
+}
+- (NSString *)quoted:(const char **)cursor end:(const char *)end {
+    if(*cursor>=end || **cursor!='"')return @"";
+    (*cursor)++;const char *start=*cursor;
+    while(*cursor<end && **cursor!='"')(*cursor)++;
+    NSString *s=[[NSString alloc] initWithBytes:start length:(NSUInteger)(*cursor-start) encoding:NSUTF8StringEncoding]?:@"";
+    if(*cursor<end)(*cursor)++;return s;
+}
+- (HDType *)parse:(const char **)cursor end:(const char *)end depth:(NSUInteger)depth {
+    HDType *t=[HDType new];
+    if(depth>64 || *cursor>=end){[self.warnings addObject:@"Truncated encoding or recursion limit; represented as void *. "];return t;}
+    BOOL isConst=NO;
+    while(*cursor<end && strchr("rnNoORVAj",**cursor)) {if(**cursor=='r')isConst=YES;(*cursor)++;}
+    if(*cursor>=end)return t;
+    char c=*(*cursor)++;
+    switch(c) {
+        case 'v':t.base=@"void";break;
+        case 'c':t.base=@"signed char";break;case 'C':t.base=@"unsigned char";break;
+        case 's':t.base=@"short";break;case 'S':t.base=@"unsigned short";break;
+        case 'i':t.base=@"int";break;case 'I':t.base=@"unsigned int";break;
+        case 'l':t.base=@"long";break;case 'L':t.base=@"unsigned long";break;
+        case 'q':t.base=@"long long";break;case 'Q':t.base=@"unsigned long long";break;
+        case 'f':t.base=@"float";break;case 'd':t.base=@"double";break;case 'D':t.base=@"long double";break;
+        case 'B':t.base=@"BOOL";break;case '#':t.base=@"Class";break;case ':':t.base=@"SEL";break;
+        case '*':t.base=@"char *";break;
+        case '@': {
+            t.base=@"id";
+            if(*cursor<end && **cursor=='?'){(*cursor)++;t.base=@"id /* block; runtime encoding omits its signature */";break;}
+            NSString *s=[self quoted:cursor end:end];
+            NSArray *parts=[s componentsSeparatedByString:@"<"];
+            NSString *cls=parts.firstObject;
+            NSMutableArray *protocols=[NSMutableArray array];
+            for(NSUInteger i=1;i<parts.count;i++){
+                NSString *p=[[parts[i] componentsSeparatedByString:@">"] firstObject];
+                for(NSString *v in [p componentsSeparatedByString:@","])if(HDIdentifier(v)){[protocols addObject:v];[self.protocols addObject:v];}
+            }
+            NSString *adopt=protocols.count?[NSString stringWithFormat:@"<%@>",[protocols componentsJoinedByString:@", "]]:@"";
+            if(HDIdentifier(cls)){[self.classes addObject:cls];t.base=[NSString stringWithFormat:@"%@%@ *",cls,adopt];}
+            else t.base=[@"id" stringByAppendingString:adopt];
+            break;
+        }
+        case '^':t.kind=@"pointer";t.child=[self parse:cursor end:end depth:depth+1];break;
+        case '[': {
+            NSUInteger count=0;while(*cursor<end && **cursor>='0' && **cursor<='9'){count=MIN(1048576u,count*10+(unsigned)(**cursor-'0'));(*cursor)++;}
+            t.child=[self parse:cursor end:end depth:depth+1];
+            if(*cursor<end && **cursor==']')(*cursor)++;else [self.warnings addObject:@"Unterminated array encoding."];
+            t.kind=@"array";t.count=MAX(1u,count);break;
+        }
+        case 'b': {
+            NSUInteger bits=0;while(*cursor<end && **cursor>='0' && **cursor<='9'){bits=MIN(65536u,bits*10+(unsigned)(**cursor-'0'));(*cursor)++;}
+            if(bits>0 && bits<=64){t.kind=@"bitfield";t.count=bits;}else{t.base=@"unsigned long long /* unsupported bitfield width */";[self.warnings addObject:@"Invalid or oversized bitfield width."];}break;
+        }
+        case '{':case '(': {
+            const char *start=*cursor-1;char close=c=='{'?'}':')';const char *tagStart=*cursor;
+            while(*cursor<end && **cursor!='=' && **cursor!=close)(*cursor)++;
+            NSString *raw=[[NSString alloc] initWithBytes:tagStart length:(NSUInteger)(*cursor-tagStart) encoding:NSUTF8StringEncoding]?:@"";
+            NSString *tag=nil;
+            if(HDIdentifier(raw))tag=[@"HD_" stringByAppendingString:raw];
+            else {uint64_t hash=14695981039346656037ull;const char *p=start;unsigned nesting=0;do{hash^=(uint8_t)*p;hash*=1099511628211ull;if(*p==c)nesting++;else if(*p==close && nesting)nesting--;p++;}while(p<end && nesting);tag=[NSString stringWithFormat:@"HD_Anonymous_%016llx",(unsigned long long)hash];}
+            NSString *kind=c=='{'?@"struct":@"union";self.tags[tag]=kind;t.base=tag;
+            if(*cursor<end && **cursor=='='){
+                (*cursor)++;NSMutableArray *fields=[NSMutableArray array];NSUInteger i=0;
+                while(*cursor<end && **cursor!=close && i<4096){
+                    const char *before=*cursor;NSString *label=[self quoted:cursor end:end];
+                    if(!HDIdentifier(label))label=[NSString stringWithFormat:@"field%lu",(unsigned long)i];
+                    // Runtime metadata may repeat labels. Field indices keep declarations unique.
+                    else label=[label stringByAppendingFormat:@"_%lu",(unsigned long)i];
+                    HDType *field=[self parse:cursor end:end depth:depth+1];
+                    if([field.base isEqualToString:@"void"] && [field.kind isEqualToString:@"scalar"])field.base=@"void * /* invalid void field */";
+                    [fields addObject:[NSString stringWithFormat:@"    %@;",[field declaration:label]]];i++;
+                    if(*cursor<=before)break;
+                }
+                if(fields.count){
+                    NSString *definition=[NSString stringWithFormat:@"%@ %@ {\n%@\n};\n",kind,tag,[fields componentsJoinedByString:@"\n"]];
+                    if(!self.definitions[tag]){self.definitions[tag]=definition;[self.order addObject:tag];}
+                    else if(![self.definitions[tag] isEqualToString:definition])[self.warnings addObject:[NSString stringWithFormat:@"Conflicting layouts for %@; kept first complete layout.",tag]];
+                }
+            }
+            if(*cursor<end && **cursor==close)(*cursor)++;else [self.warnings addObject:@"Unterminated aggregate encoding."];
+            break;
+        }
+        case '?':t.base=@"void * /* unknown or function pointer */";break;
+        default:[self.warnings addObject:[NSString stringWithFormat:@"Unsupported type encoding byte 0x%02x.",(unsigned char)c]];break;
+    }
+    if(isConst && [t.kind isEqualToString:@"scalar"])t.base=[@"const " stringByAppendingString:t.base];
+    return t;
+}
+- (HDType *)decode:(const char *)encoding {
+    if(!encoding){[self.warnings addObject:@"Missing type encoding."];return [HDType new];}
+    size_t n=strnlen(encoding,65536);
+    if(n==65536){[self.warnings addObject:@"Type encoding exceeds 64 KiB."];return [HDType new];}
+    const char *p=encoding;return [self parse:&p end:encoding+n depth:0];
+}
+- (NSString *)structureHeader {
+    NSMutableString *out=[NSMutableString stringWithString:@"// Generated by HeaderDump. HD_ names avoid SDK typedef collisions.\n#pragma once\n#import <Foundation/Foundation.h>\n\n"];
+    for(NSString *name in [self.classes.allObjects sortedArrayUsingSelector:@selector(compare:)])[out appendFormat:@"@class %@;\n",name];
+    for(NSString *name in [self.protocols.allObjects sortedArrayUsingSelector:@selector(compare:)])[out appendFormat:@"@protocol %@;\n",name];
+    for(NSString *tag in [self.tags.allKeys sortedArrayUsingSelector:@selector(compare:)])[out appendFormat:@"typedef %@ %@ %@;\n",self.tags[tag],tag,tag];
+    [out appendString:@"\n"];
+    for(NSString *tag in self.order)[out appendString:self.definitions[tag]];
+    return out;
+}
+@end

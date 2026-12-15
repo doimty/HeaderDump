@@ -1,0 +1,22 @@
+#import <Foundation/Foundation.h>
+
+NS_ASSUME_NONNULL_BEGIN
+@interface HDType : NSObject
+@property(nonatomic,copy) NSString *base;
+@property(nonatomic,copy) NSString *kind;
+@property(nonatomic,strong,nullable) HDType *child;
+@property(nonatomic) NSUInteger count;
+- (NSString *)declaration:(NSString *)name;
+- (NSString *)abstractType;
+@end
+@interface HDTypeDecoder : NSObject
+@property(nonatomic,strong,readonly) NSMutableSet<NSString *> *classes;
+@property(nonatomic,strong,readonly) NSMutableSet<NSString *> *protocols;
+@property(nonatomic,strong,readonly) NSMutableArray<NSString *> *warnings;
+- (HDType *)decode:(nullable const char *)encoding;
+- (NSString *)structureHeader;
+@end
+BOOL HDIdentifier(NSString *name);
+NSString *HDComment(NSString *text);
+nullable NSString *HDDemangle(NSString *name);
+NS_ASSUME_NONNULL_END
