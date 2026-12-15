@@ -1,0 +1,9 @@
+Package: com.doimty.headerdump
+Name: HeaderDump
+Version: 0.1.0
+Architecture: iphoneos-arm64e
+Description: Export Objective-C headers from installed apps and system images.
+Maintainer: Doimty
+Author: Doimty
+Section: Utilities
+Depends: firmware (>= 15.0), roothide

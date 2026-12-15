@@ -1,0 +1,20 @@
+#!/bin/sh
+set -eu
+
+# RootHide maintainer scripts run in the jailbreak root. Locate the installed tool
+# through jbroot when the helper is available, with the conventional root path as fallback.
+tool=
+if command -v jbroot >/dev/null 2>&1; then
+  resolved=$(jbroot /usr/bin/hdump 2>/dev/null || true)
+  case "$resolved" in /*) [ -e "$resolved" ] && tool=$resolved ;; esac
+fi
+if [ -z "$tool" ]; then
+  for candidate in /usr/bin/hdump /rootfs/usr/bin/hdump; do
+    if [ -e "$candidate" ]; then tool=$candidate; break; fi
+  done
+fi
+if [ -n "$tool" ]; then
+  chown root:wheel "$tool"
+  chmod 4755 "$tool"
+fi
+exit 0
