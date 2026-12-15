@@ -46,8 +46,13 @@ static int HDSpawn(NSString *tool,NSArray<NSString *> *arguments,NSArray<NSStrin
     argv[0]=(char *)tool.fileSystemRepresentation;
     for(NSUInteger i=0;i<arguments.count;i++)argv[i+1]=(char *)arguments[i].UTF8String;
     for(NSUInteger i=0;i<environment.count;i++)env[i]=(char *)environment[i].UTF8String;
+    int rc=0;
+    // Persona spawn needs com.apple.private.persona-mgmt and a valid persona; when the kernel
+    // refuses it (EPERM/EINVAL/ENOTSUP), retry once as root. The runtime dylib only reads ObjC metadata.
+    for(int attempt=0;attempt<(injected?2:1);attempt++){
+    BOOL usePersona=injected&&attempt==0;
     posix_spawnattr_t attr;posix_spawn_file_actions_t actions;
-    int rc=posix_spawnattr_init(&attr);if(rc)goto done;
+    rc=posix_spawnattr_init(&attr);if(rc)goto done;
     rc=posix_spawn_file_actions_init(&actions);if(rc){posix_spawnattr_destroy(&attr);goto done;}
     short flags=POSIX_SPAWN_SETPGROUP|POSIX_SPAWN_SETSIGDEF|POSIX_SPAWN_SETSIGMASK;
     flags|=POSIX_SPAWN_CLOEXEC_DEFAULT;
@@ -57,7 +62,7 @@ static int HDSpawn(NSString *tool,NSArray<NSString *> *arguments,NSArray<NSStrin
     sigset_t empty,defaults;sigemptyset(&empty);sigemptyset(&defaults);sigaddset(&defaults,SIGINT);sigaddset(&defaults,SIGTERM);sigaddset(&defaults,SIGPIPE);
     if(!rc)rc=posix_spawnattr_setsigmask(&attr,&empty);
     if(!rc)rc=posix_spawnattr_setsigdefault(&attr,&defaults);
-    if(injected && !rc){
+    if(usePersona && !rc){
         // Root caller triggers the jailbreak spawn hook. Kernel persona sets mobile credentials
         // before any dyld initializer, including constructors from the target's own dependencies.
         if(!posix_spawnattr_set_persona_np||!posix_spawnattr_set_persona_uid_np||!posix_spawnattr_set_persona_gid_np)rc=ENOTSUP;
@@ -73,6 +78,9 @@ static int HDSpawn(NSString *tool,NSArray<NSString *> *arguments,NSArray<NSStrin
     if(!rc)rc=posix_spawn_file_actions_addopen(&actions,STDERR_FILENO,"/dev/null",O_WRONLY,0);
     if(!rc)rc=posix_spawn(pid,tool.fileSystemRepresentation,&actions,&attr,argv,env);
     posix_spawn_file_actions_destroy(&actions);posix_spawnattr_destroy(&attr);
+    if(usePersona&&(rc==EPERM||rc==EINVAL||rc==ENOTSUP||rc==ESRCH)){fprintf(stderr,"hdump: persona spawn refused (%s), retrying as root\n",strerror(rc));continue;}
+    break;
+    }
     if(!rc&&injected&&kill(*pid,SIGCONT)!=0){rc=errno;HDKill(*pid);int status;while(waitpid(*pid,&status,0)<0&&errno==EINTR){}}
 done:
     free(argv);free(env);if(rc&&error)*error=HDError(71,[NSString stringWithFormat:@"Cannot spawn %@: %@",tool,@(strerror(rc))]);return rc;

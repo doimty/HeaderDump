@@ -3,7 +3,28 @@
 #import "HDumpFiles.h"
 #import <mach-o/dyld.h>
 #include <dlfcn.h>
+#import <objc/runtime.h>
 
+// Some private frameworks assert in +load that they are only loaded by their owner
+// (e.g. SpringBoardUI: "This process should not be linking or loading ..."). While we
+// dlopen a target only to read its ObjC metadata, log such assertions instead of raising.
+@interface HDLenientAssertionHandler : NSAssertionHandler
+@end
+@implementation HDLenientAssertionHandler
+- (void)handleFailureInMethod:(SEL)selector object:(id)object file:(NSString *)fileName lineNumber:(NSInteger)line description:(NSString *)format,... {
+    fprintf(stderr,"hdump: ignored assertion in %s %s (%s:%ld)\n",object?class_getName(object_getClass(object)):"?",sel_getName(selector),fileName.lastPathComponent.UTF8String?:"?",(long)line);
+}
+- (void)handleFailureInFunction:(NSString *)functionName file:(NSString *)fileName lineNumber:(NSInteger)line description:(NSString *)format,... {
+    fprintf(stderr,"hdump: ignored assertion in %s (%s:%ld)\n",functionName.UTF8String?:"?",fileName.lastPathComponent.UTF8String?:"?",(long)line);
+}
+@end
+static void *HDOpenLenient(const char *path) {
+    NSMutableDictionary *thread=NSThread.currentThread.threadDictionary;id previous=thread[NSAssertionHandlerKey];
+    thread[NSAssertionHandlerKey]=[HDLenientAssertionHandler new];
+    void *handle=dlopen(path,RTLD_NOW|RTLD_LOCAL);
+    if(previous)thread[NSAssertionHandlerKey]=previous;else [thread removeObjectForKey:NSAssertionHandlerKey];
+    return handle;
+}
 static NSString *HDLoadedImage(NSString *requested) {
     // dlopen's handle can identify the actual shared-cache path after load.
     for(uint32_t i=0;i<_dyld_image_count();i++){
@@ -25,8 +46,8 @@ NSArray<NSDictionary *> *HDDumpImages(NSArray<NSDictionary *> *requests,HDProgre
             NSString *loaded=HDLoadedImage(path);
             if(!loaded){
                 // Shared-cache install names are rootfs names; on-disk jb images need the host view.
-                void *handle=dlopen(path.fileSystemRepresentation,RTLD_NOW|RTLD_LOCAL);
-                if(!handle){const char *why=dlerror();NSString *first=why?@(why):@"dlopen failed";handle=dlopen(HDHostPath(path).fileSystemRepresentation,RTLD_NOW|RTLD_LOCAL);if(!handle){if(error)*error=HDError(69,[NSString stringWithFormat:@"Cannot load %@: %@",path,first]);return nil;}}
+                void *handle=HDOpenLenient(path.fileSystemRepresentation);
+                if(!handle){const char *why=dlerror();NSString *first=why?@(why):@"dlopen failed";handle=HDOpenLenient(HDHostPath(path).fileSystemRepresentation);if(!handle){if(error)*error=HDError(69,[NSString stringWithFormat:@"Cannot load %@: %@",path,first]);return nil;}}
                 // Deliberately retain handles until process exit: metadata must remain mapped.
                 loaded=HDLoadedImage(path);
                 if(!loaded){if(error)*error=HDError(69,[NSString stringWithFormat:@"Loaded image not registered with dyld: %@",path]);return nil;}
