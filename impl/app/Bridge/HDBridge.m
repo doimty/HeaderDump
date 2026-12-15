@@ -39,7 +39,7 @@ char *hd_copy_real_path(const char *path) {
 }
 char *hd_copy_tool_path(void) {
     const char *resolved = jbroot ? jbroot("/usr/bin/hdump") : NULL;
-    if (resolved && resolved[0] == '/' && strcmp(resolved, "/usr/bin/hdump") != 0) {
+    if (resolved && resolved[0] == '/') {
         if (access(resolved, X_OK) == 0) return strdup(resolved);
         char *host = hd_copy_host_path(resolved);
         if (host && access(host, X_OK) == 0) return host;
@@ -90,7 +90,24 @@ int hd_spawn(const char *path, char *const argv[], HDChild *child) {
     int out[2] = {-1,-1}, err[2] = {-1,-1};
     if (pipe(out) != 0) return errno;
     if (pipe(err) != 0) { int code = errno; HDClose(&out[0]); HDClose(&out[1]); return code; }
-    for (int i = 0; i < 2; i++) { fcntl(out[i], F_SETFD, FD_CLOEXEC); fcntl(err[i], F_SETFD, FD_CLOEXEC); }
+    // Keep all pipe descriptors above stdio, even if UIKit inherited closed stdio.
+    for (int i = 0; i < 4; i++) {
+        int *fd = i < 2 ? &out[i] : &err[i - 2];
+        if (*fd < 3) {
+            int high = fcntl(*fd, F_DUPFD_CLOEXEC, 3);
+            if (high < 0) {
+                int failure = errno;
+                HDClose(&out[0]); HDClose(&out[1]); HDClose(&err[0]); HDClose(&err[1]);
+                return failure;
+            }
+            close(*fd); *fd = high;
+        }
+        if (fcntl(*fd, F_SETFD, FD_CLOEXEC) < 0) {
+            int failure = errno;
+            HDClose(&out[0]); HDClose(&out[1]); HDClose(&err[0]); HDClose(&err[1]);
+            return failure;
+        }
+    }
     posix_spawn_file_actions_t actions;
     int code = posix_spawn_file_actions_init(&actions);
     bool initialized = code == 0;

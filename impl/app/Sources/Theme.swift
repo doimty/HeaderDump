@@ -47,8 +47,8 @@ enum Glass {
 }
 
 enum Theme {
-    // Icon gradient starts at #2C49AE. White on this fill is 8.0:1;
-    // #2C49AE on white is 8.0:1; dark-mode #B7C8FF on #151F43 exceeds 9:1.
+    // Icon gradient starts at #2C49AE. White on this fill is 7.86:1;
+    // #2C49AE on white is 7.86:1; dark-mode #B7C8FF on #151F43 exceeds 9:1.
     static let accent = Glass.dyn(Glass.rgb(0x2C49AE), Glass.rgb(0xB7C8FF))
     static let accentFill = Glass.rgb(0x2C49AE)
     static func font(_ size: CGFloat = 17, _ weight: UIFont.Weight = .regular,
@@ -194,6 +194,13 @@ extension UIViewController {
         if anchor == nil {
             sheet.popoverPresentationController?.sourceView = view
             sheet.popoverPresentationController?.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
+        }
+        sheet.completionWithItemsHandler = { _, _, _, _ in
+            let parent = url.deletingLastPathComponent()
+            if parent.lastPathComponent.hasPrefix("HeaderDump-Share-"),
+               parent.deletingLastPathComponent().resolvingSymlinksInPath() == FileManager.default.temporaryDirectory.resolvingSymlinksInPath() {
+                try? FileManager.default.removeItem(at: parent)
+            }
         }
         present(sheet, animated: true)
     }

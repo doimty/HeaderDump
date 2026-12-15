@@ -61,7 +61,7 @@ final class ExportsController: HouseTableController, UISearchResultsUpdating {
         search.searchBar.placeholder = L("search_exports"); navigationItem.searchController = search; definesPresentationContext = true
         refreshControl = UIRefreshControl(); refreshControl?.addTarget(self, action: #selector(reload), for: .valueChanged)
         if directory != nil {
-            navigationItem.rightBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "ellipsis.circle"), menu: UIMenu(children: directoryActions()))
+            navigationItem.rightBarButtonItem = UIBarButtonItem(title: nil, image: UIImage(systemName: "ellipsis.circle"), primaryAction: nil, menu: UIMenu(children: directoryActions()))
             navigationItem.rightBarButtonItem?.accessibilityLabel = L("actions")
         }
         NotificationCenter.default.addObserver(self, selector: #selector(reload), name: .exportsChanged, object: nil)

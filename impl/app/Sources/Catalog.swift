@@ -19,11 +19,9 @@ enum SystemCatalog {
                     if url.pathExtension == "framework" {
                         let info = NSDictionary(contentsOf: url.appendingPathComponent("Info.plist"))
                         let name = info?["CFBundleExecutable"] as? String ?? url.deletingPathExtension().lastPathComponent
-                        let binary = url.appendingPathComponent(name)
                         let real = root + relative + "/" + name
                         if images[real] == nil { images[real] = DumpImage(name: name, path: real, kind: "framework", encrypted: false) }
                         // Some public frameworks contain nested frameworks, so retain traversal.
-                        _ = binary
                     } else if url.pathExtension == "dylib" {
                         let path = root + relative
                         if images[path] == nil { images[path] = DumpImage(name: url.lastPathComponent, path: path, kind: "dylib", encrypted: false) }
