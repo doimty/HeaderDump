@@ -1,0 +1,83 @@
+# HeaderDump — spec (2026-12-15)
+
+RootHide (Dopamine RootHide, iOS 15–16, arm64e) tool that exports Objective-C headers of
+installed apps, their plugins/frameworks, system frameworks and the dyld_shared_cache.
+Shipped as one deb: an app (HeaderDump.app) + a command-line tool `hdump` that the app calls
+and that users can also call from a terminal (NewTerm / ssh).
+
+Reference project for layout, toolchain, packaging and UI style (read it, copy patterns):
+/workspace/work/mntkit-ref/impl (Makefile, app/, daemon/, scripts/package-local.sh,
+app/Sources/Theme.swift, app/Sources/NavyUI.swift) and /workspace/work/mntkit-ref/codemagic.yaml.
+Build is Apple Xcode clang + swiftc on Codemagic (no theos). Arm64e needs -fno-ptrauth-objc-class-ro.
+Only the RootHide scheme is required (iphoneos-arm64e); rootless optional, not needed now.
+
+## Layout
+- impl/cli/        `hdump` (C/ObjC), installed jbroot:/usr/bin/hdump
+- impl/runtime/    libhdumpruntime.dylib (ObjC), installed jbroot:/usr/lib/hdump/libhdumpruntime.dylib
+- impl/app/        HeaderDump.app (Swift, UIKit, MntKit house style — no SwiftUI, no monospaced fonts)
+- impl/scripts/package-local.sh, impl/layout/DEBIAN/{control,postinst}
+- impl/third_party/ipsw: build script fetching blacktop/ipsw at a pinned tag and building `ipsw`
+  for ios/arm64 (GOOS=ios GOARCH=arm64 CGO_ENABLED=1 CC=xcrun iphoneos clang, -tags as needed),
+  ldid-signed, installed jbroot:/usr/libexec/hdump/ipsw. If cgo/ios build is not possible, document
+  why in docs/IPSW.md and make ipsw mode use an `ipsw` found in PATH (user-installed) instead.
+- codemagic.yaml workflow `headerdump-roothide` (mac_mini_m2, xcode 16.4, brew ldid dpkg go), artifact out/*.deb,
+  with a "Check package" step like MntKit's.
+- README.md (Chinese), docs/DEVLOG.md.
+- package id com.doimty.headerdump, Name HeaderDump, version 0.1.0, Maintainer/Author Doimty,
+  Architecture iphoneos-arm64e, Depends: firmware (>= 15.0).
+
+## hdump CLI
+```
+hdump list apps [--json]                    # bundle id, name, version, path, main executable, encrypted?(LC_ENCRYPTION_INFO cryptid)
+hdump list images <bundle-id|path> [--json] # main exe + Frameworks/*.framework + PlugIns/*.appex + *.dylib
+hdump dump --mode runtime|ipsw <target> [-o DIR] [--image NAME] [--zip]
+   target: bundle id, .app path, Mach-O path, or framework name in the shared cache (e.g. UIKitCore)
+   default DIR: /var/mobile/Documents/HeaderDump/<name>-<mode>/   (resolved with jbroot()/rootfs as appropriate; it is a real path, not under jbroot)
+hdump version
+```
+- Progress lines on stderr as `PROGRESS <done>/<total> <item>`, final `OK <dir>` / `ERR <msg>` so the app can parse them.
+- Exit codes meaningful. Write files owned by mobile:mobile.
+- Runs as root when needed: install as setuid root (postinst chown root:wheel, chmod 4755) and drop to
+  mobile for writing output; or the app uses posix_spawn via a root helper — choose the simplest safe option and justify in docs.
+- Entitlements: platform-application, com.apple.private.security.no-sandbox,
+  com.apple.private.security.container-required=false, get-task-allow, task_for_pid-allow, run-unsigned-code.
+
+## Mode 1: runtime (classdump)
+Works on encrypted App Store apps because classes are read from the live process.
+- System frameworks / dylibs / shared cache images: dlopen in hdump itself (via the runtime dylib code linked in or dlopen'd),
+  walk objc_copyClassNamesForImage / objc_copyProtocolList and generate headers.
+- App main executable and its frameworks/appex: launch the app suspended with posix_spawn
+  (POSIX_SPAWN_START_SUSPENDED, or via FBSystemService/LSApplicationWorkspace openApplication and wait) with env
+  DYLD_INSERT_LIBRARIES=<jbroot path of libhdumpruntime.dylib> and HDUMP_OUT=<dir>, HDUMP_IMAGES=<list>;
+  the dylib's constructor waits for the main image to be mapped, dumps every requested image to HDUMP_OUT,
+  writes a done marker + json summary, then exit(0). Under Dopamine the jailbreak's spawn hook honours
+  DYLD_INSERT_LIBRARIES for root-spawned processes; also support the fallback of a RootHide tweak-style
+  filter is NOT needed. Timeout 30 s in hdump, then kill.
+- Header generator (shared): classes with superclass, adopted protocols, ivars (type decoding incl. structs, blocks,
+  pointers, bitfields), properties with attributes (nonatomic, copy, weak, readonly, getter=, setter=),
+  class/instance methods with decoded type encodings, categories where available, protocols (required/optional,
+  properties), one .h per class/protocol plus <image>-Structs.h; skip Swift-only classes cleanly (name demangle via
+  swift_demangle if available). Must never crash on odd encodings: be defensive.
+
+## Mode 2: ipsw (static)
+- Mach-O on disk: `ipsw class-dump <macho> --headers --output DIR` (check the real flags of the pinned ipsw version).
+- Shared cache image: `ipsw class-dump <dsc path> <ImageName> --headers --output DIR`; dsc path
+  /System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e (or /private/preboot/Cryptexes/OS/... on iOS 16).
+- Refuse an encrypted main executable (cryptid != 0) with a clear message suggesting runtime mode.
+
+## App (HeaderDump.app)
+UIKit Swift, MntKit Theme/NavyUI look (cards, glass, brand colour from the app icon — make a simple icon:
+gradient + `{ }`-style glyph; pick brand colour from it; text contrast 4.5:1; body 17pt; 44pt targets; light+dark).
+Chinese UI strings (zh-Hans) with English fallback.
+- Tabs: 应用 / 系统框架 / 已导出 / 设置.
+- 应用: searchable list of installed apps (icon, name, bundle id, version, 加密 badge); tap → detail with images list,
+  mode picker (运行时 classdump / ipsw 静态), 导出 button, live progress parsed from hdump stderr.
+- 系统框架: searchable list of shared-cache images and /System/Library/(Private)Frameworks; same export flow.
+- 已导出: browse output dirs, view a .h with syntax-light colouring (non-monospaced body font per house rule),
+  share as zip (UIActivityViewController), 在 Filza 中打开 (filza://view<real path>), delete.
+- 设置: default mode, output dir, show CLI usage text.
+- The app only calls `hdump` (posix_spawn, real path resolved with jbroot("/usr/bin/hdump")); no dumping logic in the app.
+
+## Rules
+- Do not run builds or device code; there is no Xcode here. Keep code compilable by reading carefully.
+- No placeholders/TODO stubs in core paths.
