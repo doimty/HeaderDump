@@ -72,6 +72,8 @@ static NSArray<HDumpImage *> *HDTargetImages(NSString *target,BOOL *cache,NSErro
     }
     return @[image];
 }
+// Supervisor and re-exec'd worker must derive identical job tokens.
+static NSString *hdJobSeed;
 static NSArray<NSDictionary *> *HDJobs(NSArray<HDumpImage *> *images,NSString *output,NSMutableArray<NSDictionary *> *requests) {
     NSMutableArray *jobs=[NSMutableArray array];NSMutableDictionary *byHost=[NSMutableDictionary dictionary];NSUInteger index=0;
     for(HDumpImage *image in images){
@@ -80,7 +82,7 @@ static NSArray<NSDictionary *> *HDJobs(NSArray<HDumpImage *> *images,NSString *o
         if(!image.hostExecutable)continue;
         NSMutableDictionary *job=byHost[image.hostExecutable];
         if(!job){
-            job=[@{@"executable":image.hostExecutable,@"session":[output stringByAppendingPathComponent:[NSString stringWithFormat:@".hdump-%03lu",(unsigned long)jobs.count]],@"token":NSUUID.UUID.UUIDString,@"requests":[NSMutableArray array]} mutableCopy];
+            job=[@{@"executable":image.hostExecutable,@"session":[output stringByAppendingPathComponent:[NSString stringWithFormat:@".hdump-%03lu",(unsigned long)jobs.count]],@"token":[NSString stringWithFormat:@"%@-%03lu",hdJobSeed,(unsigned long)jobs.count],@"requests":[NSMutableArray array]} mutableCopy];
             byHost[image.hostExecutable]=job;[jobs addObject:job];
         }
         [job[@"requests"] addObject:request];
@@ -171,6 +173,7 @@ static int HDMain(int argc,const char *argv[]) {
     if(!output.isAbsolutePath)output=[NSFileManager.defaultManager.currentDirectoryPath stringByAppendingPathComponent:output];
     output=HDRealPath(HDHostPath(output.stringByStandardizingPath));
     if(![HDProtocolText(output) isEqualToString:output])return HDFail(HDError(64,@"Output path contains protocol control characters or exceeds 4096 characters."));
+    const char *seed=getenv("HDUMP_WORKER_SEED");hdJobSeed=seed&&strlen(seed)==36?@(seed):NSUUID.UUID.UUIDString;
     NSMutableArray *requests=[NSMutableArray array];NSArray *jobs=HDJobs(images,output,requests);
     if(![mode isEqualToString:@"runtime"])jobs=@[];
     if(jobs.count && jobs.count>4096)return HDFail(HDError(65,@"Too many injection jobs."));
@@ -191,9 +194,9 @@ static int HDMain(int argc,const char *argv[]) {
     NSMutableArray<NSString *> *workerArgs=[NSMutableArray arrayWithObjects:selfPath,@"dump",@"--mode",mode,@"-o",output,nil];
     if(filter)[workerArgs addObjectsFromArray:@[@"--image",filter]];if(zip)[workerArgs addObject:@"--zip"];[workerArgs addObjectsFromArray:@[@"--",target]];
     size_t argCount=workerArgs.count;char **workerArgv=calloc(argCount+1,sizeof(char *));for(size_t i=0;i<argCount;i++)workerArgv[i]=strdup(workerArgs[i].fileSystemRepresentation);
-    size_t envCount=0;while(environ[envCount])envCount++;char **workerEnv=calloc(envCount+2,sizeof(char *));size_t envOut=0;
-    for(size_t i=0;i<envCount;i++)if(strncmp(environ[i],"HDUMP_WORKER_FD=",16)!=0)workerEnv[envOut++]=environ[i];
-    workerEnv[envOut++]="HDUMP_WORKER_FD=3";workerEnv[envOut]=NULL;
+    size_t envCount=0;while(environ[envCount])envCount++;char **workerEnv=calloc(envCount+3,sizeof(char *));size_t envOut=0;
+    for(size_t i=0;i<envCount;i++)if(strncmp(environ[i],"HDUMP_WORKER_FD=",16)!=0&&strncmp(environ[i],"HDUMP_WORKER_SEED=",18)!=0)workerEnv[envOut++]=environ[i];
+    workerEnv[envOut++]="HDUMP_WORKER_FD=3";char seedEnv[64];snprintf(seedEnv,sizeof seedEnv,"HDUMP_WORKER_SEED=%s",hdJobSeed.UTF8String);workerEnv[envOut++]=seedEnv;workerEnv[envOut]=NULL;
     posix_spawn_file_actions_t actions;posix_spawn_file_actions_init(&actions);posix_spawn_file_actions_adddup2(&actions,channel[1],3);
     fflush(NULL);pid_t worker=0;int spawnError=posix_spawn(&worker,self,&actions,NULL,workerArgv,workerEnv);
     posix_spawn_file_actions_destroy(&actions);for(size_t i=0;i<argCount;i++)free(workerArgv[i]);free(workerArgv);free(workerEnv);
