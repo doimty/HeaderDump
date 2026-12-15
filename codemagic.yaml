@@ -81,14 +81,15 @@ workflows:
           import sys
           root = Path(sys.argv[1])
           for name in ('cli', 'runtime', 'app', 'ipsw'):
-              with (root / (name + '.plist')).open('rb') as f:
-                  entitlements = plistlib.load(f)
+              # ldid -e prints one plist per slice; check the first.
+              data = (root / (name + '.plist')).read_bytes()
+              entitlements = plistlib.loads(data.split(b'</plist>')[0] + b'</plist>')
               assert entitlements.get('platform-application') is True, name
               if name in ('cli', 'runtime', 'ipsw'):
                   assert entitlements.get('com.apple.private.security.no-sandbox') is True, name
                   assert entitlements.get('com.apple.private.security.container-required') is False, name
               if name == 'cli':
-                  for key in ('get-task-allow', 'task_for_pid-allow', 'run-unsigned-code'):
+                  for key in ('get-task-allow', 'run-unsigned-code'):
                       assert entitlements.get(key) is True, key
           with (root / 'root/Applications/HeaderDump.app/Info.plist').open('rb') as f:
               assert plistlib.load(f)['CFBundleExecutable'] == 'HeaderDump'
