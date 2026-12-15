@@ -109,11 +109,11 @@ static BOOL HDCopyContainerOutput(NSString *base,NSString *session,NSError **err
         if([leaf isEqualToString:@"session"]){
             NSArray *files=[fm contentsOfDirectoryAtPath:source error:error];if(!files)return NO;
             for(NSString *file in files){
-                NSString *dest=[session stringByAppendingPathComponent:file];
+                NSString *dest=[session stringByAppendingPathComponent:file];[fm removeItemAtPath:dest error:nil];
                 if(![fm copyItemAtPath:[source stringByAppendingPathComponent:file] toPath:dest error:error] || !HDOwnCopiedTree(dest,error))return NO;
             }
         }else{
-            NSString *dest=[session.stringByDeletingLastPathComponent stringByAppendingPathComponent:leaf];
+            NSString *dest=[session.stringByDeletingLastPathComponent stringByAppendingPathComponent:leaf];[fm removeItemAtPath:dest error:nil];
             if(![fm copyItemAtPath:source toPath:dest error:error] || !HDOwnCopiedTree(dest,error))return NO;
         }
     }
