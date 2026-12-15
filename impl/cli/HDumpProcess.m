@@ -5,12 +5,14 @@
 #include <string.h>
 #import "HDumpProcess.h"
 #import "HDumpFiles.h"
+#import "HDumpLaunch.h"
 #include <fcntl.h>
 #include <grp.h>
 #include <poll.h>
 #include <signal.h>
 #include <spawn.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -89,11 +91,62 @@ done:
 int HDRunTool(NSString *tool,NSArray<NSString *> *arguments,NSArray<NSString *> *environment,NSTimeInterval timeout,NSError **error){
     pid_t pid=0;if(HDSpawn(tool,arguments,environment,NO,&pid,error))return 71;return HDWait(pid,timeout,error);
 }
+static BOOL HDOwnCopiedTree(NSString *path,NSError **error){
+    struct stat st;
+    if(lstat(path.fileSystemRepresentation,&st)!=0 || lchown(path.fileSystemRepresentation,HD_MOBILE_UID,HD_MOBILE_GID)!=0){if(error)*error=HDError(74,@(strerror(errno)));return NO;}
+    if(S_ISDIR(st.st_mode)){
+        NSArray *children=[NSFileManager.defaultManager contentsOfDirectoryAtPath:path error:error];if(!children)return NO;
+        for(NSString *leaf in children)if(!HDOwnCopiedTree([path stringByAppendingPathComponent:leaf],error))return NO;
+    }
+    return YES;
+}
+static BOOL HDCopyContainerOutput(NSString *base,NSString *session,NSError **error){
+    NSFileManager *fm=NSFileManager.defaultManager;
+    if(!base || ![fm fileExistsAtPath:base])return YES; // The worker diagnoses an absent completion marker.
+    NSArray *children=[fm contentsOfDirectoryAtPath:base error:error];if(!children)return NO;
+    for(NSString *leaf in children){
+        NSString *source=[base stringByAppendingPathComponent:leaf];
+        if([leaf isEqualToString:@"session"]){
+            NSArray *files=[fm contentsOfDirectoryAtPath:source error:error];if(!files)return NO;
+            for(NSString *file in files){
+                NSString *dest=[session stringByAppendingPathComponent:file];
+                if(![fm copyItemAtPath:[source stringByAppendingPathComponent:file] toPath:dest error:error] || !HDOwnCopiedTree(dest,error))return NO;
+            }
+        }else{
+            NSString *dest=[session.stringByDeletingLastPathComponent stringByAppendingPathComponent:leaf];
+            if(![fm copyItemAtPath:source toPath:dest error:error] || !HDOwnCopiedTree(dest,error))return NO;
+        }
+    }
+    return [fm removeItemAtPath:base error:error];
+}
+static BOOL HDRunFrontBoardJob(NSString *bundleID,NSDictionary *job,NSString *runtime,NSString *json,NSError **error){
+    if(hdSignal){if(error)*error=HDError(128+hdSignal,@"Export interrupted.");return NO;}
+    NSDictionary *environment=@{@"DYLD_INSERT_LIBRARIES":runtime,@"HDUMP_OUT":job[@"session"],@"HDUMP_IMAGES":json,@"HDUMP_TOKEN":job[@"token"],@"HDUMP_CONTAINER_OUT":@"1"};
+    pid_t pid=0;if(!HDLaunchAppViaFBS(bundleID,environment,&pid,error))return NO;
+    NSString *container=nil,*base=nil;double end=HDClock()+30,exitedAt=0;BOOL finished=NO;
+    for(;;){
+        if(hdSignal)break;
+        if(!container)container=HDAppDataContainer(bundleID);
+        if(container){
+            base=HDHostPath([container stringByAppendingPathComponent:[NSString stringWithFormat:@"tmp/hdump-%@",job[@"token"]]]);
+            if([NSFileManager.defaultManager fileExistsAtPath:[base stringByAppendingPathComponent:@"session/done.json"]]){finished=YES;break;}
+        }
+        double now=HDClock();
+        if(pid>0 && !exitedAt && kill(pid,0)<0 && errno==ESRCH)exitedAt=now;
+        if(exitedAt && now-exitedAt>=1){finished=YES;break;}
+        if(now>=end)break;
+        struct timespec delay={.tv_sec=0,.tv_nsec=50000000};nanosleep(&delay,NULL);
+    }
+    if(pid>0)kill(pid,SIGKILL);
+    if(hdSignal || !finished){if(error)*error=HDError(hdSignal?128+hdSignal:124,hdSignal?@"Export interrupted.":@"FrontBoard-launched app did not finish");return NO;}
+    return HDCopyContainerOutput(base,HDHostPath(job[@"session"]),error);
+}
 typedef struct {int32_t code;char message[1024];} HDReply;
 BOOL HDRequestInjectedJob(int channel,NSUInteger index,NSDictionary *job,NSError **error){
     uint32_t request=(uint32_t)index;HDReply reply={0};
     if(!HDTransfer(channel,&request,sizeof request,YES)){if(error)*error=HDError(71,@"Root supervisor disconnected.");return NO;}
-    NSUInteger previous=NSUIntegerMax;double deadline=HDClock()+35;
+    // FrontBoard may spend 25 s launching before the runtime's 30 s completion window.
+    NSUInteger previous=NSUIntegerMax;double deadline=HDClock()+65;
     for(;;){
         struct pollfd p={.fd=channel,.events=POLLIN};int ready=poll(&p,1,100);
         if(ready<0 && errno==EINTR && !hdSignal)continue;
@@ -113,7 +166,7 @@ BOOL HDRequestInjectedJob(int channel,NSUInteger index,NSDictionary *job,NSError
     reply.message[sizeof reply.message-1]=0;
     if(reply.code){if(error)*error=HDError(reply.code,@(reply.message));return NO;}return YES;
 }
-int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString *runtime){
+int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString *runtime,NSString *launcher){
     NSUInteger nextJob=0;int status=0;double interruptedAt=0;
     if(geteuid()==0){
         gid_t group=HD_MOBILE_GID;
@@ -140,8 +193,15 @@ int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString 
             if(data.length>128*1024)error=HDError(65,@"Image request exceeds environment limit.");
             if(!error){
                 NSArray *env=@[@"PATH=/usr/bin:/bin:/usr/sbin:/sbin",@"HOME=/var/mobile",@"USER=mobile",@"LOGNAME=mobile",@"TMPDIR=/var/mobile/Library/Caches",[NSString stringWithFormat:@"DYLD_INSERT_LIBRARIES=%@",runtime],[NSString stringWithFormat:@"HDUMP_OUT=%@",job[@"session"]],[NSString stringWithFormat:@"HDUMP_IMAGES=%@",json],[NSString stringWithFormat:@"HDUMP_TOKEN=%@",job[@"token"]]];
-                pid_t pid=0;
-                if(!HDSpawn(HDHostPath(job[@"executable"]),@[],env,YES,&pid,&error))HDWait(pid,30,&error);
+                pid_t pid=0;BOOL frontboard=[launcher isEqualToString:@"fbs"];
+                if(!frontboard && !HDSpawn(HDHostPath(job[@"executable"]),@[],env,YES,&pid,&error))HDWait(pid,30,&error);
+                else if(![launcher isEqualToString:@"spawn"]){
+                    NSString *bundleID=HDAppBundleIDForExecutable(job[@"executable"]);
+                    if(bundleID){
+                        fprintf(stderr,"hdump: falling back to FrontBoard launch\n");error=nil;
+                        HDRunFrontBoardJob(bundleID,job,runtime,json,&error);
+                    }else if(frontboard)error=HDError(69,@"FrontBoard launch requires an application executable.");
+                }
             }
         }
         if(error){reply.code=(int32_t)error.code;strlcpy(reply.message,error.localizedDescription.UTF8String,sizeof reply.message);}

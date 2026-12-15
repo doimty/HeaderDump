@@ -152,18 +152,19 @@ static int HDMain(int argc,const char *argv[]) {
         return 0;
     }
     if(![command isEqualToString:@"dump"]){HDUsage();return HDFail(HDError(64,@"Unknown command."));}
-    NSString *mode=nil,*target=nil,*output=nil,*filter=nil;BOOL zip=NO,endOptions=NO;
+    NSString *mode=nil,*target=nil,*output=nil,*filter=nil,*launcher=@"auto";BOOL zip=NO,endOptions=NO;
     for(int i=2;i<argc;i++){
         NSString *arg=@(argv[i]);
         if(!endOptions && [arg isEqualToString:@"--"]){endOptions=YES;continue;}
         if(!endOptions && [arg isEqualToString:@"--zip"]){zip=YES;continue;}
-        if(!endOptions && ([arg isEqualToString:@"--mode"]||[arg isEqualToString:@"-o"]||[arg isEqualToString:@"--image"])){
+        if(!endOptions && ([arg isEqualToString:@"--mode"]||[arg isEqualToString:@"-o"]||[arg isEqualToString:@"--image"]||[arg isEqualToString:@"--launcher"])){
             if(++i>=argc)return HDFail(HDError(64,[arg stringByAppendingString:@" requires a value."]));
-            if([arg isEqualToString:@"--mode"])mode=@(argv[i]);else if([arg isEqualToString:@"-o"])output=@(argv[i]);else filter=@(argv[i]);continue;
+            if([arg isEqualToString:@"--mode"])mode=@(argv[i]);else if([arg isEqualToString:@"-o"])output=@(argv[i]);else if([arg isEqualToString:@"--launcher"])launcher=@(argv[i]);else filter=@(argv[i]);continue;
         }
         if(!endOptions && [arg hasPrefix:@"-"])return HDFail(HDError(64,[NSString stringWithFormat:@"Unknown option %@.",arg]));
         if(target)return HDFail(HDError(64,@"Only one target may be specified."));target=arg;
     }
+    if(![launcher isEqualToString:@"auto"] && ![launcher isEqualToString:@"spawn"] && ![launcher isEqualToString:@"fbs"])return HDFail(HDError(64,@"--launcher must be auto, spawn, or fbs."));
     if(!target.length || (! [mode isEqualToString:@"runtime"] && ![mode isEqualToString:@"ipsw"]))return HDFail(HDError(64,@"Specify dump --mode runtime|ipsw <target>."));
     BOOL cache=NO;NSArray<HDumpImage *> *images=HDTargetImages(target,&cache,&error);if(!images)return HDFail(error);
     if(filter){NSMutableArray *selected=[NSMutableArray array];for(HDumpImage *image in images)if([image.name isEqualToString:filter]||[image.path isEqualToString:filter]||[image.path.lastPathComponent isEqualToString:filter])[selected addObject:image];if(selected.count!=1)return HDFail(HDError(64,@"--image must match exactly one image name or full image path."));images=selected;}
@@ -191,7 +192,7 @@ static int HDMain(int argc,const char *argv[]) {
     char *selfReal=realpath(self,NULL);NSString *selfPath=selfReal?@(selfReal):@(self);free(selfReal);
     int channel[2];if(socketpair(AF_UNIX,SOCK_STREAM,0,channel)!=0)return HDFail(HDError(71,@(strerror(errno))));
     fcntl(channel[0],F_SETFD,FD_CLOEXEC);fcntl(channel[1],F_SETFD,FD_CLOEXEC);
-    NSMutableArray<NSString *> *workerArgs=[NSMutableArray arrayWithObjects:selfPath,@"dump",@"--mode",mode,@"-o",output,nil];
+    NSMutableArray<NSString *> *workerArgs=[NSMutableArray arrayWithObjects:selfPath,@"dump",@"--mode",mode,@"-o",output,@"--launcher",launcher,nil];
     if(filter)[workerArgs addObjectsFromArray:@[@"--image",filter]];if(zip)[workerArgs addObject:@"--zip"];[workerArgs addObjectsFromArray:@[@"--",target]];
     size_t argCount=workerArgs.count;char **workerArgv=calloc(argCount+1,sizeof(char *));for(size_t i=0;i<argCount;i++)workerArgv[i]=strdup(workerArgs[i].fileSystemRepresentation);
     size_t envCount=0;while(environ[envCount])envCount++;char **workerEnv=calloc(envCount+3,sizeof(char *));size_t envOut=0;
@@ -201,7 +202,7 @@ static int HDMain(int argc,const char *argv[]) {
     fflush(NULL);pid_t worker=0;int spawnError=posix_spawn(&worker,self,&actions,NULL,workerArgv,workerEnv);
     posix_spawn_file_actions_destroy(&actions);for(size_t i=0;i<argCount;i++)free(workerArgv[i]);free(workerArgv);free(workerEnv);
     if(spawnError!=0){close(channel[0]);close(channel[1]);return HDFail(HDError(71,@(strerror(spawnError))));}
-    close(channel[1]);return HDSupervise(worker,channel[0],jobs,runtime?HDRealPath(runtime):@"");
+    close(channel[1]);return HDSupervise(worker,channel[0],jobs,runtime?HDRealPath(runtime):@"",launcher);
 }
 int main(int argc,const char *argv[]) {
     @autoreleasepool {@try{return HDMain(argc,argv);}@catch(NSException *exception){return HDFail(HDError(70,exception.reason));}}

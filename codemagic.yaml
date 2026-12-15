@@ -91,6 +91,9 @@ workflows:
               if name == 'cli':
                   for key in ('get-task-allow', 'run-unsigned-code'):
                       assert entitlements.get(key) is True, key
+                  for key in ('com.apple.frontboard.launchapplications', 'com.apple.frontboard.debugapplications',
+                              'com.apple.springboard.launchapplications', 'com.apple.backboardd.launchapplications'):
+                      assert entitlements.get(key) is True, key
           with (root / 'root/Applications/HeaderDump.app/Info.plist').open('rb') as f:
               assert plistlib.load(f)['CFBundleExecutable'] == 'HeaderDump'
           CHECK_ENTITLEMENTS
