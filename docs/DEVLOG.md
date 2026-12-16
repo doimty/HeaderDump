@@ -13,6 +13,7 @@
 - 取消路径：FrontBoard 单次 20 秒 semaphore 等待改为 100 ms 轮询取消，旧进程/PID 等待也检查；超时/取消保留已观察到的新 PID 交 finally 清理，迟到 callback 不在锁释放后终止进程，避免杀掉后续任务。尚无已验证 API 撤回服务中已提交的启动。实验性解密在进程枚举、SC_Info、每 64 KiB 复制/写入、执行映射及解密前检查取消，走 finally 删除 staging 和不完整副本，返回 143；不能中断已经进入的内核调用。静态模式准备逐镜像检查取消。仅源码和 diff 检查，FrontBoard/内核清理仍需设备验收。
 - 扩展失败语义：supervisor reply 显式标记“扩展启动受限”，仅 RootHide rc=202、权限/格式/平台拒绝或 FrontBoard 不支持 appex 可以 WARN/skipped；计划摘要、IPC、超时/信号、收集和 manifest 错误保持 fatal。修复原来所有小于 128 的 appex 错误都被吞成部分成功的问题，worker 同步校验 reply 状态/flag。源码调用链与 diff 检查完成，未执行设备代码。
 - UIKit 列表：共享可复用 HouseCell，重置 accessory/禁用/辅助状态并用图标请求身份避免复用串图；图标加载合并同项进行中的请求，按版本缓存并限制图片内存，缺失结果缓存。badge 高度按文本自适应，辅助功能大字体改为详情内换行；动态字号变化刷新行配置，模式/镜像选中带 VoiceOver selected trait。仅 Swift/UIKit API 源码与 diff 检查，滚动/大字体/VoiceOver 待真机。
+- runtime 协议依赖：需要的协议生成异常或遍历超限明确返回 ERR，发布前核对每个 parent import 有文件，避免原先警告后仍成功产出缺失引用。协议总数加上限。新增 Mac CI production generator fixture：真实 ObjC 类/继承/协议/required/optional/属性/ivar/方法/外部 category，核对 manifest 后用 clang 检查生成头文件；Mac fixture 替换 UID/GID 查询与输出目录边界 helper，deb 无旁路，元数据和头文件生成使用原实现。仅源码与脚本静态检查，回归未执行。复核后确认类名不含连字符，不存在与 `<image>-Structs.h` 的名称碰撞。
 
 ## feat/v0.1 接续（2026-12-16）
 - 已 fetch 并切到 `feat/v0.1`（接续基线 `15f9885`，57 文件），通读现有 app、CLI、runtime、ipsw、打包与 workflow；没有从零重建。后续逐模块提交并 push 此分支，非 force-push；功能闭环且 Codemagic 产出并检查 deb 后才考虑合 main，合前另记证据。补充材料已从 `origin/main:docs/MATERIALS.md` 读取。

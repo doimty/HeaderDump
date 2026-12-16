@@ -115,7 +115,7 @@ static NSArray<NSString *> *HDAdoptions(Protocol *__unsafe_unretained *protocols
 }
 static NSString *HDAdoptString(NSArray *names){return names.count?[NSString stringWithFormat:@" <%@>",[names componentsJoinedByString:@", "]]:@"";}
 static void HDCollectProtocol(Protocol *p,NSMutableDictionary *all,NSUInteger depth) {
-    if(!p || depth>64)return;NSString *name=HDString(protocol_getName(p));if(!HDIdentifier(name)||all[name])return;
+    if(!p || depth>64)return;NSString *name=HDString(protocol_getName(p));if(!HDIdentifier(name)||all[name] || all.count>=65536)return;
     all[name]=p;unsigned count=0;Protocol *__unsafe_unretained *parents=protocol_copyProtocolList(p,&count);
     for(unsigned i=0;parents && i<MIN(count,65536u);i++)HDCollectProtocol(parents[i],all,depth+1);free(parents);
 }
@@ -218,8 +218,26 @@ NSDictionary *HDGenerateHeaders(NSString *image,NSString *directory,NSError **er
         NSMutableSet *pending=[NSMutableSet setWithArray:protocols.allKeys];[pending minusSet:processed];if(!pending.count)break;
         for(NSString *name in [pending.allObjects sortedArrayUsingSelector:@selector(compare:)]){
             @try{bodies[[name stringByAppendingString:@"-Protocol.h"]]=HDProtocolHeader(protocols[name],decoder);}
-            @catch(NSException *exception){[decoder warn:[NSString stringWithFormat:@"Protocol %@: %@",name,HDComment(exception.reason?:@"Metadata exception")]];}
+            @catch(NSException *exception){
+                if(error)*error=HDError(70,[NSString stringWithFormat:@"Cannot generate required protocol %@: %@",name,HDComment(exception.reason?:@"Metadata exception")]);return nil;
+            }
             [processed addObject:name];
+        }
+    }
+    // Every import emitted for an adopted protocol must resolve to a generated file.
+    // A bounded traversal may stop at deep/corrupt metadata; never publish broken imports.
+    for(NSString *name in protocols){
+        if(!bodies[[name stringByAppendingString:@"-Protocol.h"]]){
+            if(error)*error=HDError(65,@"Protocol dependency traversal exceeded its limit.");return nil;
+        }
+    }
+    for(NSString *file in bodies){
+        for(NSString *line in [bodies[file] componentsSeparatedByString:@"\n"]){
+            if(![line hasPrefix:@"#import \""] || ![line hasSuffix:@"\""])continue;
+            NSString *dependency=[line substringWithRange:NSMakeRange(9,line.length-10)];
+            if(!bodies[dependency]){
+                if(error)*error=HDError(65,[NSString stringWithFormat:@"Cannot resolve generated header dependency %@ of %@.",dependency,file]);return nil;
+            }
         }
     }
     NSString *structs=[HDSafeName(image.lastPathComponent) stringByAppendingString:@"-Structs.h"];

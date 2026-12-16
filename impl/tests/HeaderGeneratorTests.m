@@ -1,0 +1,94 @@
+#import <Foundation/Foundation.h>
+#import "HDHeaderGenerator.h"
+#import "HDumpFiles.h"
+#include <mach-o/dyld.h>
+#include <stdio.h>
+#include <unistd.h>
+
+// The compile command redirects these four credential queries for this Mac fixture
+// only. The production implementation still enforces real mobile credentials.
+uid_t HDTestGetUID(void){return HD_MOBILE_UID;}
+uid_t HDTestGetEUID(void){return HD_MOBILE_UID;}
+gid_t HDTestGetGID(void){return HD_MOBILE_GID;}
+gid_t HDTestGetEGID(void){return HD_MOBILE_GID;}
+// Mac fixture paths have no RootHide translation or mobile account ownership.
+// Only these boundary helpers are replaced; metadata and all emitted headers use
+// the production generator and decoder unchanged.
+NSError *HDError(NSInteger code,NSString *message){return [NSError errorWithDomain:@"HeaderDump" code:code userInfo:@{NSLocalizedDescriptionKey:message}];}
+NSString *HDSafeName(NSString *name){return name;}
+BOOL HDPrepareOutputDirectory(NSString *path,NSError **error){
+    if(![NSFileManager.defaultManager createDirectoryAtPath:path withIntermediateDirectories:NO attributes:nil error:error])return NO;
+    NSArray *entries=[NSFileManager.defaultManager contentsOfDirectoryAtPath:path error:error];
+    return entries && !entries.count;
+}
+
+typedef struct HDGeneratorPoint { double x; double y; } HDGeneratorPoint;
+@protocol HDGeneratorParent
+- (NSInteger)requiredValue;
+@end
+@protocol HDGeneratorChild <HDGeneratorParent>
+@property(nonatomic,readonly) NSString *protocolTitle;
+@optional
+- (void)optionalAction:(id)sender;
+@end
+@interface HDGeneratorBase : NSObject
+@end
+@implementation HDGeneratorBase
+@end
+@interface HDGeneratorFixture : HDGeneratorBase <HDGeneratorChild> {
+    HDGeneratorPoint _point;
+    unsigned _flags : 3;
+    int _values[3];
+}
+@property(nonatomic,copy,getter=displayTitle,setter=renameTitle:) NSString *title;
+@property(nonatomic,weak) NSObject *delegate;
+@property(class,nonatomic,readonly) NSInteger totalCount;
+- (HDGeneratorPoint)move:(HDGeneratorPoint)point context:(void *)context;
++ (void)perform:(void (^)(void))completion;
+@end
+@implementation HDGeneratorFixture
+- (NSString *)protocolTitle{return self.title;}
+- (NSInteger)requiredValue{return 7;}
++ (NSInteger)totalCount{return 1;}
+- (HDGeneratorPoint)move:(HDGeneratorPoint)point context:(void *)context{(void)context;return point;}
++ (void)perform:(void (^)(void))completion{if(completion)completion();}
+@end
+@interface NSObject (HeaderDumpFixture)
+- (void)hd_fixtureExtra;
+@end
+@implementation NSObject (HeaderDumpFixture)
+- (void)hd_fixtureExtra{}
+@end
+
+static NSUInteger failures;
+static void Check(BOOL ok,NSString *message){if(!ok){fprintf(stderr,"FAIL %s\n",message.UTF8String);failures++;}}
+int main(int argc,const char *argv[]){
+    @autoreleasepool {
+        if(argc!=2)return 64;
+        NSString *root=@(argv[1]);NSError *error=nil;
+        // Keep class/protocol metadata live before asking for the executable's image.
+        Check([HDGeneratorFixture totalCount]==1 && @protocol(HDGeneratorChild)!=nil,@"Register fixture metadata");
+        NSDictionary *summary=HDGenerateHeaders(@(_dyld_get_image_name(0)),root,&error);
+        Check(summary!=nil,error.localizedDescription?:@"Generate fixture headers");
+        if(!summary)return 1;
+        NSArray *files=summary[@"files"];
+        Check(files.count>4 && [NSSet setWithArray:files].count==files.count,@"Unique complete output manifest");
+        for(NSString *file in files)Check([NSData dataWithContentsOfFile:[root stringByAppendingPathComponent:file]].length>0,@"Manifest references a nonempty file");
+        NSString *(^read)(NSString *)=^NSString *(NSString *file){return [NSString stringWithContentsOfFile:[root stringByAppendingPathComponent:file] encoding:NSUTF8StringEncoding error:nil]?:@"";};
+        NSString *classHeader=read(@"HDGeneratorFixture.h");
+        Check([classHeader containsString:@"#import \"HDGeneratorBase.h\""] && [classHeader containsString:@" : HDGeneratorBase <HDGeneratorChild>"],@"Superclass and protocol adoption");
+        Check([classHeader containsString:@"#import \"HDGeneratorChild-Protocol.h\""],@"Adopted protocol file imported");
+        Check([classHeader containsString:@"getter=displayTitle"] && [classHeader containsString:@"setter=renameTitle:"] && [classHeader containsString:@"nonatomic"] && [classHeader containsString:@"copy"],@"Custom property attributes");
+        Check([classHeader containsString:@"weak"] && [classHeader containsString:@"@property (class,"] && [classHeader containsString:@"totalCount;"],@"Weak and class property attributes");
+        Check([classHeader containsString:@"_point;"] && [classHeader containsString:@"_flags : 3;"] && [classHeader containsString:@"_values[3];"],@"Struct, bitfield and array ivars");
+        Check([classHeader containsString:@"move:(HD_HDGeneratorPoint)arg1 context:(void *)arg2"],@"Method argument and struct return decoding");
+        Check([classHeader containsString:@"+ (void)perform:(id /* block; runtime encoding omits its signature */)arg1;"],@"Block argument fallback");
+        NSString *protocol=read(@"HDGeneratorChild-Protocol.h");
+        Check([protocol containsString:@"#import \"HDGeneratorParent-Protocol.h\""] && [protocol containsString:@"@protocol HDGeneratorChild <HDGeneratorParent>"],@"Parent protocol import");
+        Check([protocol containsString:@"@required"] && [protocol containsString:@"@optional"] && [protocol containsString:@"optionalAction:"],@"Required and optional protocol members");
+        Check([read(@"NSObject+Categories.h") containsString:@"hd_fixtureExtra"],@"External category methods attributed to image");
+        Check(summary[@"warnings"]!=nil,@"Metadata diagnostics are present");
+        fprintf(stderr,"Header generator: %s (%lu failures)\n",failures?"FAILED":"passed",(unsigned long)failures);
+        return failures?1:0;
+    }
+}

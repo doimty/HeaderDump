@@ -21,3 +21,12 @@ env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
   -framework Foundation -lz -o "$work/check-zip"
 "$work/check-zip" "$work/zip-fixtures"
 python3 "$impl/tests/check-zip.py" "$work/zip-fixtures"
+env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
+  -Dgetuid=HDTestGetUID -Dgeteuid=HDTestGetEUID -Dgetgid=HDTestGetGID -Dgetegid=HDTestGetEGID \
+  -I"$impl/cli" -I"$impl/runtime" \
+  "$impl/tests/HeaderGeneratorTests.m" "$impl/runtime/HDHeaderGenerator.m" \
+  "$impl/runtime/HDTypeDecoder.m" -framework Foundation -o "$work/check-generator"
+"$work/check-generator" "$work/header-fixtures"
+env -u SDKROOT "$compiler" -isysroot "$sdk" -x objective-c-header -fobjc-arc -fblocks \
+  -fsyntax-only -Werror "$work/header-fixtures/HDGeneratorFixture.h" \
+  "$work/header-fixtures/HDGeneratorChild-Protocol.h" "$work/header-fixtures/NSObject+Categories.h"
