@@ -70,6 +70,10 @@ Mac 七类回归入口未编译/执行，未取得构建或设备证据，不据
 新增加密状态 true/false/unknown 与声明关键字/合法关键字 selector 用例仍由原 Mac 入口执行，
 本机未编译或运行；静态检查不证明 Apple 编译、头文件语义、deb 或设备交互通过。
 
+截至 `42707ff` 同范围全量静态检查再次通过，双语键现为 79 个；新增 selector token 子集、
+对象协议组恢复、取消发送 EINTR、应用刷新错误 footer、ipsw 候选类型及预览完整读取均已提交。
+Mac 七类回归和设备验收仍未运行；没有新的构建 ID/产物证据，不据静态结果关闭验收项。
+
 ## 设备取证（待录入）
 
 保持目标设备 iPhone14,3、iOS15.1.1、Dopamine RootHide/TrollStore 环境，记录 RootHide 版本。
