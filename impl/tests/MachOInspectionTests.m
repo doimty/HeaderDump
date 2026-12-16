@@ -19,9 +19,12 @@ int HDArm64SliceRank(uint32_t subtype) {
 }
 NSError *HDError(NSInteger code,NSString *message) {return [NSError errorWithDomain:@"HeaderDump" code:code userInfo:@{NSLocalizedDescriptionKey:message}];}
 static NSString *applicationRoot;
+static NSDictionary<NSString *,NSString *> *systemRoots;
 NSString *HDHostPath(NSString *path) {
     if(applicationRoot && [@[@"/Applications",@"/private/var/containers/Bundle/Application",@"/var/containers/Bundle/Application"] containsObject:path])
         return [applicationRoot stringByAppendingString:@"-missing"];
+    for(NSString *root in systemRoots)
+        if([path isEqualToString:root] || [path hasPrefix:[root stringByAppendingString:@"/"]])return [systemRoots[root] stringByAppendingString:[path substringFromIndex:root.length]];
     return path;
 }
 NSString *HDRealPath(NSString *path) {return path;}
@@ -55,6 +58,32 @@ static void Reject(NSData *data,NSString *path,NSString *reason) {
 static NSString *Directory(NSString *root,NSString *leaf){
     NSString *path=[root stringByAppendingPathComponent:leaf];
     Check([NSFileManager.defaultManager createDirectoryAtPath:path withIntermediateDirectories:YES attributes:nil error:nil],@"Create application image fixture");return path;
+}
+static void CheckSystemDiscovery(NSString *root){
+    NSFileManager *fm=NSFileManager.defaultManager;
+    NSString *frameworks=Directory(root,@"SystemFrameworks");
+    systemRoots=@{@"/System/Library/Frameworks":frameworks,@"/System/Library/PrivateFrameworks":[root stringByAppendingPathComponent:@"MissingPrivate"],@"/usr/lib":[root stringByAppendingPathComponent:@"MissingLibraries"]};
+    NSString *framework=Directory(frameworks,@"HeaderDumpDiskFixture.framework");
+    Check([@{@"CFBundleExecutable":@"DiskFixtureBinary"} writeToFile:[framework stringByAppendingPathComponent:@"Info.plist"] atomically:YES],@"Write system framework metadata without an on-disk binary");
+    Check([Thin(CPU_SUBTYPE_ARM64_ALL,0) writeToFile:[frameworks stringByAppendingPathComponent:@"HeaderDumpDiskFixture.dylib"] atomically:YES],@"Write disk system library fixture");
+    NSString *linked=[frameworks stringByAppendingPathComponent:@"Linked.framework"];
+    Check(symlink(framework.fileSystemRepresentation,linked.fileSystemRepresentation)==0,@"Create linked system child");
+    NSError *error=nil;NSArray<HDumpImage *> *images=HDSystemImages(&error);BOOL foundFramework=NO,foundLibrary=NO,foundLink=NO;
+    for(HDumpImage *image in images){
+        if([image.path isEqualToString:@"/System/Library/Frameworks/HeaderDumpDiskFixture.framework/DiskFixtureBinary"])foundFramework=[image.kind isEqualToString:@"framework"];
+        if([image.path isEqualToString:@"/System/Library/Frameworks/HeaderDumpDiskFixture.dylib"])foundLibrary=YES;
+        if([image.path containsString:@"/Linked.framework/"])foundLink=YES;
+    }
+    Check(images!=nil && error==nil && foundFramework && foundLibrary && !foundLink,@"System discovery keeps framework install names and disk dylibs, tolerates missing optional roots and ignores child links");
+    Check([fm removeItemAtPath:frameworks error:nil] && [@"not a directory" writeToFile:frameworks atomically:YES encoding:NSUTF8StringEncoding error:nil],@"Replace system root with a file");
+    error=nil;Check(HDSystemImages(&error)==nil && error.code==74,@"An invalid system root cannot return a successful partial inventory");
+    error=nil;Check(HDResolveSharedCacheImage(@"HeaderDumpDiskFixture",&error)==nil && error.code==74,@"Short image names preserve discovery errors because uniqueness is unknown");
+    NSString *install=@"/System/Library/Frameworks/HeaderDumpDiskFixture.framework/DiskFixtureBinary";
+    error=nil;Check([HDResolveSharedCacheImage(install,&error) isEqualToString:install] && error==nil,@"An explicit system install path remains independently resolvable");
+    Check([fm removeItemAtPath:frameworks error:nil],@"Remove invalid system root");
+    NSString *deep=Directory(root,@"SystemFrameworks");for(int i=0;i<9;i++)deep=Directory(deep,@"Nested");
+    error=nil;Check(HDSystemImages(&error)==nil && error.code==65,@"System depth limit reports an incomplete inventory instead of truncating it");
+    systemRoots=nil;
 }
 static void CheckAppDiscovery(NSString *root){
     NSFileManager *fm=NSFileManager.defaultManager;
@@ -180,6 +209,7 @@ int main(void) {
             Check(mkfifo(fifo.fileSystemRepresentation,0600)==0 && !HDInspectMachO(fifo,NULL,NULL,NULL),@"Reject FIFO without blocking");
             CheckAppImages(root);
             CheckAppDiscovery(root);
+            CheckSystemDiscovery(root);
         } @finally {[NSFileManager.defaultManager removeItemAtPath:root error:nil];}
         fprintf(stderr,"Mach-O inspector: %s (%lu failures)\n",failures?"FAILED":"passed",(unsigned long)failures);
         return failures?1:0;

@@ -19,7 +19,7 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 NSArray<HDumpApp *> *_Nullable HDInstalledApps(NSError **error);
-NSArray<HDumpImage *> *HDSystemImages(void);
+NSArray<HDumpImage *> *_Nullable HDSystemImages(NSError **error);
 HDumpApp *_Nullable HDResolveApp(NSString *target, NSError **error);
 NSArray<HDumpImage *> *_Nullable HDImagesForApp(HDumpApp *app, NSError **error);
 BOOL HDMachOIsEncrypted(NSString *path, uint32_t *_Nullable cryptID);

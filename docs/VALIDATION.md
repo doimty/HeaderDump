@@ -14,7 +14,7 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 | ipsw 固定版本 iOS arm64/cgo/签名、上游许可 | `build-ipsw.sh`，tag v3.1.600 + commit e05f48d；checked 精确架构/iOS framework/SDK 隔离三处补丁 | iOS 构建通过、UPSTREAM commit/补丁声明、helper 在设备执行成功 | 三处文本补丁应用通过；待 CI/设备 |
 | 应用发现与 list apps JSON | CLI 含 jbroot 应用目录、Mach-O 加密检查；Mac inspector 临时应用根/缺失根/错误类型 fixture | Mac fixture 通过；设备对比安装应用、版本/路径/可执行文件/cryptid，读取/条目变化/深度数量错误不报告成功空列表 | 用例已写，待 CI/设备 |
 | list images 主程序、Framework、PlugIns、dylib | `HDumpModel.m` + Mac production inspector fixture，含扩展根目录库/嵌套扩展最近宿主/4096 映像边界 | Mac fixture 通过，设备样本目录逐项对比并验证注入分组 | 用例已写，待 CI/设备 |
-| 完整共享缓存及嵌套框架发现、名称与路径解析 | `hdump list system --json` | 缓存专属镜像、重名、完整路径、iOS 15/16 Cryptex 样本 | 待设备 |
+| 完整共享缓存及嵌套框架发现、名称与路径解析 | `hdump list system --json`、Mac inspector 隔离系统根/错误/深度 fixture | Mac fixture 通过；缓存专属镜像、重名、完整路径、iOS 15/16 Cryptex 样本，读取/条目变化/超限明确失败而非残缺成功 | 用例已写，待 CI/设备 |
 | runtime 系统镜像、本地动态库 | `HDDumpImages` + dlopen | UIKitCore、磁盘 dylib 的 .h、Structs.h 与 summary | 待设备 |
 | runtime 加密应用与扩展 | 挂起启动、注入、FrontBoard 临时 tweak 回退 | App Store 样本主程序/框架成功；扩展成功或启动受限 WARN/skipped；计划/IPC/清单错误必须 fatal | 待设备；历史直接 spawn rc=202 |
 | FrontBoard 请求与输出收集 | `jbroot:/usr/lib/hdump/requests` root:wheel 0755/请求 0644、跨进程锁、mobile collector、Mac production launcher 假服务 fixture | Mac 成功/服务错误/提交异常/取消/PID 查询异常的 PID 交接及 Mach send right 释放回归通过；deb 带请求目录，sandbox 内能读取新路径、并发任务互斥、超时/取消/服务错误后已观察到的新 PID、请求及 tweak 清理，输出归 mobile；复制中 inode/大小变化或提前 EOF/增长报错，不无限跟随新增字节 | 用例/源码已接入；待 CI/设备 |

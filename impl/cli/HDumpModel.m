@@ -367,59 +367,73 @@ struct HDCacheTextInfo {
     uuid_t dylibUuid;
     const char *path;
 };
-static NSArray<NSString *> *HDSharedCacheImages(void) {
-    static NSArray<NSString *> *paths;static dispatch_once_t once;
+static NSArray<NSString *> *HDSharedCacheImages(NSError **error) {
+    static NSArray<NSString *> *paths;static NSError *failure;static dispatch_once_t once;
     dispatch_once(&once, ^{
         typedef bool (*UUIDFn)(uuid_t);
         typedef int (*IterateFn)(const uuid_t,void (^)(const struct HDCacheTextInfo *));
         UUIDFn getUUID=(UUIDFn)dlsym(RTLD_DEFAULT,"_dyld_get_shared_cache_uuid");
         IterateFn iterate=(IterateFn)dlsym(RTLD_DEFAULT,"dyld_shared_cache_iterate_text");
-        NSMutableSet *found=[NSMutableSet set];uuid_t uuid;
+        NSMutableSet *found=[NSMutableSet set];uuid_t uuid;__block BOOL overflow=NO;
         if(getUUID && iterate && getUUID(uuid)){
             int status=iterate(uuid,^(const struct HDCacheTextInfo *info){
                 if(!info || info->version<1 || !info->path || info->path[0]!='/')return;
                 NSString *path=[NSString stringWithUTF8String:info->path];
-                if(path && found.count<100000)[found addObject:path];
+                if(!path || [found containsObject:path])return;
+                if(found.count>=100000){overflow=YES;return;}[found addObject:path];
             });
             if(status!=0)[found removeAllObjects];
+            else if(overflow)failure=HDError(65,@"Shared-cache inventory exceeds 100000 images; refusing an incomplete system list.");
         }
         paths=[found.allObjects sortedArrayUsingSelector:@selector(compare:)];
     });
-    return paths;
+    if(failure){if(error)*error=failure;return nil;}return paths;
 }
-static void HDAddSystemImage(NSMutableDictionary<NSString *,HDumpImage *> *images,NSString *path,NSString *kind) {
-    if(images[path] || images.count>=100000)return;
+static BOOL HDAddSystemImage(NSMutableDictionary<NSString *,HDumpImage *> *images,NSString *path,NSString *kind,NSError **error) {
+    if(images[path])return YES;
+    if(images.count>=100000){if(error)*error=HDError(65,@"System inventory exceeds 100000 images; refusing an incomplete list.");return NO;}
     HDumpImage *image=[HDumpImage new];image.path=path;image.name=HDImageBaseName(path);image.kind=kind;
-    images[path]=image;
+    images[path]=image;return YES;
 }
-static void HDSearchSystemTree(NSString *path, NSMutableDictionary<NSString *,HDumpImage *> *images, NSUInteger depth) {
-    if (depth > 8 || images.count>=100000) return;
+static BOOL HDSearchSystemTree(NSString *path, NSMutableDictionary<NSString *,HDumpImage *> *images, NSUInteger depth, BOOL optional, NSError **error) {
     NSString *view = HDHostPathForRead(path);
     NSFileManager *fm = NSFileManager.defaultManager;
-    BOOL dir = NO;
-    if (![fm fileExistsAtPath:view isDirectory:&dir] || !dir) return;
-    for (NSString *entry in [fm contentsOfDirectoryAtPath:view error:nil]) {
+    struct stat root;
+    if(stat(view.fileSystemRepresentation,&root)!=0){
+        if(optional && errno==ENOENT)return YES;
+        if(error)*error=HDError(74,[NSString stringWithFormat:@"Cannot inspect system directory %@: %s",path,strerror(errno)]);return NO;
+    }
+    if(!S_ISDIR(root.st_mode)){if(error)*error=HDError(74,[@"System image root is not a directory: " stringByAppendingString:path]);return NO;}
+    if(depth>8){if(error)*error=HDError(65,@"System image directories exceed 8 nested levels; refusing an incomplete list.");return NO;}
+    NSError *failure=nil;
+    NSArray *entries=[[fm contentsOfDirectoryAtPath:view error:&failure] sortedArrayUsingSelector:@selector(compare:)];
+    if(!entries){if(error)*error=HDError(74,[NSString stringWithFormat:@"Cannot enumerate system directory %@: %@",path,failure.localizedDescription?:@"Read failed"]);return NO;}
+    for (NSString *entry in entries) {
         if ([entry hasPrefix:@"."]) continue;
         NSString *child = [view stringByAppendingPathComponent:entry];
-        struct stat st;if(lstat(child.fileSystemRepresentation,&st)!=0 || S_ISLNK(st.st_mode))continue;
+        struct stat st;
+        if(lstat(child.fileSystemRepresentation,&st)!=0){if(error)*error=HDError(74,[NSString stringWithFormat:@"System image entry changed or is inaccessible %@: %s",child,strerror(errno)]);return NO;}
+        if(S_ISLNK(st.st_mode))continue;
         BOOL childDir=S_ISDIR(st.st_mode);
         NSString *logical=[path stringByAppendingPathComponent:entry];
         NSString *ext = entry.pathExtension.lowercaseString;
         if (childDir && [ext isEqualToString:@"framework"]) {
             NSString *binary = [logical stringByAppendingPathComponent:HDImageNameFromFrameworkPath(child)];
-            HDAddSystemImage(images,binary,@"framework");
+            if(!HDAddSystemImage(images,binary,@"framework",error))return NO;
         } else if (S_ISREG(st.st_mode) && [ext isEqualToString:@"dylib"]) {
-            HDAddSystemImage(images,logical,@"dylib");
+            if(!HDAddSystemImage(images,logical,@"dylib",error))return NO;
         }
-        if(childDir)HDSearchSystemTree(logical,images,depth+1);
+        if(childDir && !HDSearchSystemTree(logical,images,depth+1,NO,error))return NO;
     }
+    return YES;
 }
 
-NSArray<HDumpImage *> *HDSystemImages(void) {
+NSArray<HDumpImage *> *HDSystemImages(NSError **error) {
     NSMutableDictionary<NSString *,HDumpImage *> *images=[NSMutableDictionary dictionary];
-    for(NSString *path in HDSharedCacheImages())HDAddSystemImage(images,path,@"shared-cache");
+    NSArray *cached=HDSharedCacheImages(error);if(!cached)return nil;
+    for(NSString *path in cached)if(!HDAddSystemImage(images,path,@"shared-cache",error))return nil;
     for(NSString *root in @[@"/System/Library/Frameworks",@"/System/Library/PrivateFrameworks",@"/usr/lib"])
-        HDSearchSystemTree(root,images,0);
+        if(!HDSearchSystemTree(root,images,0,YES,error))return nil;
     return [images.allValues sortedArrayUsingComparator:^NSComparisonResult(HDumpImage *a,HDumpImage *b){
         NSComparisonResult order=[a.name localizedCaseInsensitiveCompare:b.name];
         return order==NSOrderedSame?[a.path compare:b.path]:order;
@@ -427,7 +441,10 @@ NSArray<HDumpImage *> *HDSystemImages(void) {
 }
 NSString *HDResolveSharedCacheImage(NSString *name,NSError **error) {
     if (!name.length) return nil;
-    NSArray<HDumpImage *> *inventory=HDSystemImages();
+    NSError *discoveryError=nil;NSArray<HDumpImage *> *inventory=HDSystemImages(&discoveryError);
+    // A short name cannot be proven unique from a failed inventory. Explicit
+    // install paths can still be resolved independently of another root's error.
+    if(!inventory && !name.isAbsolutePath){if(error)*error=discoveryError;return nil;}
     NSMutableOrderedSet<NSString *> *matches=[NSMutableOrderedSet orderedSet];
     for(HDumpImage *image in inventory){
         if([image.path isEqualToString:name])return image.path;
@@ -446,5 +463,6 @@ NSString *HDResolveSharedCacheImage(NSString *name,NSError **error) {
     }
     if([name hasPrefix:@"/System/"] || [name hasPrefix:@"/usr/lib/"])return name;
     if(![name containsString:@"/"] && [name hasSuffix:@".dylib"])return [@"/usr/lib" stringByAppendingPathComponent:name];
+    if(discoveryError && error)*error=discoveryError;
     return nil;
 }

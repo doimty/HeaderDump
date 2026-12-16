@@ -224,7 +224,7 @@ static int HDMain(int argc,const char *argv[]) {
         for(int i=3;i<argc;i++){if(strcmp(argv[i],"--json")==0)json=YES;else if(argv[i][0]=='-')return HDFail(HDError(64,@"Unknown list option."));else [pos addObject:@(argv[i])];}
         NSMutableArray *items=[NSMutableArray array];
         if([what isEqualToString:@"apps"] && !pos.count){NSArray *apps=HDInstalledApps(&error);if(error)return HDFail(error);for(HDumpApp *app in apps)[items addObject:HDAppJSON(app)];}
-        else if([what isEqualToString:@"system"] && !pos.count){for(HDumpImage *image in HDSystemImages())[items addObject:HDImageJSON(image)];}
+        else if([what isEqualToString:@"system"] && !pos.count){NSArray *images=HDSystemImages(&error);if(!images)return HDFail(error);for(HDumpImage *image in images)[items addObject:HDImageJSON(image)];}
         else if([what isEqualToString:@"images"] && pos.count==1){BOOL cache=NO;NSArray *images=HDTargetImages(pos[0],&cache,&error);if(!images)return HDFail(error);for(HDumpImage *image in images)[items addObject:HDImageJSON(image)];}
         else return HDFail(HDError(64,@"Use list apps|system [--json] or list images <bundle-id|.app> [--json]."));
         if(!HDSetMobileCredentials(&error))return HDFail(error);
