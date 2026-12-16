@@ -47,6 +47,7 @@ typedef struct HDGeneratorPoint { double x; double y; } HDGeneratorPoint;
 @property(class,nonatomic,readonly) NSInteger totalCount;
 - (HDGeneratorPoint)move:(HDGeneratorPoint)point context:(void *)context;
 - (void)setCallback:(void (*)(NSInteger))callback;
+- (NSInteger)combine:(NSInteger)first :(NSInteger)second;
 + (void)perform:(void (^)(void))completion;
 @end
 @implementation HDGeneratorFixture
@@ -56,6 +57,7 @@ typedef struct HDGeneratorPoint { double x; double y; } HDGeneratorPoint;
 + (NSInteger)totalCount{return 1;}
 - (HDGeneratorPoint)move:(HDGeneratorPoint)point context:(void *)context{(void)context;return point;}
 - (void)setCallback:(void (*)(NSInteger))callback{_callback=callback;}
+- (NSInteger)combine:(NSInteger)first :(NSInteger)second{return first+second;}
 + (void)perform:(void (^)(void))completion{if(completion)completion();}
 @end
 @interface NSObject (HeaderDumpFixture)
@@ -92,6 +94,7 @@ int main(int argc,const char *argv[]){
         Check([classHeader containsString:@"_point;"] && [classHeader containsString:@"_flags : 3;"] && [classHeader containsString:@"_values[3];"],@"Struct, bitfield and array ivars");
         Check([classHeader containsString:@"void * /* function pointer; runtime encoding omits its signature */ _callback;"] && [classHeader containsString:@"setCallback:(void * /* function pointer; runtime encoding omits its signature */)arg1;"],@"Function pointer ivar and method do not acquire a fabricated pointer layer");
         Check([classHeader containsString:@"move:(HD_HDGeneratorPoint)arg1 context:(void *)arg2"],@"Method argument and struct return decoding");
+        Check([classHeader containsString:@"- (long long)combine:(long long)arg1 :(long long)arg2;"],@"Legal empty selector keyword pieces are exported");
         Check([classHeader containsString:@"+ (void)perform:(id /* block; runtime encoding omits its signature */)arg1;"],@"Block argument fallback");
         NSString *protocol=read(@"HDGeneratorChild-Protocol.h");
         Check([protocol containsString:@"#import \"HDGeneratorParent-Protocol.h\""] && [protocol containsString:@"@protocol HDGeneratorChild <HDGeneratorParent>"],@"Parent protocol import");

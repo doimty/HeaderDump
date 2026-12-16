@@ -50,7 +50,10 @@ static NSString *HDMethod(SEL sel,const char *encoding,Method method,BOOL instan
     NSArray *labels=[selector componentsSeparatedByString:@":"];
     NSUInteger arguments=labels.count-1;
     if(!selector.length || arguments>256 || (arguments && ![selector hasSuffix:@":"]))return @"";
-    for(NSUInteger i=0;i<(arguments?:1);i++)if(!HDIdentifier(labels[i]))return @"";
+    // An argument-taking selector may have empty keyword pieces, e.g. foo::.
+    // Objective-C spells that method as foo:(id)a :(id)b; only nonempty pieces
+    // need identifier validation. A no-argument selector still needs its name.
+    for(NSUInteger i=0;i<(arguments?:1);i++)if((!arguments || [labels[i] length]) && !HDIdentifier(labels[i]))return @"";
     NSArray<HDType *> *types=[decoder decodeMethod:method?method_getTypeEncoding(method):encoding];
     if(types.count!=arguments+3){[decoder warn:[@"Inconsistent signature for " stringByAppendingString:selector]];return @"";}
     HDType *result=types[0];
