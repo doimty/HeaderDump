@@ -124,8 +124,19 @@ id HDReadJSONWithLimit(NSString *path,NSUInteger limit,NSError **error) {
 }
 NSString *HDProtocolText(NSString *text) {
     NSMutableString *line=[NSMutableString string];
-    for(NSUInteger i=0;i<MIN(text.length,4096u);i++){
+    NSUInteger limit=MIN(text.length,4096u);
+    for(NSUInteger i=0;i<limit;i++){
         unichar c=[text characterAtIndex:i];
+        if(c>=0xd800 && c<=0xdbff && i+1<text.length){
+            unichar low=[text characterAtIndex:i+1];
+            if(low>=0xdc00 && low<=0xdfff){
+                // Never leave half a Unicode scalar at the protocol bound:
+                // NSString.UTF8String would otherwise fail for the entire line.
+                if(i+1>=limit)break;
+                unichar pair[]={c,low};[line appendString:[NSString stringWithCharacters:pair length:2]];i++;continue;
+            }
+        }
+        if(c>=0xd800 && c<=0xdfff)c=0xfffd;
         [line appendFormat:@"%C",(c<32 || c==127 || c==0x2028 || c==0x2029)?' ':c];
     }
     return line;

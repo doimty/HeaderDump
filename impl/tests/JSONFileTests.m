@@ -10,6 +10,14 @@ static void Check(BOOL ok,NSString *message){if(!ok){fprintf(stderr,"FAIL %s\n",
 int main(int argc,const char *argv[]){
     @autoreleasepool {
         if(argc!=2)return 64;
+        Check([HDProtocolText(@"中文😀\nERR forged\t\u2028\u2029") isEqualToString:@"中文😀 ERR forged   "],@"Protocol text preserves Unicode and flattens line/control characters");
+        NSString *prefix=[@"x" stringByPaddingToLength:4095 withString:@"x" startingAtIndex:0];
+        NSString *cut=HDProtocolText([prefix stringByAppendingString:@"😀tail"]);
+        Check([cut isEqualToString:prefix] && cut.UTF8String!=NULL,@"Protocol limit cannot split an emoji surrogate pair");
+        NSString *exact=[[@"x" stringByPaddingToLength:4094 withString:@"x" startingAtIndex:0] stringByAppendingString:@"😀"];
+        Check([HDProtocolText([exact stringByAppendingString:@"tail"]) isEqualToString:exact],@"Complete emoji at the protocol bound remains present");
+        unichar malformed[]={'a',0xd800,'b',0xdc00};
+        Check([HDProtocolText([NSString stringWithCharacters:malformed length:4]) isEqualToString:@"a\ufffdb\ufffd"],@"Unpaired surrogate metadata has a valid UTF-8 replacement");
         NSString *root=@(argv[1]);
         Check([NSFileManager.defaultManager createDirectoryAtPath:root withIntermediateDirectories:NO attributes:nil error:nil],@"Create JSON fixtures");
         NSString *path=[root stringByAppendingPathComponent:@"summary.json"];NSError *error=nil;
