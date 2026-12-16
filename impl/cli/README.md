@@ -49,7 +49,9 @@ and writes a bundle-only XML filter beside it (both 0644). The runtime uses
 `CFBundleGetIdentifier` and `jbroot()` to read its request, accepts it for less
 than 120 seconds, and writes into `tmp/hdump-<token>` in the app's data container.
 The mobile worker copies only precomputed image directories and session JSON files
-using pinned directory descriptors, rejecting symlinks and special files. It also
+using pinned directory descriptors, rejecting symlinks and special files. It
+checks each file's inode/size after opening, copies only that observed byte count,
+and rejects truncation, extra bytes or a changed final size. It also
 reads container progress while FrontBoard runs. The supervisor only launches and
 always removes the request and temporary tweak, including on launch errors, timeout or SIGINT/SIGTERM. Stale
 requests and `zzzHeaderDumpRuntime.*` are cleared before each FrontBoard job.

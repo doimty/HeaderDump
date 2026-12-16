@@ -219,21 +219,30 @@ static BOOL HDCopyMobileEntry(int source,int destination,const char *name,unsign
     }
     if(!S_ISREG(st.st_mode)){if(error)*error=HDError(74,@"Runtime output contains a symlink or special file.");return NO;}
     int input=openat(source,name,O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK),output=-1;BOOL ok=NO;
-    if(input>=0 && fstat(input,&st)==0 && S_ISREG(st.st_mode)){
+    struct stat opened;
+    if(input>=0 && fstat(input,&opened)==0 && S_ISREG(opened.st_mode) && opened.st_size>=0 && opened.st_dev==st.st_dev && opened.st_ino==st.st_ino && opened.st_size==st.st_size){
         // Replace stale regular output with a new inode. unlinkat never follows a final symlink.
         if(unlinkat(destination,name,0)==0 || errno==ENOENT)
             output=openat(destination,name,O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC|O_NOFOLLOW,0644);
         if(output>=0){
-            ok=YES;char bytes[65536];
-            for(;;){
+            ok=YES;char bytes[65536];off_t remaining=opened.st_size;
+            // The target has exited. Copy exactly the observed snapshot instead
+            // of following an unexpectedly growing file without a bound.
+            while(remaining>0){
                 if(HDInterrupted()){ok=NO;errno=ECANCELED;break;}
-                ssize_t count=read(input,bytes,sizeof(bytes));
+                ssize_t count=read(input,bytes,(size_t)MIN(remaining,(off_t)sizeof(bytes)));
                 if(count<0 && errno==EINTR)continue;
-                if(count<0){ok=NO;break;}if(!count)break;
+                if(count<=0){if(!count)errno=EIO;ok=NO;break;}
                 if(!HDTransfer(output,bytes,(size_t)count,YES)){ok=NO;break;}
+                remaining-=(off_t)count;
+            }
+            if(ok){
+                char extra;ssize_t count;do{count=read(input,&extra,1);}while(count<0 && errno==EINTR && !HDInterrupted());
+                struct stat finished;
+                if(count!=0 || fstat(input,&finished)!=0 || finished.st_size!=opened.st_size){if(count>=0)errno=EIO;ok=NO;}
             }
         }
-    }
+    }else if(input>=0)errno=EIO;
     int saved=errno;if(input>=0)close(input);if(output>=0 && close(output)!=0){ok=NO;saved=errno;}
     if(!ok && error)*error=HDError(HDInterrupted()?143:74,HDInterrupted()?@"Export interrupted.":[NSString stringWithFormat:@"Cannot collect runtime file %s: %s",name,strerror(saved)]);
     return ok;

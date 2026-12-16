@@ -12,6 +12,7 @@
 - 上一批已复核 static/ipsw 与 native/Go 构建入口，没有由猜测裁剪上游命令。上游 `.goreleaser.yml` 有 iOS 构建入口，SQLite/libc 有 Darwin arm64 源码，Go 1.24.2 源码允许 ios/arm64 exe/external linking；这些只说明源码路径存在，不证明完整依赖可编译。Mac fixture 编译/语义、ipsw iOS cgo、新请求位置在 sandbox 中的读取、可选 UIKit 图标 API 和注入行为仍待 CI/设备。保持 UIKit/中文/无 SwiftUI/无等宽字体，保留历史 PMAP_CS 风险事实。
 
 ## 持续完善（2026-12-16）
+- CLI 容器文件快照：mobile collector 原先读普通文件直到 EOF，对被重启进程/外部修改而持续增长的文件没有长度界限，且 open 后未核对初始 inode。现在核对普通文件、inode 与非负大小，仅复制打开时观察的字节数，提前 EOF/额外增长明确失败；信号检查和逐块写入继续沿用，错误路径保留 partial 输出供查看。仅 fd/字节数/errno 调用链与 diff 静态检查，未构建/运行；容器复制实际行为仍待设备。
 - CLI 注入/收集错误顺序：注入超时/信号/计划失败后仍尝试保留容器结果，但容器 session 不完整时原先用后续收集错误 74 覆盖原始退出码。现在首个致命注入错误的状态保留，收集错误合并入诊断；成功启动或明确可跳过的扩展启动受限之后，收集失败仍为 fatal。复核 launched/collected/extension flag 组合、HDFail 码映射和 diff，仅静态检查；设备需验证 FBS 超时 + 部分容器时返回 124，不将源码审查记为行为通过。
 - runtime 非法方法类型：动态注册元数据可以包含返回数组或显式 void/const void 参数，原先 decodeMethod 直接输出，造成不能声明的头文件。现在仅这两类类型回退为带原因的 void *，保留参数槽位并记入 warning；正常 void 返回不变。现有 decoder fixture 覆盖两类及 qualifier，production generator fixture 用 class_addMethod 注册异常编码（不调用 IMP），核对注释声明并纳入生成头文件 clang 检查。仅源码/索引语义、shell 语法和 diff 静态检查，未编译/运行 fixture。
 - runtime 空标签方法：Objective-C 的 foo:: 是合法选择子，可声明为 foo:(id)a :(id)b；原先逐段强制非空标识符，导致这类实例/类/协议方法被静默省略。现在仅非空参数标签进行标识符检查，无参数方法仍要求合法名字；现有 production generator fixture 加入真实 combine:: 方法并核对导出声明，继续纳入生成头文件 clang 入口。仅源码/选择子拼接、shell 语法与 diff 静态检查，fixture 未编译/运行。
