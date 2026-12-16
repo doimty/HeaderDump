@@ -1,4 +1,5 @@
 import UIKit
+import Darwin
 
 struct ExportItem {
     let url: URL
@@ -214,8 +215,14 @@ final class HeaderViewer: UIViewController {
     private let url: URL
     private let textView = UITextView()
     private var source = ""
+    private var renderRevision = 0
+    private let renderQueue: OperationQueue = {
+        let queue = OperationQueue(); queue.maxConcurrentOperationCount = 1
+        queue.qualityOfService = .userInitiated; return queue
+    }()
     init(url: URL) { self.url = url; super.init(nibName: nil, bundle: nil) }
     required init?(coder: NSCoder) { fatalError("Use init(url:)") }
+    deinit { renderQueue.cancelAllOperations() }
     override func viewDidLoad() {
         super.viewDidLoad(); title = url.lastPathComponent; navigationItem.largeTitleDisplayMode = .never
         view.backgroundColor = Glass.base
@@ -231,10 +238,12 @@ final class HeaderViewer: UIViewController {
         NotificationCenter.default.addObserver(self, selector: #selector(render), name: UIContentSizeCategory.didChangeNotification, object: nil)
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                let values = try self.url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
-                guard values.isRegularFile == true, values.isSymbolicLink != true else { throw HDError(L("unsupported_export_file")) }
-                guard (values.fileSize ?? 0) <= 8 * 1024 * 1024 else { throw HDError(L("header_too_large")) }
-                let handle = try FileHandle(forReadingFrom: self.url); defer { try? handle.close() }
+                let descriptor = open(self.url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+                guard descriptor >= 0 else { throw HDError(String(cString: strerror(errno))) }
+                let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true); defer { try? handle.close() }
+                var metadata = stat()
+                guard fstat(descriptor, &metadata) == 0, (metadata.st_mode & S_IFMT) == S_IFREG else { throw HDError(L("unsupported_export_file")) }
+                guard metadata.st_size >= 0, metadata.st_size <= 8 * 1024 * 1024 else { throw HDError(L("header_too_large")) }
                 let data = try handle.read(upToCount: 8 * 1024 * 1024 + 1) ?? Data()
                 guard data.count <= 8 * 1024 * 1024 else { throw HDError(L("header_too_large")) }
                 guard let text = String(data: data, encoding: .utf8) else { throw HDError(L("invalid_text")) }
@@ -243,24 +252,45 @@ final class HeaderViewer: UIViewController {
         }
     }
     @objc private func render() {
-        let selection = textView.selectedRange
+        renderRevision += 1; let revision = renderRevision
+        renderQueue.cancelAllOperations()
+        let source = self.source; let font = Theme.font()
+        let foreground = Glass.text.resolvedColor(with: traitCollection)
         let paragraph = NSMutableParagraphStyle(); paragraph.lineSpacing = 4
-        let result = NSMutableAttributedString(string: source, attributes: [.font: Theme.font(), .foregroundColor: Glass.text, .paragraphStyle: paragraph])
         let rules: [(String, UIColor)] = [
             (#"\b(?:void|id|BOOL|bool|int|float|double|char|long|short|unsigned|signed|const|struct|enum|typedef|nonatomic|atomic|strong|weak|copy|assign|readonly|readwrite|nullable|nonnull|instancetype|Class|SEL)\b"#, Theme.accent),
             (#"@(?:interface|implementation|end|protocol|property|class|optional|required|public|private|protected|selector)\b|^\s*#\s*(?:import|include|define|pragma|if|endif|ifdef|ifndef)\b"#, Glass.dyn(Glass.rgb(0x7A3389), Glass.rgb(0xE0B3F4))),
             (#"@?\"(?:\\.|[^\"\\])*\""#, Glass.dyn(Glass.rgb(0x17633E), Glass.rgb(0x8FD8B6))),
             (#"//[^\n]*|/\*[\s\S]*?\*/"#, Glass.secondary)]
-        let range = NSRange(location: 0, length: result.length)
-        for (pattern, color) in rules {
-            if let regex = try? NSRegularExpression(pattern: pattern, options: [.anchorsMatchLines]) {
-                regex.enumerateMatches(in: source, range: range) { match, _, _ in
-                    if let match = match { result.addAttribute(.foregroundColor, value: color, range: match.range) }
+            .map { ($0.0, $0.1.resolvedColor(with: traitCollection)) }
+        let operation = BlockOperation()
+        operation.addExecutionBlock { [weak self, weak operation] in
+            guard let operation = operation, !operation.isCancelled else { return }
+            let result = NSMutableAttributedString(string: source, attributes: [.font: font, .foregroundColor: foreground, .paragraphStyle: paragraph])
+            // Retain the entire preview while bounding attributed runs for unusually
+            // large dumps. Matching and colour construction never run on the UI thread.
+            let range = NSRange(location: 0, length: min(result.length, 1024 * 1024))
+            var runs = 0
+            for (pattern, color) in rules {
+                if operation.isCancelled { return }
+                if let regex = try? NSRegularExpression(pattern: pattern, options: [.anchorsMatchLines]) {
+                    regex.enumerateMatches(in: source, options: [.reportProgress], range: range) { match, _, stop in
+                        if operation.isCancelled || runs >= 50_000 { stop.pointee = true; return }
+                        if let match = match { result.addAttribute(.foregroundColor, value: color, range: match.range); runs += 1 }
+                    }
                 }
             }
+            guard !operation.isCancelled else { return }
+            let rendered = NSAttributedString(attributedString: result)
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self, self.renderRevision == revision else { return }
+                let selection = self.textView.selectedRange; let offset = self.textView.contentOffset
+                self.textView.attributedText = rendered
+                if NSMaxRange(selection) <= rendered.length { self.textView.selectedRange = selection }
+                self.textView.setContentOffset(offset, animated: false)
+            }
         }
-        textView.attributedText = result
-        if NSMaxRange(selection) <= result.length { textView.selectedRange = selection }
+        renderQueue.addOperation(operation)
     }
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
         super.traitCollectionDidChange(previous); if isViewLoaded && previous?.userInterfaceStyle != traitCollection.userInterfaceStyle { render() }

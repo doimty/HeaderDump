@@ -31,6 +31,10 @@ Every export gets a unique directory and requests `--zip`. Existing exports with
 can be shared using Foundation's coordinated `.forUploading` directory archive. The
 Exported tab remembers earlier output locations. Active output cannot be deleted or
 shared until its job finishes. A failed export leaves its files available for inspection.
+Header previews pin a nonblocking regular-file descriptor without following a final
+symlink and read at most 8 MiB + 1. Syntax colours are prepared on a cancellable serial
+background queue, refreshed for theme/text size, and capped at the first 1 MiB / 50,000
+runs; the complete accepted text remains readable, selectable and shareable.
 
 Pillow regenerates the checked-in opaque RGB icons: `python3 impl/app/icon/make_icon.py`.
 The icon's indigo brand fill is `#2C49AE`, with white text contrast above 4.5:1; light and
