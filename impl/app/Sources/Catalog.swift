@@ -31,15 +31,19 @@ final class AppIcons {
             let info = NSDictionary(contentsOf: root.appendingPathComponent("Info.plist"))
             let icons = info?["CFBundleIcons"] as? [String: Any]
             let primary = icons?["CFBundlePrimaryIcon"] as? [String: Any]
-            var names = primary?["CFBundleIconFiles"] as? [String] ?? info?["CFBundleIconFiles"] as? [String] ?? []
+            let declared = primary?["CFBundleIconFiles"] as? [String] ?? info?["CFBundleIconFiles"] as? [String] ?? []
+            // Prefer declared primary icons (larger entries first), then legacy
+            // metadata, then generic filenames that may also be unrelated assets.
+            var names = Array(declared.reversed())
             if let name = info?["CFBundleIconFile"] as? String { names.append(name) }
             names += ["AppIcon60x60", "Icon", "icon"]
             var found = app.bundleID.withCString { hd_application_icon($0, Double(scale)) }
             if found == nil {
-                for name in names.reversed() {
+                for name in names {
                     let stem = (name as NSString).deletingPathExtension
-                    for suffix in ["@3x.png", "@2x.png", ".png", ""] {
-                        if let image = UIImage(contentsOfFile: root.appendingPathComponent(stem + suffix).path) { found = image; break }
+                    let candidates = ["@3x.png", "@2x.png", ".png"].map { stem + $0 } + [name]
+                    for candidate in candidates {
+                        if let image = UIImage(contentsOfFile: root.appendingPathComponent(candidate).path) { found = image; break }
                     }
                     if found != nil { break }
                 }

@@ -22,6 +22,7 @@
 - 上一批已复核 static/ipsw 与 native/Go 构建入口，没有由猜测裁剪上游命令。上游 `.goreleaser.yml` 有 iOS 构建入口，SQLite/libc 有 Darwin arm64 源码，Go 1.24.2 源码允许 ios/arm64 exe/external linking；这些只说明源码路径存在，不证明完整依赖可编译。Mac fixture 编译/语义、ipsw iOS cgo、新请求位置在 sandbox 中的读取、可选 UIKit 图标 API 和注入行为仍待 CI/设备。保持 UIKit/中文/无 SwiftUI/无等宽字体，保留历史 PMAP_CS 风险事实。
 
 ## 持续完善（2026-12-16）
+- UIKit 图标回退优先级：旧实现把 Info.plist 图标与通用 AppIcon/Icon/icon 候选合并后整体 reversed，可能用普通 icon.png 资源覆盖正式图标；去扩展名还丢掉显式非 PNG 文件候选。现只反转声明数组，再追加旧式单文件与通用候选，并保留完整原文件名。可选 UIKit 系统图标优先及后台 44pt 缓存保持；仅候选顺序/路径与 diff 静态检查，无低影响镜像实现测试，实际图标仍待设备。
 - runtime 遍历截断诊断：成员/协议采用关系 65536、全局类/协议及映像类 1000000 等边界原先 MIN 截断后可返回没有 warning 的 summary，协议收集深度/总量也静默返回。现在各上限出口记录具体范围和省略事实，协议 collection 传入同一 decoder；先检查已处理对象避免协议环误报深度，缺失必需 import 仍由原检查返回 fatal。仅调用签名/上限覆盖/循环边界、shell/diff 静态检查；没有为诊断小改构造数百万 metadata 的测试，未编译或执行。
 - runtime selector 省略诊断：runtime 可注册源语言无法声明的名称、没有结尾冒号的参数选择子或超过 256 参数的名称；旧生成器直接返回空串，summary 没有原因。现在分别记录具体 selector/省略原因，继续拒绝无效声明，合法 combine:: 空标签不受影响。现有 production generator fixture 用 class_addMethod 注册三类元数据（不调用 IMP），检查 warning 与无无效声明，沿既有 clang 入口。仅源码/选择子边界与 shell/diff 静态检查，未编译/执行 fixture。
 - UIKit CLI 输出读取错误：两条 pipe 的非 EINTR read 错误原先与正常 EOF 一样结束；status=0 时可能把不完整输出当成功。现保留首个 errno 的本地化错误、请求既有 socket 取消，并在命令收尾优先失败；正常 EOF/信号重试/并发排空保持。新增一条中英文提示（共 77 键），只做 Swift 锁/FD/完成顺序、双语格式/引用与 diff 静态检查；未运行 UIKit 或设备 CLI，读取失败反馈仍待设备验收。

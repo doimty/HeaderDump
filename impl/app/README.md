@@ -35,6 +35,8 @@ All exports, including system frameworks, invoke `hdump dump` with an argument a
 App icons first use UIKit's optional application-icon lookup so asset-catalog-only
 apps can show their native icon; unavailable APIs or lookup exceptions fall back to
 bundle PNG discovery. Cached 44 pt thumbnails never change header-export behaviour.
+Fallback discovery tries declared primary icons before generic filenames and retains
+the exact declared filename as a candidate, including its original extension.
 
 Every export gets a unique directory and requests `--zip`. Sharing a directory creates
 a fresh Foundation coordinated `.forUploading` archive so later edits/deletions are
