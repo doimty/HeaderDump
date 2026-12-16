@@ -66,6 +66,7 @@
 "export_in_progress" = "请等待当前导出完成后再分享或删除相关文件。";
 "no_exports" = "导出内容将显示在这里。通过命令行导出后可下拉刷新。";
 "header_too_large" = "文件超过 8 MB 预览限制，请在 Filza 中打开。";
+"header_changed" = "文件在读取时发生变化，未能完整预览。请返回后重新打开。";
 "invalid_text" = "该文件不是有效的 UTF-8 文本。";
 "unsupported_export_file" = "请选择普通文件或导出文件夹，无法分享或预览符号链接及特殊文件。";
 "default_mode" = "默认模式";

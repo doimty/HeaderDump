@@ -60,7 +60,9 @@ of a temporary ZIP cannot hide later siblings. Other read failures remain in the
 An opened directory that is removed externally reports its read error when refreshed;
 only overview roots that have not been created yet are treated as absent normally.
 Header previews pin a nonblocking regular-file descriptor without following a final
-symlink and read at most 8 MiB + 1. Syntax colours are prepared on a cancellable serial
+symlink, read exactly its initial size (at most 8 MiB) in bounded chunks, and check
+for extra bytes or a changed final size. Early EOF/growth produces a visible error
+instead of an apparently complete truncated preview. Syntax colours are prepared on a cancellable serial
 background queue, refreshed for theme/text size, and capped at the first 1 MiB / 50,000
 runs; the complete accepted text remains readable, selectable and shareable.
 

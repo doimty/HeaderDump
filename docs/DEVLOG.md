@@ -24,6 +24,7 @@
 - 上一批已复核 static/ipsw 与 native/Go 构建入口，没有由猜测裁剪上游命令。上游 `.goreleaser.yml` 有 iOS 构建入口，SQLite/libc 有 Darwin arm64 源码，Go 1.24.2 源码允许 ios/arm64 exe/external linking；这些只说明源码路径存在，不证明完整依赖可编译。Mac fixture 编译/语义、ipsw iOS cgo、新请求位置在 sandbox 中的读取、可选 UIKit 图标 API 和注入行为仍待 CI/设备。保持 UIKit/中文/无 SwiftUI/无等宽字体，保留历史 PMAP_CS 风险事实。
 
 ## 持续完善（2026-12-16）
+- UIKit 预览完整读取：旧 FileHandle.read(upToCount:) 只读一次，没有确认返回字节等于最初 st_size，提前 EOF/短读可把截断源码当作完整预览。现在按已观察大小以 64 KiB 块读满（仍最多 8 MiB），再检查额外一字节和最终 fstat 大小，截断/增长显示新增中英文“文件读取时变化”错误；不会跟随增长无限读取。共 79 个双语键。仅 fd/数据界限、异常关闭与 Swift 调用链、双语格式和 diff 静态检查，不为可逆 UI 读取修复新增镜像测试；设备预览/外部修改时反馈待验收。
 - runtime 对象协议组边界：旧 quoted object 解析直接按 > 截首段，缺少 > 时也把剩余名称当成有效协议，空组/尾随垃圾无 warning。现每组要求闭合，省略不完整组，保留此前合法组；空组/空名称和尾随文本具体 warning，同一类型内协议先保留顺序去重。格式依据 Clang ASTContext 的对象协议编码。现有 decoder fixture 加入缺闭合、合法后缺闭合、空组/尾随/空成员与重复协议，并沿生成头文件 clang 入口；仅游标/协议集合/声明与 shell/diff 静态检查，未编译/执行 Mac fixture。
 - ipsw helper 文件类型：access(X_OK) 对可搜索目录也成功，旧 PATH 查找会把名为 ipsw 的目录选中，随后 spawn 失败并遮住后面的有效程序。现在 bundled/PATH/RootHide host 候选同时要求 stat 普通文件与 X_OK，保留指向普通可执行程序的 PATH 链接，目录/特殊文件继续搜索。仅 POSIX stat/access 语义、路径优先级/worker 降权调用链与 diff 静态检查；不为该可逆小修新增镜像测试，实际 helper 执行仍待 CI/设备。
 - UIKit 应用刷新错误持久化：apps 刷新失败会保留旧列表，但 displayResults 只尝试一次弹窗后清掉 problem；回调若发生在别页/别 Tab，错误可能未展示就丢失。现保留错误到列表 footer，直到下一次刷新，空列表继续既有错误/重试入口；系统页沿用 note。仅后台解码回调/主线程 filter 发布/错误生命周期与 diff 静态检查，无低影响镜像测试；离页刷新失败后返回页面的反馈仍待设备。

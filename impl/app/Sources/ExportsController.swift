@@ -273,8 +273,19 @@ final class HeaderViewer: UIViewController {
                 var metadata = stat()
                 guard fstat(descriptor, &metadata) == 0, (metadata.st_mode & S_IFMT) == S_IFREG else { throw HDError(L("unsupported_export_file")) }
                 guard metadata.st_size >= 0, metadata.st_size <= 8 * 1024 * 1024 else { throw HDError(L("header_too_large")) }
-                let data = try handle.read(upToCount: 8 * 1024 * 1024 + 1) ?? Data()
-                guard data.count <= 8 * 1024 * 1024 else { throw HDError(L("header_too_large")) }
+                let expected = Int(metadata.st_size)
+                var data = Data(); data.reserveCapacity(expected)
+                while data.count < expected {
+                    guard let part = try handle.read(upToCount: min(65536, expected - data.count)), !part.isEmpty else {
+                        throw HDError(L("header_changed"))
+                    }
+                    data.append(part)
+                }
+                let extra = try handle.read(upToCount: 1) ?? Data()
+                var finished = stat()
+                guard extra.isEmpty, fstat(descriptor, &finished) == 0, finished.st_size == metadata.st_size else {
+                    throw HDError(L("header_changed"))
+                }
                 guard let text = String(data: data, encoding: .utf8) else { throw HDError(L("invalid_text")) }
                 DispatchQueue.main.async { self.source = text; self.render() }
             } catch { DispatchQueue.main.async { self.showError(error) } }
