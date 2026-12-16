@@ -211,6 +211,7 @@ extension UIViewController {
         alert.addAction(UIAlertAction(title: L("done"), style: .default)); present(alert, animated: true)
     }
     func share(_ url: URL, anchor: UIBarButtonItem? = nil) {
+        guard ExportFiles.canDelete(url) else { showError(HDError(L("export_in_progress"))); return }
         let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
         sheet.popoverPresentationController?.barButtonItem = anchor
         if anchor == nil {
@@ -218,11 +219,7 @@ extension UIViewController {
             sheet.popoverPresentationController?.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
         }
         sheet.completionWithItemsHandler = { _, _, _, _ in
-            let parent = url.deletingLastPathComponent()
-            if parent.lastPathComponent.hasPrefix("HeaderDump-Share-"),
-               parent.deletingLastPathComponent().resolvingSymlinksInPath() == FileManager.default.temporaryDirectory.resolvingSymlinksInPath() {
-                try? FileManager.default.removeItem(at: parent)
-            }
+            ExportFiles.removeTemporaryShare(url)
         }
         present(sheet, animated: true)
     }

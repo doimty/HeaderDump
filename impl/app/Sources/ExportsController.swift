@@ -9,6 +9,13 @@ struct ExportItem {
 }
 
 enum ExportFiles {
+    static func removeTemporaryShare(_ url: URL) {
+        let parent = url.deletingLastPathComponent()
+        if parent.lastPathComponent.hasPrefix("HeaderDump-Share-"),
+           parent.deletingLastPathComponent().resolvingSymlinksInPath() == FileManager.default.temporaryDirectory.resolvingSymlinksInPath() {
+            try? FileManager.default.removeItem(at: parent)
+        }
+    }
     static func openInFilza(_ url: URL, from controller: UIViewController) {
         let path = Paths.real(url.path)
         var allowed = CharacterSet.urlPathAllowed; allowed.remove(charactersIn: "?#%")
@@ -19,13 +26,21 @@ enum ExportFiles {
     }
     static func archive(_ item: URL, completion: @escaping (Result<URL, Error>) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
+            var temporary: URL?
             do {
                 let fm = FileManager.default
-                let isDirectory = try item.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true
-                if !isDirectory { DispatchQueue.main.async { completion(.success(item)) }; return }
+                let values = try item.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey])
+                guard values.isSymbolicLink != true, values.isDirectory == true || values.isRegularFile == true else {
+                    throw HDError(L("unsupported_export_file"))
+                }
+                if values.isDirectory != true { DispatchQueue.main.async { completion(.success(item)) }; return }
                 let sibling = URL(fileURLWithPath: item.path + ".zip")
-                if fm.fileExists(atPath: sibling.path) { DispatchQueue.main.async { completion(.success(sibling)) }; return }
+                if let archive = try? sibling.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+                   archive.isRegularFile == true, archive.isSymbolicLink != true {
+                    DispatchQueue.main.async { completion(.success(sibling)) }; return
+                }
                 let cache = fm.temporaryDirectory.appendingPathComponent("HeaderDump-Share-" + UUID().uuidString, isDirectory: true)
+                temporary = cache
                 try fm.createDirectory(at: cache, withIntermediateDirectories: true)
                 let target = cache.appendingPathComponent(item.lastPathComponent + ".zip")
                 var coordinationError: NSError?; var copyError: Error?; var copied = false
@@ -35,14 +50,17 @@ enum ExportFiles {
                 if let error = coordinationError { throw error }; if let error = copyError { throw error }
                 guard copied else { throw HDError(L("archive_failed")) }
                 DispatchQueue.main.async { completion(.success(target)) }
-            } catch { DispatchQueue.main.async { completion(.failure(error)) } }
+            } catch {
+                if let temporary = temporary { try? FileManager.default.removeItem(at: temporary) }
+                DispatchQueue.main.async { completion(.failure(error)) }
+            }
         }
     }
     static func canDelete(_ url: URL) -> Bool {
         let job = ExportJob.shared
         guard job.running, let output = job.output else { return true }
-        let active = Paths.url(output).standardizedFileURL.path
-        let candidate = url.standardizedFileURL.path
+        let active = Paths.url(output).resolvingSymlinksInPath().standardizedFileURL.path
+        let candidate = url.resolvingSymlinksInPath().standardizedFileURL.path
         return !(active == candidate || active.hasPrefix(candidate + "/") || candidate.hasPrefix(active + "/") || candidate == active + ".zip")
     }
 }
@@ -52,6 +70,7 @@ final class ExportsController: HouseTableController, UISearchResultsUpdating {
     private let search = UISearchController(searchResultsController: nil)
     private var items: [ExportItem] = []; private var filtered: [ExportItem] = []
     private var loading = false; private var errorMessage: String?
+    private var lastRunning: Bool?
     init(directory: URL? = nil) { self.directory = directory; super.init() }
     required init?(coder: NSCoder) { fatalError("Use init(directory:)") }
     override func viewDidLoad() {
@@ -66,13 +85,20 @@ final class ExportsController: HouseTableController, UISearchResultsUpdating {
         }
         NotificationCenter.default.addObserver(self, selector: #selector(reload), name: .exportsChanged, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(reload), name: .settingsChanged, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(updateActions), name: .jobChanged, object: nil)
     }
-    override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); reload() }
+    override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); updateActions(); reload() }
+    @objc private func updateActions() {
+        let running = ExportJob.shared.running
+        guard lastRunning != running else { return }; lastRunning = running
+        if directory != nil { navigationItem.rightBarButtonItem?.menu = UIMenu(children: directoryActions()) }
+    }
     @objc private func reload() {
         guard !loading else { return }; loading = true
-        let roots = directory.map { [$0] } ?? Preferences.knownRoots.map { Paths.url($0) }
+        let roots = Array(Set((directory.map { [$0] } ?? Preferences.knownRoots.map { Paths.url($0) })
+            .map { $0.resolvingSymlinksInPath().standardizedFileURL }))
         DispatchQueue.global(qos: .userInitiated).async {
-            var entries: [ExportItem] = []; var errors: [String] = []
+            var entries: [ExportItem] = []; var errors: [String] = []; var seen = Set<URL>()
             let keys: Set<URLResourceKey> = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey, .fileSizeKey]
             for root in roots {
                 do {
@@ -80,6 +106,7 @@ final class ExportsController: HouseTableController, UISearchResultsUpdating {
                     for url in urls {
                         let value = try url.resourceValues(forKeys: keys)
                         guard value.isSymbolicLink != true, value.isDirectory == true || value.isRegularFile == true else { continue }
+                        guard seen.insert(url.standardizedFileURL).inserted else { continue }
                         entries.append(ExportItem(url: url, directory: value.isDirectory == true, date: value.contentModificationDate, size: value.fileSize))
                     }
                 } catch {
@@ -128,11 +155,12 @@ final class ExportsController: HouseTableController, UISearchResultsUpdating {
         guard let directory = directory else { return [] }; return actions(for: directory)
     }
     private func actions(for url: URL) -> [UIMenuElement] {
-        [UIAction(title: L("share_zip"), image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in self?.shareArchive(url) },
+        let available: UIMenuElement.Attributes = ExportFiles.canDelete(url) ? [] : .disabled
+        return [UIAction(title: L("share_zip"), image: UIImage(systemName: "square.and.arrow.up"), attributes: available) { [weak self] _ in self?.shareArchive(url) },
          UIAction(title: L("open_filza"), image: UIImage(systemName: "folder")) { [weak self] _ in
             guard let self = self else { return }; ExportFiles.openInFilza(url, from: self)
          },
-         UIAction(title: L("delete"), image: UIImage(systemName: "trash"), attributes: .destructive) { [weak self] _ in self?.confirmDelete(url) }]
+         UIAction(title: L("delete"), image: UIImage(systemName: "trash"), attributes: available.union(.destructive)) { [weak self] _ in self?.confirmDelete(url) }]
     }
     override func tableView(_ tableView: UITableView, contextMenuConfigurationForRowAt indexPath: IndexPath, point: CGPoint) -> UIContextMenuConfiguration? {
         let url = filtered[indexPath.row].url
@@ -148,8 +176,18 @@ final class ExportsController: HouseTableController, UISearchResultsUpdating {
         let spinner = UIActivityIndicatorView(style: .medium); spinner.startAnimating()
         navigationItem.titleView = spinner
         ExportFiles.archive(url) { [weak self] result in
-            guard let self = self else { return }; self.navigationItem.titleView = nil
-            switch result { case .success(let url): self.share(url); case .failure(let error): self.showError(error) }
+            guard let self = self else {
+                if case .success(let archive) = result { ExportFiles.removeTemporaryShare(archive) }; return
+            }
+            self.navigationItem.titleView = nil
+            switch result {
+            case .success(let archive):
+                guard ExportFiles.canDelete(url) else {
+                    ExportFiles.removeTemporaryShare(archive); self.showError(HDError(L("export_in_progress"))); return
+                }
+                self.share(archive)
+            case .failure(let error): self.showError(error)
+            }
         }
     }
     private func confirmDelete(_ url: URL) {
@@ -193,9 +231,12 @@ final class HeaderViewer: UIViewController {
         NotificationCenter.default.addObserver(self, selector: #selector(render), name: UIContentSizeCategory.didChangeNotification, object: nil)
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                let size = try self.url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-                guard size <= 8 * 1024 * 1024 else { throw HDError(L("header_too_large")) }
-                let data = try Data(contentsOf: self.url)
+                let values = try self.url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+                guard values.isRegularFile == true, values.isSymbolicLink != true else { throw HDError(L("unsupported_export_file")) }
+                guard (values.fileSize ?? 0) <= 8 * 1024 * 1024 else { throw HDError(L("header_too_large")) }
+                let handle = try FileHandle(forReadingFrom: self.url); defer { try? handle.close() }
+                let data = try handle.read(upToCount: 8 * 1024 * 1024 + 1) ?? Data()
+                guard data.count <= 8 * 1024 * 1024 else { throw HDError(L("header_too_large")) }
                 guard let text = String(data: data, encoding: .utf8) else { throw HDError(L("invalid_text")) }
                 DispatchQueue.main.async { self.source = text; self.render() }
             } catch { DispatchQueue.main.async { self.showError(error) } }

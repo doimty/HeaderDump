@@ -2,6 +2,7 @@
 ## 持续完善（2026-12-16）
 - 用户明确要求恢复持续工作；goal 工具仍报告 paused，所暴露接口仅支持 complete/blocked/paused，无法由工具设 active。按本次继续指令推进既有目标，不另建或缩小目标。
 - CLI：系统目录短名称解析后重新检查磁盘 Mach-O，避免 ipsw 把磁盘专属 dylib 误作共享缓存输入。为本地系统镜像 runtime worker 增加 supervisor 的 30 秒 watchdog，并让 worker 独立进程组；先 SIGTERM、一秒后杀进程组，超时返回 124。修正 IPC 关闭后 busy loop/无期限 wait 路径。复核调用签名和进程创建错误处理，通过 diff 检查；未运行构建或设备代码。
+- UIKit 文件交互：活动输出路径按真实路径比较，所有分享入口（含直接点 ZIP 和预览页按钮）统一检查，菜单同步禁用；归档结果返回时再次检查，失败时清理临时分享目录，拒绝特殊文件/符号链接。历史输出根路径和重复目录去重；预览通过 FileHandle 最多读取 8 MiB + 1，避免大小检查后文件增长造成无界读取。新增中英提示，静态检查通过，界面/分享仍待设备验收。
 
 ## feat/v0.1 接续（2026-12-16）
 - 已 fetch 并切到 `feat/v0.1`（接续基线 `15f9885`，57 文件），通读现有 app、CLI、runtime、ipsw、打包与 workflow；没有从零重建。后续逐模块提交并 push 此分支，非 force-push；功能闭环且 Codemagic 产出并检查 deb 后才考虑合 main，合前另记证据。补充材料已从 `origin/main:docs/MATERIALS.md` 读取。
