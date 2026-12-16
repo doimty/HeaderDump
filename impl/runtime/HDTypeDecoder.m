@@ -109,8 +109,15 @@ NSString *HDDemangle(NSString *name) {
         }
         case '^': {
             if(*cursor>=end){[self warn:@"Pointer encoding has no pointee; represented as void *. "];break;}
+            const char *start=*cursor;
             HDType *pointee=[self parse:cursor end:end depth:depth+1];
             if([pointee.kind isEqualToString:@"bitfield"]){[self warn:@"Pointer encoding refers to a bitfield; represented as void *. "];break;}
+            // Foundation declares typedef struct _NSZone NSZone. Keep this known
+            // opaque pointer's identity so NSCopying matches the SDK signature.
+            size_t parsed=(size_t)(*cursor-start);
+            if(((parsed==9 && memcmp(start,"{_NSZone}",9)==0) || (parsed==10 && memcmp(start,"{_NSZone=}",10)==0)) && [pointee.aggregateTag isEqualToString:@"HD__NSZone"]){
+                pointee.base=@"NSZone";pointee.aggregateTag=nil;
+            }
             t.kind=@"pointer";t.child=pointee;break;
         }
         case '[': {

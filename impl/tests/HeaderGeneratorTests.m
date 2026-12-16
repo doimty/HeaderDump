@@ -81,6 +81,7 @@ int main(int argc,const char *argv[]){
         Check([classHeader containsString:@"#import \"HDGeneratorBase.h\""] && [classHeader containsString:@" : HDGeneratorBase <HDGeneratorChild, NSCopying>"],@"Superclass and protocol adoption");
         Check([classHeader containsString:@"#import \"HDGeneratorChild-Protocol.h\""],@"Adopted protocol file imported");
         Check([classHeader containsString:@"#import \"NSCopying-Protocol.h\""],@"SDK protocol dependency is retained");
+        Check([classHeader containsString:@"copyWithZone:(NSZone *)arg1;"],@"Known Foundation opaque pointers retain SDK type identity");
         NSString *copying=read(@"NSCopying-Protocol.h");
         Check([copying containsString:@"@protocol NSCopying"] && [copying containsString:@"copyWithZone:"] && [copying containsString:@"#pragma clang diagnostic ignored \"-Wduplicate-protocol\""] && [copying containsString:@"#pragma clang diagnostic pop"],@"Dumped SDK protocol is readable and can coexist with Foundation imports");
         Check([classHeader containsString:@"getter=displayTitle"] && [classHeader containsString:@"setter=renameTitle:"] && [classHeader containsString:@"nonatomic"] && [classHeader containsString:@"copy"],@"Custom property attributes");

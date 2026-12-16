@@ -23,6 +23,9 @@ int main(int argc,const char *argv[]) {
         HDExpect("jd",@"double _Complex value");
         HDExpect("@?",@"id /* block; runtime encoding omits its signature */ value");
         HDExpect("@\"NSString<NSCopying>\"",@"NSString<NSCopying> * value");
+        HDExpect("^{_NSZone}",@"NSZone *value");
+        HDExpect("^{_NSZone=}",@"NSZone *value");
+        HDExpect("^^{_NSZone=}",@"NSZone **value");
 
         HDTypeDecoder *decoder=[HDTypeDecoder new];
         NSArray<HDType *> *method=[decoder decodeMethod:"v32@0:8r^i16@?24"];
