@@ -63,7 +63,10 @@ static NSArray<HDumpImage *> *HDTargetImages(NSString *target,BOOL *cache,NSErro
     if(!disk){
         path=HDResolveSharedCacheImage(path,error);
         if(!path){if(error && !*error)*error=HDError(66,[NSString stringWithFormat:@"No application, Mach-O, or shared-cache image matches '%@'.",target]);return nil;}
-        *cache=YES;
+        // A name from the system inventory can also identify a real on-disk Mach-O.
+        // Decide after resolution so static mode does not send disk-only dylibs to the DSC.
+        disk=HDIsMachO(path);*cache=!disk;
+        if(disk)HDInspectMachO(path,&type,NULL,NULL);
     }
     HDumpImage *image=[HDumpImage new];image.path=HDRealPath(HDHostPath(path));image.name=HDImageBaseName(path);image.kind=*cache?@"shared-cache":(type==MH_EXECUTE?@"main":@"dylib");
     if(type==MH_EXECUTE)image.hostExecutable=image.path;
@@ -217,11 +220,19 @@ static int HDMain(int argc,const char *argv[]) {
     size_t envCount=0;while(environ[envCount])envCount++;char **workerEnv=calloc(envCount+3,sizeof(char *));size_t envOut=0;
     for(size_t i=0;i<envCount;i++)if(strncmp(environ[i],"HDUMP_WORKER_FD=",16)!=0&&strncmp(environ[i],"HDUMP_WORKER_SEED=",18)!=0)workerEnv[envOut++]=environ[i];
     workerEnv[envOut++]="HDUMP_WORKER_FD=3";char seedEnv[64];snprintf(seedEnv,sizeof seedEnv,"HDUMP_WORKER_SEED=%s",hdJobSeed.UTF8String);workerEnv[envOut++]=seedEnv;workerEnv[envOut]=NULL;
-    posix_spawn_file_actions_t actions;posix_spawn_file_actions_init(&actions);posix_spawn_file_actions_adddup2(&actions,channel[1],3);
-    fflush(NULL);pid_t worker=0;int spawnError=posix_spawn(&worker,self,&actions,NULL,workerArgv,workerEnv);
-    posix_spawn_file_actions_destroy(&actions);for(size_t i=0;i<argCount;i++)free(workerArgv[i]);free(workerArgv);free(workerEnv);
+    posix_spawn_file_actions_t actions;posix_spawnattr_t attributes;
+    int spawnError=posix_spawn_file_actions_init(&actions);BOOL actionsReady=spawnError==0,attributesReady=NO;
+    if(!spawnError){spawnError=posix_spawnattr_init(&attributes);attributesReady=spawnError==0;}
+    if(!spawnError)spawnError=posix_spawnattr_setflags(&attributes,POSIX_SPAWN_SETPGROUP);
+    if(!spawnError)spawnError=posix_spawnattr_setpgroup(&attributes,0);
+    if(!spawnError)spawnError=posix_spawn_file_actions_adddup2(&actions,channel[1],3);
+    fflush(NULL);pid_t worker=0;
+    if(!spawnError)spawnError=posix_spawn(&worker,self,&actions,&attributes,workerArgv,workerEnv);
+    if(actionsReady)posix_spawn_file_actions_destroy(&actions);if(attributesReady)posix_spawnattr_destroy(&attributes);
+    for(size_t i=0;i<argCount;i++)free(workerArgv[i]);free(workerArgv);free(workerEnv);
     if(spawnError!=0){close(channel[0]);close(channel[1]);return HDFail(HDError(71,@(strerror(spawnError))));}
-    close(channel[1]);return HDSupervise(worker,channel[0],jobs,runtime?HDRealPath(runtime):@"",launcher);
+    NSTimeInterval workerTimeout=[mode isEqualToString:@"runtime"] && !jobs.count?30:0;
+    close(channel[1]);return HDSupervise(worker,channel[0],jobs,runtime?HDRealPath(runtime):@"",launcher,workerTimeout);
 }
 int main(int argc,const char *argv[]) {
     @autoreleasepool {@try{return HDMain(argc,argv);}@catch(NSException *exception){return HDFail(HDError(70,exception.reason));}}

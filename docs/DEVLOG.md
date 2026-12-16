@@ -1,4 +1,8 @@
 # DEVLOG
+## 持续完善（2026-12-16）
+- 用户明确要求恢复持续工作；goal 工具仍报告 paused，所暴露接口仅支持 complete/blocked/paused，无法由工具设 active。按本次继续指令推进既有目标，不另建或缩小目标。
+- CLI：系统目录短名称解析后重新检查磁盘 Mach-O，避免 ipsw 把磁盘专属 dylib 误作共享缓存输入。为本地系统镜像 runtime worker 增加 supervisor 的 30 秒 watchdog，并让 worker 独立进程组；先 SIGTERM、一秒后杀进程组，超时返回 124。修正 IPC 关闭后 busy loop/无期限 wait 路径。复核调用签名和进程创建错误处理，通过 diff 检查；未运行构建或设备代码。
+
 ## feat/v0.1 接续（2026-12-16）
 - 已 fetch 并切到 `feat/v0.1`（接续基线 `15f9885`，57 文件），通读现有 app、CLI、runtime、ipsw、打包与 workflow；没有从零重建。后续逐模块提交并 push 此分支，非 force-push；功能闭环且 Codemagic 产出并检查 deb 后才考虑合 main，合前另记证据。补充材料已从 `origin/main:docs/MATERIALS.md` 读取。
 - CLI 目录发现：新增 `hdump list system [--json]`，用可选 dyld cache API 读取完整镜像路径，再合并磁盘与嵌套框架目录；按名称导出也使用同一目录，重名时明确要求完整路径。UIKit 系统页改为消费该 CLI JSON，移除桥内重复枚举。应用发现补上 jbroot `/Applications`，共享缓存路径补上 Cryptex 变体；修正无效顶层 dylib 意外改写前一个镜像宿主的情况。

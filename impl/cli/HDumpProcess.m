@@ -312,8 +312,9 @@ BOOL HDRequestInjectedJob(int channel,NSUInteger index,NSDictionary *job,NSError
     reply.message[sizeof reply.message-1]=0;
     if(reply.code){if(error)*error=HDError(reply.code,@(reply.message));return NO;}return YES;
 }
-int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString *runtime,NSString *launcher){
+int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString *runtime,NSString *launcher,NSTimeInterval workerTimeout){
     NSUInteger nextJob=0;int status=0;double interruptedAt=0;
+    double deadline=workerTimeout>0?HDClock()+workerTimeout:0;BOOL timedOut=NO,channelOpen=YES;
     if(geteuid()==0){
         gid_t group=HD_MOBILE_GID;
         if(setgroups(1,&group)!=0){
@@ -322,14 +323,22 @@ int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString 
         }
     }
     for(;;){
-        if(hdSignal){if(!interruptedAt)interruptedAt=HDClock();kill(worker,HDClock()-interruptedAt>1?SIGKILL:SIGTERM);}
+        double now=HDClock();
+        if(deadline && now>=deadline)timedOut=YES;
+        if(hdSignal || timedOut){
+            if(!interruptedAt)interruptedAt=now;
+            if(now-interruptedAt>1)HDKill(worker);else kill(worker,SIGTERM);
+        }
         pid_t done=waitpid(worker,&status,WNOHANG);if(done==worker)break;if(done<0&&errno!=EINTR){close(channel);fprintf(stderr,"ERR Cannot wait for output worker.\n");return 71;}
-        struct pollfd p={.fd=channel,.events=POLLIN};int ready=poll(&p,1,100);
+        struct pollfd p={.fd=channelOpen?channel:-1,.events=POLLIN};int ready=poll(&p,1,100);
         if(ready<0&&errno==EINTR)continue;
         if(ready<0){kill(worker,SIGTERM);continue;}
-        if(!(p.revents&POLLIN))continue;
+        if(!(p.revents&POLLIN)){
+            if(p.revents&(POLLHUP|POLLERR|POLLNVAL))channelOpen=NO;
+            continue;
+        }
         uint32_t index=0;
-        if(!HDTransfer(channel,&index,sizeof index,NO)){while(waitpid(worker,&status,0)<0&&errno==EINTR){}break;}
+        if(!HDTransfer(channel,&index,sizeof index,NO)){channelOpen=NO;continue;}
         NSError *error=nil;HDReply reply={0};
         if(index!=nextJob || index>=jobs.count)error=HDError(77,@"Invalid injection job index.");
         else {
@@ -354,6 +363,8 @@ int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString 
         if(!HDTransfer(channel,&reply,sizeof reply,YES)){kill(worker,SIGTERM);}
     }
     close(channel);
+    if(timedOut){fprintf(stderr,"ERR Runtime image export exceeded %.0f seconds; its worker was terminated.\n",workerTimeout);return 124;}
+    if(hdSignal){fprintf(stderr,"ERR Export interrupted.\n");return 128+hdSignal;}
     if(WIFSIGNALED(status))fprintf(stderr,"ERR Output worker terminated by signal %d.\n",WTERMSIG(status));
     return WIFEXITED(status)?WEXITSTATUS(status):(WIFSIGNALED(status)?128+WTERMSIG(status):70);
 }

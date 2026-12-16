@@ -59,7 +59,10 @@ stdout contains list data or version text. stderr contains PROGRESS d/t item,
 OK directory, ERR message and optionally ARCHIVE path. Child stdout/stderr are
 suppressed so helpers cannot forge these records. Runtime jobs are killed after
 30 seconds; ipsw has a 300-second limit. Cancellation returns 128 + signal;
-timeout returns 124. Output directories must be empty and mobile:mobile owned;
+timeout returns 124. A supervisor watchdog also limits local system-image runtime
+exports to 30 seconds, including framework initializers that do not return. The
+worker has its own process group; cancellation allows one second for cleanup before
+killing the group. Output directories must be empty and mobile:mobile owned;
 existing archives are never overwritten. Partial output is retained on failure.
 The UIKit bridge optionally supplies a socket on stdin with `HDUMP_CANCEL_STDIN=1`.
 Only the supervisor monitors it; a byte or disconnection requests the same cleanup as
