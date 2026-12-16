@@ -60,6 +60,11 @@ plist/entitlements 解析、76 个中英文 UI 键一致/字面量 lookup、文�
 没有将新增用例或源码修复记为执行通过。2026-12-17 CST 换机恢复后 fetch 确认功能分支同步，
 watch 指出的四份未提交修改已包含在远端 `490023a`，main 未合并。
 
+截至 `166adab` 再次通过完整静态检查：4 Python AST、4 shell/postinst、2 Python heredoc、4 plist、
+6 workflow shell/3 artifacts、76 个双语键/格式/字面量 lookup、UIKit/字体、Markdown/README 链接与 diff。
+新增 atomic/构造类型依赖、Unicode 协议边界、系统目录错误 fixture 和中文目录名预算均已提交；
+Mac 七类回归入口未编译/执行，未取得构建或设备证据，不据源码和静态结果标为通过。
+
 ## 设备取证（待录入）
 
 保持目标设备 iPhone14,3、iOS15.1.1、Dopamine RootHide/TrollStore 环境，记录 RootHide 版本。
