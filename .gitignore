@@ -1,0 +1,6 @@
+/out/
+/impl/build/
+/impl/app/build/
+/impl/third_party/ipsw/build/
+__pycache__/
+.DS_Store

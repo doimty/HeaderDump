@@ -6,6 +6,16 @@ workflows:
     max_build_duration: 30
     environment:
       xcode: 16.4
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: feat/v0.1
+          include: true
+          source: true
+        - pattern: main
+          include: true
+          source: true
     scripts:
       - name: Tools
         script: |
@@ -50,63 +60,8 @@ workflows:
       - name: Check package
         script: |
           set -euo pipefail
-          work="$(mktemp -d "${TMPDIR:-/tmp}/headerdump-check.XXXXXX")"
-          trap 'rm -rf "$work"' EXIT
           deb="$CM_BUILD_DIR/out/com.doimty.headerdump_0.1.0_iphoneos-arm64e.deb"
-          test -f "$deb"
-          test "$(dpkg-deb -f "$deb" Package)" = com.doimty.headerdump
-          test "$(dpkg-deb -f "$deb" Version)" = 0.1.0
-          test "$(dpkg-deb -f "$deb" Architecture)" = iphoneos-arm64e
-          dpkg-deb -x "$deb" "$work/root"
-          dpkg-deb -e "$deb" "$work/control"
-          for b in usr/bin/hdump usr/lib/hdump/libhdumpruntime.dylib Applications/HeaderDump.app/HeaderDump; do
-            binary="$work/root/$b"
-            test -x "$binary"
-            xcrun lipo "$binary" -verify_arch arm64 arm64e
-            echo "$b: $(xcrun lipo -archs "$binary")"
-            for arch in arm64 arm64e; do
-              links="$(xcrun otool -arch "$arch" -L "$binary")"
-              grep -Fq '@loader_path/.jbroot/usr/lib/libroothide.dylib' <<< "$links"
-            done
-          done
-          helper="$work/root/usr/libexec/hdump/ipsw"
-          test -x "$helper"
-          xcrun lipo "$helper" -verify_arch arm64
-          echo "ipsw: $(xcrun lipo -archs "$helper")"
-          test -s "$work/root/usr/share/doc/com.doimty.headerdump/ipsw.LICENSE"
-          grep -Fxq 'Tag: v3.1.600' "$work/root/usr/share/doc/com.doimty.headerdump/ipsw.UPSTREAM"
-          ldid -e "$work/root/usr/bin/hdump" > "$work/cli.plist"
-          ldid -e "$work/root/usr/lib/hdump/libhdumpruntime.dylib" > "$work/runtime.plist"
-          ldid -e "$work/root/Applications/HeaderDump.app/HeaderDump" > "$work/app.plist"
-          ldid -e "$helper" > "$work/ipsw.plist"
-          python3 - "$work" <<'CHECK_ENTITLEMENTS'
-          from pathlib import Path
-          import plistlib
-          import sys
-          root = Path(sys.argv[1])
-          for name in ('cli', 'runtime', 'app', 'ipsw'):
-              # ldid -e prints one plist per slice; check the first.
-              data = (root / (name + '.plist')).read_bytes()
-              entitlements = plistlib.loads(data.split(b'</plist>')[0] + b'</plist>')
-              assert entitlements.get('platform-application') is True, name
-              if name in ('cli', 'runtime', 'ipsw'):
-                  assert entitlements.get('com.apple.private.security.no-sandbox') is True, name
-                  assert entitlements.get('com.apple.private.security.container-required') is False, name
-              if name == 'cli':
-                  for key in ('get-task-allow', 'run-unsigned-code'):
-                      assert entitlements.get(key) is True, key
-                  for key in ('com.apple.frontboard.launchapplications', 'com.apple.frontboard.debugapplications',
-                              'com.apple.springboard.launchapplications', 'com.apple.backboardd.launchapplications'):
-                      assert entitlements.get(key) is True, key
-          with (root / 'root/Applications/HeaderDump.app/Info.plist').open('rb') as f:
-              assert plistlib.load(f)['CFBundleExecutable'] == 'HeaderDump'
-          CHECK_ENTITLEMENTS
-          test -x "$work/control/postinst"
-          grep -Fq 'chown root:wheel "$tool"' "$work/control/postinst"
-          grep -Fq 'chmod 4755 "$tool"' "$work/control/postinst"
-          grep -Fq 'uicache -p "$app"' "$work/control/postinst"
-          /bin/sh -n "$work/control/postinst"
-          dpkg-deb -f "$deb" Package Version Architecture Depends
-          shasum -a 256 "$deb"
+          python3 impl/scripts/check-package.py "$deb" --report "$CM_BUILD_DIR/out/package-check.json"
     artifacts:
       - out/*.deb
+      - out/package-check.json

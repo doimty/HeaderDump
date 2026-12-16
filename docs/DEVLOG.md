@@ -8,6 +8,8 @@
 - 增加仅由 Codemagic Mac 主机运行的 Foundation 回归程序：指针/数组优先级、方法偏移、嵌套和递归结构体、union、block、协议引用、截断/超限编码及固定的 2,000 个畸形样本；另以 clang 检查生成的聚合声明。当前环境只检查脚本语法和 diff，未编译/运行该程序，不能将这些用例记为已通过。
 - UIKit 交互：统一按钮按压淡入淡出与选中反馈（适配 Reduce Motion）、列表/标签反馈和选中色；刷新期间禁用刷新按钮，镜像重载后清除旧索引，运行期间锁定模式。解析 `WARN` 并显示“部分完成”及跳过详情，失败后可浏览保留输出。
 - 新增“停止导出”：bridge 以独立 socket 连接 hdump stdin，supervisor 仅在显式环境标记下监听一字节/断连并走既有 SIGTERM 清理；应用无需直接向 setuid root PID 发信号。后台时间到期走相同取消入口。未执行设备代码；取消在 FrontBoard、直接启动、ipsw 下的退出与清理仍需真机检查。
+- CI 打包验收：抽出 `impl/scripts/check-package.py`，将 fat 二进制拆分后逐架构核对签名权限（含 `task_for_pid-allow`）、RootHide 依赖、iOS 平台 load command、app 信息/本地化/图标及安装脚本顺序，检查 ipsw 上游许可/commit，输出包含 deb SHA-256 的 `out/package-check.json` 并随 deb 归档。workflow 增加 `feat/v0.1`、main push 触发规则（仍需 Codemagic 项目已配置 webhook）。添加构建输出忽略规则。
+- CI 本模块仅通过 YAML/Python AST/内嵌 shell 语法检查；未运行打包 verifier（本机无 deb 和 Apple 工具）。按 MATERIALS 由 supervising agent 触发构建；当前没有新 build ID 或 deb 成功证据，尚不满足合 main 条件。
 
 ## 0.1.0 (2026-12-15)
 - 初版：hdump CLI（list/dump/version，runtime + ipsw 两种模式，setuid root、输出归 mobile）、libhdumpruntime 头文件生成器、HeaderDump.app（应用/系统框架/已导出/设置）、ipsw iOS 交叉编译脚本、Codemagic 工作流。
