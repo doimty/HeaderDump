@@ -34,6 +34,9 @@ current inventory immediately; large system inventories are not compared on the 
 An app-list refresh failure stays in the footer beside the previous inventory until
 the next refresh, including when the callback arrives while another page is visible.
 Empty failures keep their retry action; an offscreen alert is not required to see the error.
+System-image refresh failures also retain the previous inventory and show the error
+alongside its cache-availability note. Only a successful refresh replaces the rows;
+an initial failure remains an empty state with Retry.
 All exports, including system frameworks, invoke `hdump dump` with an argument array.
 App icons first use UIKit's optional application-icon lookup so asset-catalog-only
 apps can show their native icon; unavailable APIs or lookup exceptions fall back to

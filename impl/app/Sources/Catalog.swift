@@ -1,17 +1,5 @@
 import UIKit
 
-enum SystemCatalog {
-    static func load(completion: @escaping ([DumpImage], String?) -> Void) {
-        HDumpClient.shared.systemImages { result in
-            switch result {
-            case .success(let images):
-                completion(images, images.contains { $0.kind == "shared-cache" } ? nil : L("cache_unavailable"))
-            case .failure(let error): completion([], error.localizedDescription)
-            }
-        }
-    }
-}
-
 final class AppIcons {
     static let shared = AppIcons()
     private let cache = NSCache<NSString, UIImage>()
@@ -96,9 +84,15 @@ final class CatalogController: HouseTableController, UISearchResultsUpdating {
         navigationItem.rightBarButtonItem?.isEnabled = false
         if apps.isEmpty && images.isEmpty { showEmpty(L("loading")) }
         if system {
-            SystemCatalog.load { [weak self] images, note in
-                guard let self = self else { return }; self.images = images; self.note = note
-                if images.isEmpty { self.problem = note }; self.finish()
+            HDumpClient.shared.systemImages { [weak self] result in
+                guard let self = self else { return }
+                switch result {
+                case .success(let images):
+                    self.images = images; self.note = images.contains { $0.kind == "shared-cache" } ? nil : L("cache_unavailable")
+                    if images.isEmpty { self.problem = self.note }
+                case .failure(let error): self.problem = error.localizedDescription
+                }
+                self.finish()
             }
         } else {
             HDumpClient.shared.apps { [weak self] result in
@@ -150,8 +144,9 @@ final class CatalogController: HouseTableController, UISearchResultsUpdating {
     }
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         // Refresh may finish while another tab/detail is visible. Retain the
-        // failure alongside the last app list instead of losing an offscreen alert.
-        let messages: [String?] = system ? [note] : [problem, L("apps_footer")]
+        // failure alongside the last inventory instead of losing an offscreen alert.
+        let messages: [String?] = system ? [problem, note] : [problem, L("apps_footer")]
+        if system && problem == note { return problem }
         return messages.compactMap { $0 }.joined(separator: "\n\n")
     }
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
