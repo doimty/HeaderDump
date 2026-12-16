@@ -175,7 +175,7 @@ static int HDDumpWorker(NSString *mode,NSString *target,NSString *output,NSMutab
     NSMutableDictionary *summary=[@{@"version":@HD_VERSION,@"mode":mode,@"target":target,@"output":HDRealPath(view),@"images":results,@"ok":@YES} mutableCopy];
     if(skipped.count)summary[@"skipped"]=skipped;
     if(!HDWriteJSON(summary,[view stringByAppendingPathComponent:@"summary.json"],&error))return HDFail(error);
-    if(zip){NSString *archive=nil;if(!HDWriteZipForDirectory(view,&archive,&error))return HDFail(error);fprintf(stderr,"ARCHIVE %s\n",HDProtocolText(archive).UTF8String);}
+    if(zip){NSString *archive=nil;if(!HDWriteZipForDirectory(view,&archive,^BOOL{return HDInterrupted();},&error))return HDFail(error);fprintf(stderr,"ARCHIVE %s\n",HDProtocolText(archive).UTF8String);}
     fprintf(stderr,"OK %s\n",HDProtocolText(HDRealPath(view)).UTF8String);fflush(stderr);return 0;
 }
 static int HDMain(int argc,const char *argv[]) {

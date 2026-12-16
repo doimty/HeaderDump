@@ -1,6 +1,6 @@
 # DEVLOG
 ## 持续完善（2026-12-16）
-- 用户明确要求恢复持续工作；goal 工具仍报告 paused，所暴露接口仅支持 complete/blocked/paused，无法由工具设 active。按本次继续指令推进既有目标，不另建或缩小目标。
+- 用户明确要求恢复持续工作；系统与 goal 工具现已确认 active，继续既有目标，不另建或缩小目标。
 - CLI：系统目录短名称解析后重新检查磁盘 Mach-O，避免 ipsw 把磁盘专属 dylib 误作共享缓存输入。为本地系统镜像 runtime worker 增加 supervisor 的 30 秒 watchdog，并让 worker 独立进程组；先 SIGTERM、一秒后杀进程组，超时返回 124。修正 IPC 关闭后 busy loop/无期限 wait 路径。复核调用签名和进程创建错误处理，通过 diff 检查；未运行构建或设备代码。
 - UIKit 文件交互：活动输出路径按真实路径比较，所有分享入口（含直接点 ZIP 和预览页按钮）统一检查，菜单同步禁用；归档结果返回时再次检查，失败时清理临时分享目录，拒绝特殊文件/符号链接。历史输出根路径和重复目录去重；预览通过 FileHandle 最多读取 8 MiB + 1，避免大小检查后文件增长造成无界读取。新增中英提示，静态检查通过，界面/分享仍待设备验收。
 - runtime 结构体定义：保留字段类型模型，按值依赖生成聚合定义，使“先出现不完整类型、稍后得到布局”的嵌套结构体可以正确声明。指针只需前向声明；非法按值递归、缺失布局和过深依赖改为带原因的 void * 并加入 summary 警告。只有 qualifier 的截断编码也会告警。扩展 Mac CI 用例覆盖延迟定义、opaque 值、循环值和正常指针递归；本机仅源码/语法复核，未执行回归程序。
@@ -9,6 +9,7 @@
 - FrontBoard 并发：在 root 拥有的已安装 runtime 目录以 0600 普通文件 + flock 排他锁保护共享请求/tweak，第二个回退直接返回 75 和重试提示，不清理他人的任务。锁 inode 保留，进程退出自动释放；清理只处理指定 dylib/plist 与请求 JSON，RootHide 路径不可解析时明确报错。源码复核/diff 通过，跨终端并发仍需设备验证。
 - Mach-O 校验：读取仅接受普通文件且非阻塞，完整 64-bit header 限在 slice 内；fat table/offset/大小与 header subtype 一致，薄文件也验证设备兼容性；拒绝重复/32-bit encryption command、加密范围越界或重叠 load commands。Mac CI 加入实际 production inspector + 合成磁盘文件回归，覆盖 arm64e/arm64 选择、cryptid、截断、table 重叠、重复命令、FIFO 等。本机检查脚本/YAML 与源码，不运行编译或用例。
 - 注入计划一致性：顶层 dylib 与递归目录排序，实际循环和添加入口均约束数量；worker 的每条注入请求带 canonical job JSON 的 SHA-256，supervisor 与启动前预计算计划比较后才执行。应用更新/枚举变化时明确报错，不会对错误索引启动目标。源码/diff 检查完成，CommonCrypto 与实际 re-exec 协议仍待 CI/设备验证。
+- ZIP：用流式 URL 枚举代替 allObjects，捕获目录枚举错误；普通文件以非阻塞方式打开并复核 inode，逐文件/读取块及最终发布前检查取消，空目录也覆盖。停止时删除临时 ZIP、返回 143，头文件保留；4 GiB 限制包含结尾记录。新增 Mac CI production writer 回归（中文/嵌套/空/多块文件、拒绝 symlink/FIFO、取消清理、防覆盖），用 Python zipfile 独立检查名称、CRC 和字节。仅源码/diff、脚本/Python 静态检查，未执行编译或回归程序。
 
 ## feat/v0.1 接续（2026-12-16）
 - 已 fetch 并切到 `feat/v0.1`（接续基线 `15f9885`，57 文件），通读现有 app、CLI、runtime、ipsw、打包与 workflow；没有从零重建。后续逐模块提交并 push 此分支，非 force-push；功能闭环且 Codemagic 产出并检查 deb 后才考虑合 main，合前另记证据。补充材料已从 `origin/main:docs/MATERIALS.md` 读取。

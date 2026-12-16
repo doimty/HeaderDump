@@ -67,6 +67,9 @@ exports to 30 seconds, including framework initializers that do not return. The
 worker has its own process group; cancellation allows one second for cleanup before
 killing the group. Output directories must be empty and mobile:mobile owned;
 existing archives are never overwritten. Partial output is retained on failure.
+ZIP creation enumerates input incrementally, reports enumeration failures, and checks
+cancellation between files and read chunks. Cancelled archives remove their temporary
+file and return 143; generated headers remain available for inspection.
 The UIKit bridge optionally supplies a socket on stdin with `HDUMP_CANCEL_STDIN=1`.
 Only the supervisor monitors it; a byte or disconnection requests the same cleanup as
 SIGTERM. Terminal invocations keep their existing stdin/signal behavior.

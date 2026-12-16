@@ -16,3 +16,8 @@ env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
   -I"$impl/cli" "$impl/tests/MachOInspectionTests.m" "$impl/cli/HDumpModel.m" \
   -framework Foundation -o "$work/check-inspector"
 "$work/check-inspector"
+env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
+  -I"$impl/tests/host" -I"$impl/cli" "$impl/tests/ZipWriterTests.m" "$impl/cli/HDumpFiles.m" \
+  -framework Foundation -lz -o "$work/check-zip"
+"$work/check-zip" "$work/zip-fixtures"
+python3 "$impl/tests/check-zip.py" "$work/zip-fixtures"

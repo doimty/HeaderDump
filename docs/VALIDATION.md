@@ -23,6 +23,7 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 | 加密默认拒绝 | supervisor 与 re-exec worker 都解析 `--decrypt` | 不带 flag 得到指定 ERR 且不解密；UI 提示改用运行时 | 待设备 |
 | 实验性 FairPlay staging | `HDumpDecrypt.m` | 运行中拒绝、最近 bundle/SC_Info 缺失/链接拒绝、全新 vnode、清理、mobile 0644/cryptid=0 | 历史 panic；缓解未验证 |
 | 权限、输出真实路径/归属 | mobile worker、root supervisor、host path/jbroot | mobile/root 调用、501:501 输出、不在 jbroot、空目录/ZIP 防覆盖 | 待设备 |
+| ZIP 归档格式和取消清理 | Mac CI production writer fixture + Python zipfile | 中文/嵌套/空/多块输入 CRC/字节、拒绝链接/FIFO、防覆盖、取消不发布归档且保留头文件 | 用例已写，未运行 |
 | PROGRESS/OK/ERR、超时/信号/取消 | CLI 协议、30s/300s 等待、UI socket | 直接启动/FBS/ipsw 进度，超时 kill，停止后无临时 tweak/请求，非零退出 | 待设备 |
 | 原生中文 UI、四个 Tab、浅/深、Dynamic Type、44pt、对比度 | UIKit、Theme、zh-Hans/en，无 SwiftUI/等宽字体 | iPhone14,3 iOS15.1.1 截图/操作、VoiceOver、大字体、按压反馈/对齐 | 待设备；文案键静态一致 |
 | 已导出预览/ZIP 分享/Filza/删除/设置 | UIKit controllers | .h 比例字体高亮、分享有效 ZIP、Filza 真路径、活动任务保护、自定义路径 | 待设备 |
