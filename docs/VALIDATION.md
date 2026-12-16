@@ -16,7 +16,7 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 | list images 主程序、Framework、PlugIns、dylib | `HDumpModel.m` | 含扩展和内嵌框架的样本目录逐项对比 | 待设备 |
 | 完整共享缓存及嵌套框架发现、名称与路径解析 | `hdump list system --json` | 缓存专属镜像、重名、完整路径、iOS 15/16 Cryptex 样本 | 待设备 |
 | runtime 系统镜像、本地动态库 | `HDDumpImages` + dlopen | UIKitCore、磁盘 dylib 的 .h、Structs.h 与 summary | 待设备 |
-| runtime 加密应用与扩展 | 挂起启动、注入、FrontBoard 临时 tweak 回退 | App Store 样本主程序/框架成功；扩展成功或清晰的 WARN/skipped | 待设备；历史直接 spawn rc=202 |
+| runtime 加密应用与扩展 | 挂起启动、注入、FrontBoard 临时 tweak 回退 | App Store 样本主程序/框架成功；扩展成功或启动受限 WARN/skipped；计划/IPC/清单错误必须 fatal | 待设备；历史直接 spawn rc=202 |
 | 头文件语义 | 类/协议/category/ivar/property/method/type decoder | 与真实元数据/参考输出核对 required/optional、setter/getter、struct/block/pointer/bitfield | 待 CI 回归/设备样本 |
 | 防御性解析/Swift 跳过/非法编码 | Mac 主机 `impl/tests/check-type-decoder.sh` | 正常/畸形/深度/超长回归、生成 fixture clang 检查通过，设备不崩溃 | 用例已写，未运行 |
 | 静态 Mach-O、共享缓存 | `HDumpStatic.m` + 固定 ipsw flags | 未加密文件、fat slice、缓存镜像生成有效 .h | 待设备 |

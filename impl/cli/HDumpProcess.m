@@ -323,7 +323,12 @@ static BOOL HDRunFrontBoardJob(NSString *bundleID,NSDictionary *job,NSString *ru
     }
     return ok;
 }
-typedef struct {int32_t code;char message[1024];} HDReply;
+static NSString *const HDExtensionLaunchUnavailableKey=@"HDExtensionLaunchUnavailable";
+BOOL HDInjectionFailureMaySkipExtension(NSError *error){
+    return [error.domain isEqualToString:@"HeaderDump"] && [error.userInfo[HDExtensionLaunchUnavailableKey] boolValue];
+}
+enum {HDReplyExtensionUnavailable=1};
+typedef struct {int32_t code;uint32_t flags;char message[1024];} HDReply;
 typedef struct {uint32_t index;unsigned char digest[CC_SHA256_DIGEST_LENGTH];} HDJobRequest;
 static BOOL HDJobDigest(NSDictionary *job,unsigned char digest[CC_SHA256_DIGEST_LENGTH],NSError **error){
     NSData *data=[NSJSONSerialization dataWithJSONObject:job options:NSJSONWritingSortedKeys error:error];
@@ -358,7 +363,13 @@ BOOL HDRequestInjectedJob(int channel,NSUInteger index,NSDictionary *job,NSError
     }
     if(!HDSocketTransfer(channel,&reply,sizeof reply,NO,1)){if(error)*error=HDError(hdSignal?128+hdSignal:71,@"Root supervisor reply interrupted or incomplete.");return NO;}
     reply.message[sizeof reply.message-1]=0;
-    if(reply.code){if(error)*error=HDError(reply.code,@(reply.message));return NO;}return YES;
+    if(reply.code<0 || reply.code>255 || (reply.flags&~HDReplyExtensionUnavailable) || (reply.flags && reply.code!=69 && reply.code!=71)){
+        if(error)*error=HDError(71,@"Root supervisor returned an invalid result.");return NO;
+    }
+    if(reply.code){
+        NSString *message=[[NSString alloc] initWithBytes:reply.message length:strlen(reply.message) encoding:NSUTF8StringEncoding]?:@"Injection launch failed.";
+        if(error)*error=[NSError errorWithDomain:@"HeaderDump" code:reply.code userInfo:@{NSLocalizedDescriptionKey:message,HDExtensionLaunchUnavailableKey:@((reply.flags&HDReplyExtensionUnavailable)!=0)}];return NO;
+    }return YES;
 }
 int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString *runtime,NSString *launcher,NSTimeInterval workerTimeout){
     NSUInteger nextJob=0;int status=0;double interruptedAt=0;
@@ -390,7 +401,7 @@ int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString 
             protocolFailed=YES;HDKill(worker);
             while(waitpid(worker,&status,0)<0 && errno==EINTR){}break;
         }
-        NSError *error=nil;HDReply reply={0};
+        NSError *error=nil;HDReply reply={0};BOOL launchUnavailable=NO;
         uint32_t index=request.index;
         if(index!=nextJob || index>=jobs.count)error=HDError(77,@"Invalid injection job index.");
         else {
@@ -406,18 +417,27 @@ int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString 
             if(data.length>128*1024)error=HDError(65,@"Image request exceeds environment limit.");
             if(!error){
                 NSArray *env=@[@"PATH=/usr/bin:/bin:/usr/sbin:/sbin",@"HOME=/var/mobile",@"USER=mobile",@"LOGNAME=mobile",@"TMPDIR=/var/mobile/Library/Caches",[NSString stringWithFormat:@"DYLD_INSERT_LIBRARIES=%@",runtime],[NSString stringWithFormat:@"HDUMP_OUT=%@",job[@"session"]],[NSString stringWithFormat:@"HDUMP_IMAGES=%@",json],[NSString stringWithFormat:@"HDUMP_TOKEN=%@",job[@"token"]]];
-                pid_t pid=0;BOOL frontboard=[launcher isEqualToString:@"fbs"];
-                if(!frontboard && !HDSpawn(HDHostPath(job[@"executable"]),@[],env,YES,&pid,&error))HDWait(pid,30,&error);
-                else if(![launcher isEqualToString:@"spawn"]){
+                pid_t pid=0;BOOL frontboard=[launcher isEqualToString:@"fbs"];int spawnCode=0;
+                if(!frontboard){
+                    spawnCode=HDSpawn(HDHostPath(job[@"executable"]),@[],env,YES,&pid,&error);
+                    if(!spawnCode)HDWait(pid,30,&error);
+                    else launchUnavailable=spawnCode==202 || spawnCode==EPERM || spawnCode==EACCES || spawnCode==ENOEXEC || spawnCode==ENOTSUP;
+                }
+                if((frontboard || spawnCode) && ![launcher isEqualToString:@"spawn"]){
                     NSString *bundleID=HDAppBundleIDForExecutable(job[@"executable"]);
                     if(bundleID){
+                        launchUnavailable=NO;
                         if(!frontboard)fprintf(stderr,"hdump: falling back to FrontBoard launch\n");error=nil;
                         HDRunFrontBoardJob(bundleID,job,runtime,json,&error);
-                    }else if(frontboard)error=HDError(69,@"FrontBoard launch requires an application executable.");
+                    }else if(frontboard){launchUnavailable=YES;error=HDError(69,@"FrontBoard launch requires an application executable.");}
                 }
             }
         }
-        if(error){reply.code=(int32_t)error.code;strlcpy(reply.message,error.localizedDescription.UTF8String,sizeof reply.message);}
+        if(error){
+            reply.code=error.code>0 && error.code<256?(int32_t)error.code:70;
+            if(launchUnavailable && index<jobs.count && [jobs[index][@"executable"] rangeOfString:@".appex/"].location!=NSNotFound && (reply.code==69 || reply.code==71))reply.flags=HDReplyExtensionUnavailable;
+            strlcpy(reply.message,error.localizedDescription.UTF8String?:"Injection failed.",sizeof reply.message);
+        }
         if(!HDSocketTransfer(channel,&reply,sizeof reply,YES,1)){
             protocolFailed=YES;HDKill(worker);
             while(waitpid(worker,&status,0)<0 && errno==EINTR){}break;

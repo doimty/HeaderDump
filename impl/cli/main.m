@@ -156,14 +156,14 @@ static int HDDumpWorker(NSString *mode,NSString *target,NSString *output,NSMutab
             BOOL launched=HDRequestInjectedJob(channel,i,job,&error);
             NSError *collectionError=nil;
             BOOL collected=HDCollectContainerOutput(job,&collectionError);
-            if(!error && !collected)error=collectionError;
-            if(!launched || !collected || !HDInjectedResults(job,results,&error)){
-                // App extensions cannot be launched through FrontBoard and RootHide blocks direct spawn;
-                // skip them so the main app's headers are still delivered.
-                if(error.code==124 || error.code>=128 || [job[@"executable"] rangeOfString:@".appex/"].location==NSNotFound)return HDFail(error);
+            if(!collected)return HDFail(collectionError?:HDError(74,@"Cannot collect injected output."));
+            if(!launched){
+                // Only explicit platform launch refusal is partial success. Plan/IPC,
+                // filesystem, runtime and manifest failures must remain fatal.
+                if(!HDInjectionFailureMaySkipExtension(error) || [job[@"executable"] rangeOfString:@".appex/"].location==NSNotFound)return HDFail(error);
                 fprintf(stderr,"WARN skipped extension %s: %s; --mode ipsw can dump extensions\n",HDProtocolText([job[@"executable"] lastPathComponent]).UTF8String,HDProtocolText(error.localizedDescription?:@"failed").UTF8String);fflush(stderr);
                 [skipped addObject:@{@"executable":job[@"executable"],@"error":error.localizedDescription?:@"failed"}];error=nil;
-            }
+            }else if(!HDInjectedResults(job,results,&error))return HDFail(error);
             HDSetProgress([job[@"base"] unsignedIntegerValue]+[job[@"requests"] count],requests.count,[job[@"executable"] lastPathComponent]);
         }
         if(!results.count)return HDFail(HDError(70,@"No image could be dumped."));

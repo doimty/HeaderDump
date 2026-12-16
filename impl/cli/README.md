@@ -53,6 +53,10 @@ using pinned directory descriptors, rejecting symlinks and special files. It als
 reads container progress while FrontBoard runs. The supervisor only launches and
 always removes the request and temporary tweak, including on launch errors, timeout or SIGINT/SIGTERM. Stale
 requests and `zzzHeaderDumpRuntime.*` are cleared before each FrontBoard job.
+Only explicit extension launch refusal (RootHide rc=202, permission/format/platform
+refusal, or FrontBoard's unsupported appex launch) is reported as WARN/skipped.
+Plan mismatch, IPC, timeout, signals, output collection and header-manifest errors
+remain fatal even for an extension; they cannot produce a successful partial export.
 FrontBoard jobs take an exclusive lock in the root-owned installed runtime directory
 before touching shared requests/tweak files. A concurrent fallback fails with code 75
 and a retry message; it never cleans another supervisor's active injection files.
