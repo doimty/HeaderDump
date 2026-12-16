@@ -21,7 +21,7 @@ static BOOL HDStaticHeadersExist(NSString *output,NSError **error) {
     }];
     if(!walk){if(error)*error=HDError(74,@"Cannot enumerate ipsw output.");return NO;}
     for(NSURL *entry in walk){
-        if(HDInterrupted()){if(error)*error=HDError(143,@"Export interrupted while inspecting ipsw output.");return NO;}
+        if(HDInterrupted()){if(error)*error=HDError(HDInterruptionStatus(),@"Export interrupted while inspecting ipsw output.");return NO;}
         struct stat st;
         if(lstat(entry.path.fileSystemRepresentation,&st)!=0 || (!S_ISDIR(st.st_mode) && !S_ISREG(st.st_mode)) || st.st_uid!=HD_MOBILE_UID || st.st_gid!=HD_MOBILE_GID){
             if(error)*error=HDError(74,@"ipsw output contains an inaccessible, linked, special, or incorrectly owned entry.");return NO;
@@ -50,10 +50,10 @@ NSString *HDLocateIPSW(NSString *searchPath) {
     }return nil;
 }
 BOOL HDPrepareStaticRequests(NSMutableArray<NSDictionary *> *requests,NSString *output,BOOL supervisor,BOOL decrypt,NSError **error) {
-    if(HDInterrupted()){if(error)*error=HDError(143,@"Export interrupted before static preparation.");return NO;}
+    if(HDInterrupted()){if(error)*error=HDError(HDInterruptionStatus(),@"Export interrupted before static preparation.");return NO;}
     // Refuse encrypted input before creating output or entering any FairPlay path.
     if(!decrypt)for(NSDictionary *request in requests){
-        if(HDInterrupted()){if(error)*error=HDError(143,@"Export interrupted during static preflight.");return NO;}
+        if(HDInterrupted()){if(error)*error=HDError(HDInterruptionStatus(),@"Export interrupted during static preflight.");return NO;}
         NSString *path=request[@"path"];uint32_t crypt=0;
         if(!HDInspectMachO(path,NULL,&crypt,error))return NO;
         if(crypt){if(error)*error=HDError(65,[NSString stringWithFormat:@"%@ is encrypted. Re-run with --decrypt (experimental) or use --mode runtime.",path.lastPathComponent]);return NO;}
@@ -81,7 +81,7 @@ BOOL HDPrepareStaticRequests(NSMutableArray<NSDictionary *> *requests,NSString *
     NSArray *entries=[fm contentsOfDirectoryAtPath:view error:error];if(!entries)return NO;
     if(entries.count!=1 || ![entries[0] isEqualToString:@".hdump-decrypted"]){if(error)*error=HDError(73,@"Static output changed before the worker started; choose a new -o directory.");return NO;}
     for(NSUInteger i=0;i<requests.count;i++){
-        if(HDInterrupted()){if(error)*error=HDError(143,@"Export interrupted during static preparation.");return NO;}
+        if(HDInterrupted()){if(error)*error=HDError(HDInterruptionStatus(),@"Export interrupted during static preparation.");return NO;}
         NSDictionary *request=requests[i];NSString *path=request[@"path"];uint32_t crypt=0;
         if(!HDInspectMachO(path,NULL,&crypt,error))return NO;if(!crypt)continue;
         if(!decrypt){if(error)*error=HDError(65,[NSString stringWithFormat:@"%@ is encrypted. Re-run with --decrypt (experimental) or use --mode runtime.",path.lastPathComponent]);return NO;}
@@ -98,7 +98,7 @@ BOOL HDPrepareStaticRequests(NSMutableArray<NSDictionary *> *requests,NSString *
 BOOL HDStaticDump(NSString *tool,NSArray<NSDictionary *> *requests,NSString *cache,NSError **error) {
     NSUInteger done=0;
     for(NSDictionary *request in requests){
-        if(HDInterrupted()){if(error)*error=HDError(143,@"Export interrupted before static export.");return NO;}
+        if(HDInterrupted()){if(error)*error=HDError(HDInterruptionStatus(),@"Export interrupted before static export.");return NO;}
         NSString *path=request[@"path"],*output=HDHostPath(request[@"output"]);
         HDSetProgress(done,requests.count,path.lastPathComponent);
         if(!cache){uint32_t crypt=0;if(!HDInspectMachO(path,NULL,&crypt,error))return NO;if(crypt){if(error)*error=HDError(65,[NSString stringWithFormat:@"FairPlay decryption failed for %@: encrypted input reached the worker (cryptid=%u).",path,crypt]);return NO;}}

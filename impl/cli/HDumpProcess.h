@@ -11,4 +11,6 @@ int HDRunTool(NSString *tool, NSArray<NSString *> *arguments, NSArray<NSString *
 void HDInstallSignalHandlers(void);
 BOOL HDMonitorCancellation(NSError **error);
 BOOL HDInterrupted(void);
+// Used after HDInterrupted(); a generic cancellation without a signal defaults to SIGTERM.
+int HDInterruptionStatus(void);
 NS_ASSUME_NONNULL_END

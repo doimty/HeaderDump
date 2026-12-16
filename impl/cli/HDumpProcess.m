@@ -35,6 +35,7 @@ void HDInstallSignalHandlers(void){
     sigprocmask(SIG_UNBLOCK,&cancellation,NULL);
 }
 BOOL HDInterrupted(void){return hdSignal!=0;}
+int HDInterruptionStatus(void){sig_atomic_t sig=hdSignal;return sig?128+(int)sig:143;}
 BOOL HDMonitorCancellation(NSError **error){
     const char *enabled=getenv("HDUMP_CANCEL_STDIN");
     if(!enabled || strcmp(enabled,"1")!=0)return YES;
@@ -189,7 +190,7 @@ static NSString *HDContainerOutput(NSDictionary *job){
 // Both sides are pinned directory descriptors. Never follow target-generated symlinks
 // or write output with the root supervisor's credentials.
 static BOOL HDCopyMobileEntry(int source,int destination,const char *name,unsigned depth,NSError **error){
-    if(HDInterrupted()){if(error)*error=HDError(143,@"Export interrupted.");return NO;}
+    if(HDInterrupted()){if(error)*error=HDError(HDInterruptionStatus(),@"Export interrupted.");return NO;}
     struct stat st;
     if(depth>64 || fstatat(source,name,&st,AT_SYMLINK_NOFOLLOW)!=0){
         if(error)*error=HDError(74,depth>64?@"Runtime output nesting exceeds 64 directories.":@(strerror(errno)));return NO;
@@ -244,7 +245,7 @@ static BOOL HDCopyMobileEntry(int source,int destination,const char *name,unsign
         }
     }else if(input>=0)errno=EIO;
     int saved=errno;if(input>=0)close(input);if(output>=0 && close(output)!=0){ok=NO;saved=errno;}
-    if(!ok && error)*error=HDError(HDInterrupted()?143:74,HDInterrupted()?@"Export interrupted.":[NSString stringWithFormat:@"Cannot collect runtime file %s: %s",name,strerror(saved)]);
+    if(!ok && error)*error=HDError(HDInterrupted()?HDInterruptionStatus():74,HDInterrupted()?@"Export interrupted.":[NSString stringWithFormat:@"Cannot collect runtime file %s: %s",name,strerror(saved)]);
     return ok;
 }
 BOOL HDCollectContainerOutput(NSDictionary *job,NSError **error){

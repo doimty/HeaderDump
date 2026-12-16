@@ -197,7 +197,12 @@ static int HDDumpWorker(NSString *mode,NSString *target,NSString *output,NSMutab
     NSMutableDictionary *summary=[@{@"version":@HD_VERSION,@"mode":mode,@"target":target,@"output":HDRealPath(view),@"images":results,@"ok":@YES} mutableCopy];
     if(skipped.count)summary[@"skipped"]=skipped;
     if(!HDWriteJSON(summary,[view stringByAppendingPathComponent:@"summary.json"],&error))return HDFail(error);
-    if(zip){NSString *archive=nil;if(!HDWriteZipForDirectory(view,&archive,^BOOL{return HDInterrupted();},&error))return HDFail(error);fprintf(stderr,"ARCHIVE %s\n",HDProtocolText(archive).UTF8String);}
+    if(zip){
+        NSString *archive=nil;
+        if(!HDWriteZipForDirectory(view,&archive,^BOOL{return HDInterrupted();},&error))
+            return HDFail(HDInterrupted()?HDError(HDInterruptionStatus(),error.localizedDescription):error);
+        fprintf(stderr,"ARCHIVE %s\n",HDProtocolText(archive).UTF8String);
+    }
     if(fprintf(stderr,"OK %s\n",HDProtocolText(HDRealPath(view)).UTF8String)<0 || fflush(stderr)!=0 || ferror(stderr))
         return HDFail(HDError(74,@"Exported files were retained, but the status output could not be written."));
     return 0;
@@ -276,7 +281,7 @@ static int HDMain(int argc,const char *argv[]) {
     }
     if(!HDMonitorCancellation(&error))return HDFail(error);
     if([mode isEqualToString:@"ipsw"] && !cache && !HDPrepareStaticRequests(requests,output,YES,decrypt,&error))return HDFail(error);
-    if(HDInterrupted())return HDFail(HDError(143,@"Export interrupted."));
+    if(HDInterrupted())return HDFail(HDError(HDInterruptionStatus(),@"Export interrupted."));
     char self[4096];uint32_t selfSize=sizeof(self);if(_NSGetExecutablePath(self,&selfSize)!=0)return HDFail(HDError(71,@"Cannot resolve hdump executable path."));
     char *selfReal=realpath(self,NULL);NSString *selfPath=selfReal?@(selfReal):@(self);free(selfReal);
     int channel[2];if(socketpair(AF_UNIX,SOCK_STREAM,0,channel)!=0)return HDFail(HDError(71,@(strerror(errno))));

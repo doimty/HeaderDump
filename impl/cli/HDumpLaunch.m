@@ -48,7 +48,7 @@ static pid_t HDFBSPid(id service,NSString *bundleID) {
 
 BOOL HDLaunchAppViaFBS(NSString *bundleID,NSDictionary<NSString *,NSString *> *environment,pid_t *pid,NSError **error) {
     *pid=0;
-    if(HDInterrupted()){if(error)*error=HDError(143,@"Export interrupted before FrontBoard launch.");return NO;}
+    if(HDInterrupted()){if(error)*error=HDError(HDInterruptionStatus(),@"Export interrupted before FrontBoard launch.");return NO;}
     void *lib=dlopen("/System/Library/PrivateFrameworks/FrontBoardServices.framework/FrontBoardServices",RTLD_NOW);
     Class cls=objc_getClass("FBSSystemService");
     SEL shared=sel_registerName("sharedService"),open=sel_registerName("openApplication:options:clientPort:withResult:"),port=sel_registerName("createClientPort");
@@ -60,7 +60,7 @@ BOOL HDLaunchAppViaFBS(NSString *bundleID,NSDictionary<NSString *,NSString *> *e
     if(old>0){
         if(kill(old,SIGKILL)!=0 && errno!=ESRCH){if(error)*error=HDError(71,@"Cannot terminate the previous application process.");return NO;}
         for(int i=0;i<60 && kill(old,0)==0 && !HDInterrupted();i++)HDSleepMS(50);
-        if(HDInterrupted()){if(error)*error=HDError(143,@"Export interrupted while waiting for the previous application process.");return NO;}
+        if(HDInterrupted()){if(error)*error=HDError(HDInterruptionStatus(),@"Export interrupted while waiting for the previous application process.");return NO;}
         if(kill(old,0)==0 || errno!=ESRCH){if(error)*error=HDError(71,@"The previous application process did not exit; refusing to reuse it.");return NO;}
     }
     NSMutableDictionary *options=[@{
@@ -88,14 +88,14 @@ BOOL HDLaunchAppViaFBS(NSString *bundleID,NSDictionary<NSString *,NSString *> *e
         }
         [completionLock lock];NSError *replyError=launchError;[completionLock unlock];
         if(!answered || HDInterrupted()){
-            if(error)*error=HDError(HDInterrupted()?143:124,HDInterrupted()?@"Export interrupted during FrontBoard launch.":@"FrontBoard did not answer the launch request.");return NO;
+            if(error)*error=HDError(HDInterrupted()?HDInterruptionStatus():124,HDInterrupted()?@"Export interrupted during FrontBoard launch.":@"FrontBoard did not answer the launch request.");return NO;
         }
         if(replyError){if(error)*error=HDError(71,[NSString stringWithFormat:@"FrontBoard launch failed: %@",replyError.localizedDescription?:replyError.description]);return NO;}
         // The injected constructor may finish and _exit before we look; a missing pid is not an error,
         // the caller waits on the completion marker in the app's data container.
         for(int i=0;i<40 && !HDInterrupted();i++){pid_t p=HDFBSPid(service,bundleID);if(p>0 && p!=old){*pid=p;break;}HDSleepMS(50);}
         if(HDInterrupted()){
-            if(error)*error=HDError(143,@"Export interrupted while locating the FrontBoard application process.");return NO;
+            if(error)*error=HDError(HDInterruptionStatus(),@"Export interrupted while locating the FrontBoard application process.");return NO;
         }
         return YES;
     }@finally{

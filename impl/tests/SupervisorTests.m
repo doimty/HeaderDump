@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -81,11 +82,20 @@ int main(void){
         error=nil;
         code=HDRunTool(@"/bin/sh",@[@"-c",@"while :; do printf 'still running\\n' >&2; done"],environment,0.1,&error);
         Check(code==124 && error.code==124,@"Noisy helper still observes its deadline");
+        fflush(NULL);pid_t signalled=fork();
+        if(signalled==0){
+            // Only C/POSIX after fork. Keep this signal state out of later cases.
+            HDInstallSignalHandlers();
+            _exit(raise(SIGINT)==0 && HDInterrupted() && HDInterruptionStatus()==130?0:1);
+        }
+        int signalStatus=0;pid_t waited=-1;
+        if(signalled>0){do{waited=waitpid(signalled,&signalStatus,0);}while(waited<0 && errno==EINTR);}
+        Check(signalled>0 && waited==signalled && WIFEXITED(signalStatus) && WEXITSTATUS(signalStatus)==0,@"SIGINT cancellation preserves exit status 130 instead of SIGTERM's 143");
         sigset_t blocked,original,current;sigemptyset(&blocked);sigaddset(&blocked,SIGINT);sigaddset(&blocked,SIGTERM);
         Check(sigprocmask(SIG_BLOCK,&blocked,&original)==0,@"Simulate inherited blocked cancellation signals");
         HDInstallSignalHandlers();
         Check(sigprocmask(SIG_BLOCK,NULL,&current)==0 && sigismember(&current,SIGINT)==0 && sigismember(&current,SIGTERM)==0,@"Installing cleanup handlers unblocks inherited cancellation signals");
-        Check(raise(SIGTERM)==0 && HDInterrupted(),@"Unblocked SIGTERM reaches the production cancellation handler");
+        Check(raise(SIGTERM)==0 && HDInterrupted() && HDInterruptionStatus()==143,@"Unblocked SIGTERM reaches the production cancellation handler with status 143");
         sigprocmask(SIG_SETMASK,&original,NULL);
         fprintf(stderr,"Supervisor: %s (%lu failures)\n",failures?"FAILED":"passed",(unsigned long)failures);
         return failures?1:0;

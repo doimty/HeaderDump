@@ -133,7 +133,7 @@ static BOOL HDDecryptClearStage(int directory) {
 }
 BOOL HDDecryptMachO(NSString *src,NSString *dst,NSError **error) {
     if(geteuid()!=0){if(error)*error=HDError(77,@"FairPlay decryption requires the root supervisor (install hdump setuid root).");return NO;}
-    if(HDDecryptCancelled()){if(error)*error=HDError(143,@"Export interrupted before FairPlay decryption.");return NO;}
+    if(HDDecryptCancelled()){if(error)*error=HDError(HDInterruptionStatus(),@"Export interrupted before FairPlay decryption.");return NO;}
     int input=-1,output=-1,parent=-1,stage=-1,sourceBundle=-1,stagedBundle=-1,scInfo=-1,stagedInfo=-1,stagedInput=-1,stagedOutput=-1;
     void *mapping=MAP_FAILED;size_t mapLength=0,cryptDelta=0;BOOL ok=NO,created=NO,stageCreated=NO;
     NSString *failure=@"Invalid or unsupported arm64/arm64e Mach-O.";
@@ -258,5 +258,5 @@ BOOL HDDecryptMachO(NSString *src,NSString *dst,NSError **error) {
         if(!ok && created)unlinkat(parent,dst.lastPathComponent.fileSystemRepresentation,0);
         if(parent>=0)close(parent);
     }
-    if(!ok && error)*error=HDInterrupted()?HDError(143,failure):(preflightError?:HDError(65,[NSString stringWithFormat:@"FairPlay decryption failed for %@: %@",src,failure]));return ok;
+    if(!ok && error)*error=HDInterrupted()?HDError(HDInterruptionStatus(),failure):(preflightError?:HDError(65,[NSString stringWithFormat:@"FairPlay decryption failed for %@: %@",src,failure]));return ok;
 }
