@@ -1,5 +1,6 @@
 #import "HDBridge.h"
 #import <Foundation/Foundation.h>
+#import <objc/message.h>
 #include <spawn.h>
 #include <sys/wait.h>
 #include <sys/stat.h>
@@ -28,13 +29,26 @@ char *hd_copy_host_path(const char *path) {
 }
 char *hd_copy_real_path(const char *path) {
     if (!path) return NULL;
-    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    int fd = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
     char buffer[PATH_MAX] = {0};
     long rc = fd < 0 ? -1 : syscall(SYS_fcntl, fd, F_GETPATH, buffer);
     if (fd >= 0) close(fd);
     const char *real = rc == 0 && buffer[0] == '/' ? buffer : path;
     if (HDHostView() && strncmp(real, "/rootfs/", 8) == 0) real += 7;
     return strdup(real);
+}
+UIImage *hd_application_icon(const char *bundle_id, double scale) {
+    if(!bundle_id || scale<=0)return nil;
+    @autoreleasepool {
+        NSString *identifier=[NSString stringWithUTF8String:bundle_id];
+        if(!identifier.length)return nil;
+        // SpringBoard/LaunchServices resolves asset-catalog icons. This private API
+        // is optional: PNG discovery remains available on unsupported versions.
+        Class cls=UIImage.class;SEL selector=sel_registerName("_applicationIconImageForBundleIdentifier:format:scale:");
+        if(![cls respondsToSelector:selector])return nil;
+        @try{return ((UIImage *(*)(id,SEL,NSString *,NSInteger,CGFloat))objc_msgSend)(cls,selector,identifier,0,(CGFloat)scale);}
+        @catch(NSException *exception){return nil;}
+    }
 }
 char *hd_copy_tool_path(void) {
     const char *resolved = jbroot ? jbroot("/usr/bin/hdump") : NULL;

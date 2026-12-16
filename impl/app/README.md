@@ -26,6 +26,9 @@ JSON. `hdump list system --json` discovers system images from read-only dyld sha
 metadata and filesystem framework/library enumeration; the app consumes that same inventory.
 When the optional cache API is unavailable, the UI says so.
 All exports, including system frameworks, invoke `hdump dump` with an argument array.
+App icons first use UIKit's optional application-icon lookup so asset-catalog-only
+apps can show their native icon; unavailable APIs or lookup exceptions fall back to
+bundle PNG discovery. Cached 44 pt thumbnails never change header-export behaviour.
 
 Every export gets a unique directory and requests `--zip`. Existing exports without ZIPs
 can be shared using Foundation's coordinated `.forUploading` directory archive. The

@@ -37,7 +37,7 @@ NSString *HDRealPath(NSString *view) {
     NSString *ancestor=view.stringByStandardizingPath;
     NSMutableArray<NSString *> *tail=[NSMutableArray array];
     int fd=-1;
-    while ((fd=open(ancestor.fileSystemRepresentation,O_RDONLY|O_CLOEXEC))<0 && ancestor.length>1) {
+    while ((fd=open(ancestor.fileSystemRepresentation,O_RDONLY|O_CLOEXEC|O_NONBLOCK))<0 && ancestor.length>1) {
         if(errno!=ENOENT && errno!=ENOTDIR)break;
         [tail insertObject:ancestor.lastPathComponent atIndex:0];
         ancestor=ancestor.stringByDeletingLastPathComponent;

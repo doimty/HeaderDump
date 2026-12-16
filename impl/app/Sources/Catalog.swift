@@ -34,13 +34,15 @@ final class AppIcons {
             var names = primary?["CFBundleIconFiles"] as? [String] ?? info?["CFBundleIconFiles"] as? [String] ?? []
             if let name = info?["CFBundleIconFile"] as? String { names.append(name) }
             names += ["AppIcon60x60", "Icon", "icon"]
-            var found: UIImage?
-            for name in names.reversed() {
-                let stem = (name as NSString).deletingPathExtension
-                for suffix in ["@3x.png", "@2x.png", ".png", ""] {
-                    if let image = UIImage(contentsOfFile: root.appendingPathComponent(stem + suffix).path) { found = image; break }
+            var found = app.bundleID.withCString { hd_application_icon($0, Double(scale)) }
+            if found == nil {
+                for name in names.reversed() {
+                    let stem = (name as NSString).deletingPathExtension
+                    for suffix in ["@3x.png", "@2x.png", ".png", ""] {
+                        if let image = UIImage(contentsOfFile: root.appendingPathComponent(stem + suffix).path) { found = image; break }
+                    }
+                    if found != nil { break }
                 }
-                if found != nil { break }
             }
             if let image = found {
                 // Decode and downsample away from the scrolling thread.
