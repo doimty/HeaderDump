@@ -118,7 +118,10 @@ static void ExceptionCleanup(void){
 }
 int main(void){
     @autoreleasepool {
+        Check(signal(SIGCHLD,SIG_IGN)!=SIG_ERR,@"Simulate inherited automatic child reaping");
         HDInstallSignalHandlers();
+        struct sigaction childDisposition={0};
+        Check(sigaction(SIGCHLD,NULL,&childDisposition)==0 && childDisposition.sa_handler==SIG_DFL && !(childDisposition.sa_flags&SA_NOCLDWAIT),@"Cleanup setup restores waitable children after inherited SIGCHLD ignore");
         Run(Valid,0,@"Finalize then exit");Run(Missing,71,@"Zero exit without finalization");
         Run(Duplicate,77,@"Repeated finalization");Run(BadDigest,77,@"Nonzero finalization digest");
         Run(Premature,77,@"Pending injection jobs");Run(Truncated,71,@"Truncated request");

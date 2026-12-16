@@ -29,6 +29,10 @@ static void HDSignal(int sig){hdSignal=sig;}
 void HDInstallSignalHandlers(void){
     struct sigaction a={0};a.sa_handler=HDSignal;sigemptyset(&a.sa_mask);
     sigaction(SIGINT,&a,NULL);sigaction(SIGTERM,&a,NULL);signal(SIGPIPE,SIG_IGN);
+    // SIG_IGN survives exec. Inheriting it for SIGCHLD can auto-reap workers
+    // and helpers, making waitpid fail with ECHILD instead of their exit code.
+    struct sigaction child={0};child.sa_handler=SIG_DFL;sigemptyset(&child.sa_mask);
+    sigaction(SIGCHLD,&child,NULL);
     // A shell or spawning thread can block signals across exec. Our cleanup
     // handlers must receive these even when the caller's mask was inherited.
     sigset_t cancellation;sigemptyset(&cancellation);sigaddset(&cancellation,SIGINT);sigaddset(&cancellation,SIGTERM);

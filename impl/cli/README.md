@@ -134,6 +134,8 @@ SIGTERM. Terminal invocations keep their existing stdin/signal behavior.
 The supervisor and re-executed worker unblock SIGINT/SIGTERM when installing their
 cleanup handlers. Worker spawn starts with an explicit empty signal mask/default
 dispositions, so a caller's blocked signals cannot silently disable cancellation.
+Cleanup setup also restores SIGCHLD's default disposition, removing inherited
+SIG_IGN/SA_NOCLDWAIT so worker/helper exit codes remain available to waitpid.
 Helper/injected spawns check pending cancellation before launching or retrying a
 persona, and automatic FrontBoard fallback is suppressed after cancellation. A
 helper finishing at the same time cannot replace an observed cancellation with 0.
