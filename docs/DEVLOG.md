@@ -1,11 +1,12 @@
 # DEVLOG
 ## 接续检查点（2026-12-16，保持 active）
-- 分支为 `feat/v0.1`，原有实现基线 `15f9885`；最新功能提交 `92b0dff` 已使用 deploy key 非 force 推送，工作区在本检查点之前干净。`main` 未合并；不得因原 goal 文本写 push main 而忽略 Yahel 后续更正。换机后已 fetch 核对，watch 23:17 提到的五份取消处理修改完整保存在 `bc173fb`，且为本地/远端分支祖先，没有丢弃。
+- 分支为 `feat/v0.1`，原有实现基线 `15f9885`；最新功能提交 `8f05111` 已使用 deploy key 非 force 推送，工作区在本检查点之前干净。`main`/`origin/main` 保持 `9e51db2`，未合并；不得因原 goal 文本写 push main 而忽略 Yahel 后续更正。换机后已 fetch 核对，watch 23:17 提到的五份取消处理修改完整保存在 `bc173fb`，且为本地/远端分支祖先，没有丢弃。
 - 本批提交：`6cd57a9` 本地 runtime watchdog、`c895bbc` 分享/预览边界、`9909cc2` 聚合依赖、`60b916b` manifest、`3653972` IPC、`ee74f18` FBS 锁、`3ecb091` Mach-O fixture、`eceff35` 注入计划 digest；随后 `8a085ee` ZIP 取消/fixture、`bc173fb` FBS/解密取消、`67ee9c1` 扩展失败分类、`c65c074` UIKit 列表/辅助功能、`0d4b9a7` 协议依赖/generator fixture、`4b57a2c` ipsw 完整路径/结果校验、`eae2850` 固定 commit/精确架构补丁。
 - 后续已推送：`b663763` 后台有界预览、`c457edc` 独立收尾期限、`dc32d88` summary/JSON 边界、`1c1a8ab` 系统图标/非阻塞路径、`40129dd` deb 来源和部署版本、`91a95e5` root-owned FrontBoard 请求、`92b0dff` ipsw SDK 隔离；各模块细节在下面持续记录。
-- 本机在 `92b0dff` 核对 diff、所有 shell/内嵌 workflow 脚本语法、YAML、Python AST、plist/entitlements、71 个中英文 UI 键一致及文档编码。固定 ipsw 三处 source patch 在新建临时目录使用原始 commit 文本逐项核对，只改动预期内容；临时资料不属于交付，代码和规则均已入库。没有编译、运行 Mac 回归或设备代码。
+- 换机后新增推送：`398475e` 接续/验收记录、`1318115` 位域指针防御、`13273e8` ipsw 失败诊断、`b955a71` 回归日志归档、`da15747` 中文映像角色/加密状态、`c70a46d` helper RootHide 存储权限、`8f05111` 后台列表解析。现有 72 个跟踪文件，沿用 app/CLI/runtime/ipsw 基础继续完善，没有重建项目。
+- 本机在 `8f05111` 核对 diff、所有 shell/内嵌 workflow 脚本语法、YAML/指定工具链与三项 artifact、Python AST、plist/entitlements、76 个中英文 UI 键一致/字面量 lookup、UIKit/字体约束、文档编码和 README 本地链接。固定 ipsw 三处 source patch 在新建临时目录使用原始 commit 文本逐项核对，只改动预期内容；临时资料不属于交付，代码和规则均已入库。没有编译、运行 Mac 回归或设备代码。
 - 验收门槛仍未通过：没有对应新提交的 Codemagic build ID、deb、SHA-256、package-check.json 或设备截图/结果。工具检索无 Codemagic/Secure Vault 接口，按 MATERIALS 仍由 supervising agent 触发。推送与 YAML 不能替代构建成功证据；后续取得真实日志后修复失败步骤，保持验收表事实准确。
-- 后续审阅：类型声明在位域指针/opaque 值等异常元数据下的有效性、Mac fixture 的编译与语义、iOS cgo 依赖链；收到 CI 日志后优先修实际失败。预览/收尾/summary 的旧审阅项已有上列提交，不能重复当成未实现项。新请求位置在 sandbox 中的读取、可选 UIKit 图标 API 和注入行为待设备；保持 UIKit/中文/无 SwiftUI/无等宽字体，保留历史 PMAP_CS 风险事实。
+- 后续审阅：直接用于 ivar/属性的 opaque 聚合值、SDK 已声明协议与导出声明的组合、Mac fixture 的编译与语义、iOS cgo 依赖链。这些是待验证边界；位域指针已有 `1318115`，不重复修。收到 CI 日志后优先修实际失败。预览/收尾/summary 的旧审阅项已有上列提交，不能重复当成未实现项。新请求位置在 sandbox 中的读取、可选 UIKit 图标 API 和注入行为待设备；保持 UIKit/中文/无 SwiftUI/无等宽字体，保留历史 PMAP_CS 风险事实。
 
 ## 持续完善（2026-12-16）
 - 用户明确要求恢复持续工作；系统与 goal 工具现已确认 active，继续既有目标，不另建或缩小目标。

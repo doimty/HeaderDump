@@ -26,7 +26,7 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 | 实验性 FairPlay staging | `HDumpDecrypt.m` | 运行中拒绝、最近 bundle/SC_Info 缺失/链接拒绝、全新 vnode、清理、mobile 0644/cryptid=0 | 历史 panic；缓解未验证 |
 | 权限、输出真实路径/归属 | mobile worker、root supervisor、host path/jbroot | mobile/root 调用、501:501 输出、不在 jbroot、空目录/ZIP 防覆盖 | 待设备 |
 | ZIP 归档格式和取消清理 | Mac CI production writer fixture + Python zipfile | 中文/嵌套/空/多块输入 CRC/字节、拒绝链接/FIFO、防覆盖、取消不发布归档且保留头文件 | 用例已写，未运行 |
-| PROGRESS/OK/ERR、超时/信号/取消 | CLI 协议、30s metadata/300s 收尾等待、Mac supervisor fixture、UI socket | host 握手/异常协议/watchdog；设备直接启动/FBS/ipsw 进度，超时 kill，停止后无临时 tweak/请求，非零退出 | 用例已写，待 CI/设备 |
+| PROGRESS/OK/ERR、超时/信号/取消 | CLI 协议、30s metadata/300s 收尾等待、有界 helper 诊断、Mac supervisor fixture、UI socket | host 握手/异常协议/watchdog/噪声 pipe 回归；设备直接启动/FBS/ipsw 进度，错误具体原因，超时 kill，停止后无临时 tweak/请求，非零退出 | 用例已写，待 CI/设备 |
 | 原生中文 UI、四个 Tab、浅/深、Dynamic Type、44pt、对比度 | UIKit、Theme、zh-Hans/en，无 SwiftUI/等宽字体 | iPhone14,3 iOS15.1.1 截图/操作、VoiceOver、大字体、按压反馈/对齐 | 待设备；文案键静态一致 |
 | 已导出预览/ZIP 分享/Filza/删除/设置 | UIKit controllers | .h 比例字体高亮、分享有效 ZIP、Filza 真路径、活动任务保护、自定义路径 | 待设备 |
 | 中文开源说明与非官方声明 | README、MIT LICENSE、模块文档 | 文档与实际行为一致、上游许可随包 | 源码已补；随包证据待 CI |
@@ -43,8 +43,10 @@ clang 版本和六类 production fixture 的输出，workflow 用 pipefail 保�
 `1318115` 的 check-runs 仍为 0，status 返回 pending 但 statuses 为空，分支 GitHub Actions runs 也为 0。
 这些结果无法说明 Codemagic 是否已经运行，也无法替代该服务的 build 状态。
 
-截至 `92b0dff` 的本机静态检查：diff、shell 与 workflow 内嵌脚本语法、Python AST、YAML、
-plist/entitlements 解析、71 个中英文 UI 键一致和文档编码均通过。临时上游原始源码的 checked patch
+截至 `8f05111` 的本机静态检查：diff、shell 与 workflow 内嵌脚本语法、Python AST、YAML、
+plist/entitlements 解析、76 个中英文 UI 键一致/字面量 lookup、文档编码和 README 本地链接均通过。
+签名源 plist 的 AppBundles/AppDataContainers 权限一致，打包 verifier 将检查实际签名。
+临时上游原始源码的 checked patch
 只修改三处预期文本。六类 Mac 主机回归（类型解码、Mach-O、ZIP、头文件生成、supervisor、JSON）
 和 Check package 尚未执行，
 这些静态结果不证明 Apple 编译成功、头文件语义正确或 deb 可安装。
