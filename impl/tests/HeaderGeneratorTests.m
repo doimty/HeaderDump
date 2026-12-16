@@ -65,6 +65,10 @@ typedef struct HDGeneratorObjectStorage { id __unsafe_unretained *items; } HDGen
 - (NSInteger)combine:(NSInteger)first :(NSInteger)second;
 - (unsigned __int128)wideValue:(__int128)value;
 - (void)readObject:(id __autoreleasing *)object;
+- (Class)initClass:(NSInteger)value __attribute__((objc_method_family(none)));
+- (Class)__initClass __attribute__((objc_method_family(none)));
+- (Class)initializeFixture;
++ (Class)initClass;
 + (void)perform:(void (^)(void))completion;
 @end
 @implementation HDGeneratorFixture
@@ -77,6 +81,10 @@ typedef struct HDGeneratorObjectStorage { id __unsafe_unretained *items; } HDGen
 - (NSInteger)combine:(NSInteger)first :(NSInteger)second{return first+second;}
 - (unsigned __int128)wideValue:(__int128)value{return (unsigned __int128)value;}
 - (void)readObject:(id __autoreleasing *)object{(void)object;}
+- (Class)initClass:(NSInteger)value{(void)value;return NSObject.class;}
+- (Class)__initClass{return NSObject.class;}
+- (Class)initializeFixture{return NSObject.class;}
++ (Class)initClass{return NSObject.class;}
 + (void)perform:(void (^)(void))completion{if(completion)completion();}
 @end
 @interface NSObject (HeaderDumpFixture)
@@ -137,10 +145,13 @@ int main(int argc,const char *argv[]){
         Check([classHeader containsString:@"id __unsafe_unretained /* ARC ownership unavailable */ *_objectStorage;"] && [classHeader containsString:@"id __unsafe_unretained /* ARC ownership unavailable */ *_namedObjectStorage;"] && [classHeader containsString:@"id __unsafe_unretained /* ARC ownership unavailable */ (*_objectRows)[3];"],@"Compiler-emitted object storage pointers have declarable ARC ownership in ivars and array pointees");
         Check([classHeader containsString:@"id __unsafe_unretained /* ARC ownership unavailable */ *objectStorage;"] && [classHeader containsString:@"- (id __unsafe_unretained /* ARC ownership unavailable */ *)objectStorage;"] && [classHeader containsString:@"- (void)readObject:(id __unsafe_unretained /* ARC ownership unavailable */ *)arg1;"] && [structs containsString:@"id __unsafe_unretained /* ARC ownership unavailable */ *items_0;"],@"The same ownership fallback covers properties, method parameters/results and aggregate fields");
         Check([classHeader containsString:@"- (void * /* invalid array return type */)hd_invalidReturn;"] && [classHeader containsString:@"- (void)hd_invalidArgument:(void * /* invalid void argument type */)arg1;"],@"Invalid runtime method types produce annotated declarable signatures");
+        Check([classHeader containsString:@"- (Class)initClass:(long long)arg1 __attribute__((objc_method_family(none))) /* ARC method family unavailable */;"] && [classHeader containsString:@"- (Class)__initClass __attribute__((objc_method_family(none))) /* ARC method family unavailable */;"],@"Class-returning init names retain a declarable ARC family fallback even after leading underscores");
+        Check([classHeader containsString:@"- (Class)initializeFixture;"] && [classHeader containsString:@"+ (Class)initClass;"],@"Lowercase init continuations and class methods do not acquire an instance-init fallback");
         Check([classHeader containsString:@"void * /* unknown */ hd_invalidVoidProperty;"],@"Qualified void property uses a declarable pointer fallback");
         Check([classHeader containsString:@"void * /* unknown */ hd_missingType;"] && [classHeader containsString:@"int hd_invalidAccessors;"] && ![classHeader containsString:@"getter=bad"] && ![classHeader containsString:@"setter=bad"],@"Invalid property metadata keeps a declarable type and default accessor fallback");
         NSString *warnings=[summary[@"warnings"] componentsJoinedByString:@"\n"];
         Check([warnings containsString:@"Object storage pointer encoding omits ARC ownership"],@"Generated headers report unavailable storage ownership instead of implying it was recovered");
+        Check([warnings containsString:@"Method initClass: returns Class with an init-family name"] && [warnings containsString:@"Method __initClass returns Class with an init-family name"],@"Unavailable init-family attributes are reported with their selectors");
         Check([warnings containsString:@"Property hd_missingType has no type encoding"] && [warnings containsString:@"Property hd_invalidAccessors has an invalid getter"] && [warnings containsString:@"Property hd_invalidAccessors has an invalid setter"],@"Missing type and invalid accessor metadata are reported instead of silently discarded");
         Check([classHeader containsString:@"+ (void)perform:(id /* block; runtime encoding omits its signature */)arg1;"],@"Block argument fallback");
         NSString *protocol=read(@"HDGeneratorChild-Protocol.h");

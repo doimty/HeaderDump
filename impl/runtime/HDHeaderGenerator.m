@@ -71,6 +71,17 @@ static NSString *HDMethod(SEL sel,const char *encoding,Method method,BOOL instan
         HDType *type=types[i+3];
         [line appendFormat:@"%@%@:(%@)arg%lu",i?@" ":@"",labels[i],type.abstractType,(unsigned long)i+1];
     }
+    // ARC infers init after leading underscores unless the next byte is a
+    // lowercase letter. Class is an object pointer, but never a legal init
+    // result; source may explicitly use objc_method_family(none), which runtime
+    // metadata does not retain. Keep this representable signature declarable.
+    if(instance && result.objectType && ([result.base isEqualToString:@"Class"] || [result.base isEqualToString:@"const Class"])){
+        const char *name=selector.UTF8String;while(*name=='_')name++;
+        if(strncmp(name,"init",4)==0 && !(name[4]>='a' && name[4]<='z')){
+            [line appendString:@" __attribute__((objc_method_family(none))) /* ARC method family unavailable */"];
+            [decoder warn:[NSString stringWithFormat:@"Method %@ returns Class with an init-family name; used objc_method_family(none).",selector]];
+        }
+    }
     [line appendString:@";\n"];return line;
 }
 static NSString *HDCategory(Method method,NSString *className) {

@@ -183,6 +183,11 @@ Pointers to object storage (`^@`, including nested/array pointees) use an explic
 encodings erase ARC ownership; this fallback makes ivars/fields/results declarable
 without claiming to recover the original ownership or inferring autoreleasing in
 method parameters. `Class *` keeps ARC's existing implicit unsafe ownership.
+Explicit method-family attributes are also absent from runtime encodings. An
+instance method with an init-family selector returning `Class` gets an annotated
+`objc_method_family(none)` fallback and a warning, because ARC rejects `Class` as
+an init result. Lowercase continuations such as initialize and class methods keep
+their existing declarations.
 
 Device validation is required for Dopamine/RootHide injection and persona support.
 `hdump list system [--json]` lists shared-cache images and system frameworks/libraries,

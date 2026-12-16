@@ -20,6 +20,7 @@
 - 上一批已复核 static/ipsw 与 native/Go 构建入口，没有由猜测裁剪上游命令。上游 `.goreleaser.yml` 有 iOS 构建入口，SQLite/libc 有 Darwin arm64 源码，Go 1.24.2 源码允许 ios/arm64 exe/external linking；这些只说明源码路径存在，不证明完整依赖可编译。Mac fixture 编译/语义、ipsw iOS cgo、新请求位置在 sandbox 中的读取、可选 UIKit 图标 API 和注入行为仍待 CI/设备。保持 UIKit/中文/无 SwiftUI/无等宽字体，保留历史 PMAP_CS 风险事实。
 
 ## 持续完善（2026-12-16）
+- runtime Class/init 家族：合法源码的 - (Class)initClass 可用 objc_method_family(none)，但该属性不保留在 runtime 编码；旧生成器直接重建后触发 ARC 的 init 返回 Class 错误。对照 Clang 19.1.7 ObjCMethodDecl::getMethodFamily、checkInitMethod 与 ARC 规则，现仅该类实例方法（忽略前导 _，init 后小写延续不属于该族）附带 none/原因注释与具体 selector warning；类方法/initialize 不改。现有 production generator fixture 加入真实 none 方法、前导下划线与两类反例，并沿既有生成头文件 clang 入口。仅上游源码、选择子边界、shell/diff 静态检查，未编译/执行。
 - UIKit 目录搜索：系统目录允许 100000 映像，但旧 filter 在每次键入时于主线程逐项做本地化比较。非空查询改用可取消的串行后台 OperationQueue，逐项检查取消，结果带 revision，输入/列表刷新后的旧结果不能覆盖新查询；空查询直接复用已有数组。与现有后台 JSON 解码衔接，UI 只发布最新行集。仅 Swift 捕获/主线程/刷新顺序、diff 静态检查，不为可逆调度改动新增镜像实现测试，Apple 编译与大目录搜索交互仍待 CI/设备。
 - UIKit 已浏览目录消失：已导出页原先对显式打开的目录也吞掉 NSFileReadNoSuchFileError，外部删除后刷新显示为空目录。现在显式目录保留读取错误到空状态/footer；总览尚未创建的默认/历史根仍允许缺失，逐项消失继续跳过并读取 sibling。仅 Swift 捕获层级/目录状态、diff 静态检查；未运行 UI，设备需覆盖停留在被外部删除的目录后刷新。
 - runtime warning 去重边界：原先同一 warning 重复占满 256 条以后才在 summary 去重，使频繁的 ownership/解析限制掩盖后续独立错误。现在 warn 入口先去重，保持首次出现顺序、256 条独立诊断与一条抑制提示；CLI 文档同步实际有界语义。现有 Mac decoder fixture 重复解析 ^@ 300 次后追加独立错误，并检查 300 条不同 warning 的上限。仅有界数组/summary 调用链、shell/diff 静态检查，fixture 未编译/执行。
