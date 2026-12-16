@@ -167,7 +167,14 @@ static int HDDumpWorker(NSString *mode,NSString *target,NSString *output,NSMutab
             BOOL launched=HDRequestInjectedJob(channel,i,job,&error);
             NSError *collectionError=nil;
             BOOL collected=HDCollectContainerOutput(job,&collectionError);
-            if(!collected)return HDFail(collectionError?:HDError(74,@"Cannot collect injected output."));
+            if(!collected){
+                // Collection is best-effort after a fatal launch/IPC failure.
+                // Preserve timeout/signal/plan status instead of replacing it
+                // with a secondary missing or partially written container file.
+                if(!launched && error && !HDInjectionFailureMaySkipExtension(error))
+                    return HDFail(HDError(error.code,[NSString stringWithFormat:@"%@; output collection also failed: %@",error.localizedDescription,collectionError.localizedDescription?:@"Cannot collect injected output."]));
+                return HDFail(collectionError?:HDError(74,@"Cannot collect injected output."));
+            }
             if(!launched){
                 // A constructor can atomically write a detailed failure before exit(70).
                 // Read it as mobile so direct spawn retains the same diagnostics as FBS.

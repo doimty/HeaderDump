@@ -62,6 +62,9 @@ Only explicit extension launch refusal (RootHide rc=202, permission/format/platf
 refusal, or FrontBoard's unsupported appex launch) is reported as WARN/skipped.
 Plan mismatch, IPC, timeout, signals, output collection and header-manifest errors
 remain fatal even for an extension; they cannot produce a successful partial export.
+If a fatal injection error is followed by a container collection failure, its original
+status (including 124 or 128 + signal) is retained and the collection error is added
+to the diagnostic. A collection failure after a successful or skippable launch remains fatal.
 FrontBoard jobs take an exclusive lock in the root-owned installed runtime directory
 before touching shared requests/tweak files. A concurrent fallback fails with code 75
 and a retry message; it never cleans another supervisor's active injection files.
