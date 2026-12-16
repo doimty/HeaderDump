@@ -6,6 +6,7 @@
 - runtime 结构体定义：保留字段类型模型，按值依赖生成聚合定义，使“先出现不完整类型、稍后得到布局”的嵌套结构体可以正确声明。指针只需前向声明；非法按值递归、缺失布局和过深依赖改为带原因的 void * 并加入 summary 警告。只有 qualifier 的截断编码也会告警。扩展 Mac CI 用例覆盖延迟定义、opaque 值、循环值和正常指针递归；本机仅源码/语法复核，未执行回归程序。
 - runtime 完成协议：每镜像 summary 记录原请求路径和 .h 文件清单；worker 在接受注入结果前核对顺序/身份、数量、唯一安全文件名、实际普通文件及 mobile:mobile 归属，缺失/空文件返回 ERR。元数据警告以有界 WARN 进入 UI（完整内容保留 summary）；类和协议头文件显式导入 adopted/parent protocol 文件。dlopen 的临时 assertion handler 以 finally 恢复。静态审查完成，注入与头文件语义仍待 CI/设备验证。
 - CLI IPC：poll 后的消息收发改为有超时的非阻塞传输，防止部分请求/响应无限等待；验证 worker fd=3、已连接 Unix stream 与 UUID seed。worker 设置 CLOEXEC，supervisor 将 socket 源 fd 移到 4 以上再 dup2，避免 stdio 关闭导致 fd 冲突；内存分配失败明确退出并关闭通道。源码/调用链复核与 diff 通过；未运行构建或设备代码。
+- FrontBoard 并发：在 root 拥有的已安装 runtime 目录以 0600 普通文件 + flock 排他锁保护共享请求/tweak，第二个回退直接返回 75 和重试提示，不清理他人的任务。锁 inode 保留，进程退出自动释放；清理只处理指定 dylib/plist 与请求 JSON，RootHide 路径不可解析时明确报错。源码复核/diff 通过，跨终端并发仍需设备验证。
 
 ## feat/v0.1 接续（2026-12-16）
 - 已 fetch 并切到 `feat/v0.1`（接续基线 `15f9885`，57 文件），通读现有 app、CLI、runtime、ipsw、打包与 workflow；没有从零重建。后续逐模块提交并 push 此分支，非 force-push；功能闭环且 Codemagic 产出并检查 deb 后才考虑合 main，合前另记证据。补充材料已从 `origin/main:docs/MATERIALS.md` 读取。

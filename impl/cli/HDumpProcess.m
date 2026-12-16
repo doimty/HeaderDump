@@ -13,6 +13,7 @@
 #include <signal.h>
 #include <spawn.h>
 #include <sys/socket.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -232,15 +233,32 @@ static NSString *HDTweaksDirectoryPath(void){
 #define HDRequestsDirectory HDRequestsDirectoryPath()
 #define HDTweaksDirectory HDTweaksDirectoryPath()
 static NSString *const HDTweakName=@"zzzHeaderDumpRuntime";
+static int HDLockFrontBoard(NSError **error){
+    NSString *path=HDJBPath("/usr/lib/hdump/.frontboard.lock");
+    if(!path){if(error)*error=HDError(69,@"Cannot resolve the RootHide runtime directory.");return -1;}
+    int fd=open(path.fileSystemRepresentation,O_RDWR|O_CREAT|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK,0600);
+    struct stat st;
+    if(fd<0 || fstat(fd,&st)!=0 || !S_ISREG(st.st_mode) || st.st_uid!=0 || st.st_nlink!=1 || (st.st_mode&0777)!=0600){
+        if(fd>=0)close(fd);if(error)*error=HDError(77,@"FrontBoard lock must be a root-owned 0600 regular file.");return -1;
+    }
+    if(flock(fd,LOCK_EX|LOCK_NB)!=0){
+        int saved=errno;close(fd);
+        if(error)*error=HDError(75,saved==EWOULDBLOCK?@"Another FrontBoard export is running. Retry after it finishes.":@(strerror(saved)));return -1;
+    }
+    return fd;
+}
 static BOOL HDCleanupFrontBoardJob(NSError **error){
     NSFileManager *fm=NSFileManager.defaultManager;NSError *failure=nil;
-    for(NSString *directory in @[HDRequestsDirectory,HDTweaksDirectory]){
+    NSString *requests=HDRequestsDirectory,*tweaks=HDTweaksDirectory;
+    if(!requests || !tweaks){if(error)*error=HDError(69,@"Cannot resolve RootHide request/tweak directories.");return NO;}
+    for(NSString *directory in @[requests,tweaks]){
         struct stat st;
         if(lstat(directory.fileSystemRepresentation,&st)!=0){if(errno!=ENOENT && !failure)failure=HDError(74,@(strerror(errno)));continue;}
         NSError *readError=nil;NSArray *leaves=[fm contentsOfDirectoryAtPath:directory error:&readError];
         if(!leaves){if(!failure)failure=readError;continue;}
         for(NSString *leaf in leaves){
-            if([directory isEqualToString:HDTweaksDirectory] && ![leaf hasPrefix:[HDTweakName stringByAppendingString:@"."]])continue;
+            if([directory isEqualToString:tweaks] && ![@[[HDTweakName stringByAppendingString:@".dylib"],[HDTweakName stringByAppendingString:@".plist"]] containsObject:leaf])continue;
+            if([directory isEqualToString:requests] && ![leaf.pathExtension isEqualToString:@"json"])continue;
             NSError *removeError=nil;
             if(![fm removeItemAtPath:[directory stringByAppendingPathComponent:leaf] error:&removeError] && !failure)failure=removeError;
         }
@@ -269,6 +287,7 @@ static BOOL HDPrepareFrontBoardJob(NSString *bundleID,NSDictionary *job,NSString
     return plist && [plist writeToFile:filter options:NSDataWritingAtomic error:error] && HDFBSAttributes(filter,0644,0,0,error);
 }
 static BOOL HDRunFrontBoardJob(NSString *bundleID,NSDictionary *job,NSString *runtime,NSString *json,NSError **error){
+    int lock=HDLockFrontBoard(error);if(lock<0)return NO;
     pid_t pid=0;BOOL ok=NO;
     @try{
         if(!HDCleanupFrontBoardJob(error))return NO;
@@ -298,6 +317,8 @@ static BOOL HDRunFrontBoardJob(NSString *bundleID,NSDictionary *job,NSString *ru
         if(pid>0)kill(pid,SIGKILL);
         NSError *cleanupError=nil;
         if(!HDCleanupFrontBoardJob(&cleanupError)){if(error && !*error)*error=cleanupError;ok=NO;}
+        // Keep the lock inode: unlinking it would let another caller lock a different file.
+        flock(lock,LOCK_UN);close(lock);
     }
     return ok;
 }

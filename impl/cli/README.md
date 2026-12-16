@@ -53,6 +53,9 @@ using pinned directory descriptors, rejecting symlinks and special files. It als
 reads container progress while FrontBoard runs. The supervisor only launches and
 always removes the request and temporary tweak, including on launch errors, timeout or SIGINT/SIGTERM. Stale
 requests and `zzzHeaderDumpRuntime.*` are cleared before each FrontBoard job.
+FrontBoard jobs take an exclusive lock in the root-owned installed runtime directory
+before touching shared requests/tweak files. A concurrent fallback fails with code 75
+and a retry message; it never cleans another supervisor's active injection files.
 The original environment-based injection path remains available for direct spawns.
 
 stdout contains list data or version text. stderr contains PROGRESS d/t item,
