@@ -25,6 +25,9 @@ and uses `F_GETPATH` to return real paths to Filza. App and image lists decode t
 JSON. `hdump list system --json` discovers system images from read-only dyld shared-cache
 metadata and filesystem framework/library enumeration; the app consumes that same inventory.
 When the optional cache API is unavailable, the UI says so.
+Nonempty catalog searches run on a cancellable serial background queue, and only
+the latest query/inventory revision can update rows. Clearing search restores the
+current inventory immediately; large system inventories are not compared on the UI thread.
 All exports, including system frameworks, invoke `hdump dump` with an argument array.
 App icons first use UIKit's optional application-icon lookup so asset-catalog-only
 apps can show their native icon; unavailable APIs or lookup exceptions fall back to

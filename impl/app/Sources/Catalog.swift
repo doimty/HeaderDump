@@ -69,8 +69,14 @@ final class CatalogController: HouseTableController, UISearchResultsUpdating {
     private var apps: [InstalledApp] = []; private var filteredApps: [InstalledApp] = []
     private var images: [DumpImage] = []; private var filteredImages: [DumpImage] = []
     private var loading = false; private var problem: String?; private var note: String?
+    private var filterRevision = 0
+    private let filterQueue: OperationQueue = {
+        let queue = OperationQueue(); queue.maxConcurrentOperationCount = 1
+        queue.qualityOfService = .userInitiated; return queue
+    }()
     init(system: Bool) { self.system = system; super.init() }
     required init?(coder: NSCoder) { fatalError("Use init(system:)") }
+    deinit { filterQueue.cancelAllOperations() }
     override func viewDidLoad() {
         super.viewDidLoad(); title = L(system ? "tab_system" : "tab_apps")
         search.searchResultsUpdater = self; search.obscuresBackgroundDuringPresentation = false
@@ -102,8 +108,33 @@ final class CatalogController: HouseTableController, UISearchResultsUpdating {
     func updateSearchResults(for searchController: UISearchController) { filter() }
     private func filter() {
         let query = search.searchBar.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        filteredApps = apps.filter { query.isEmpty || "\($0.name) \($0.bundleID) \($0.version)".localizedCaseInsensitiveContains(query) }
-        filteredImages = images.filter { query.isEmpty || "\($0.name) \($0.path)".localizedCaseInsensitiveContains(query) }
+        filterRevision += 1; let revision = filterRevision
+        filterQueue.cancelAllOperations()
+        guard !query.isEmpty else {
+            filteredApps = apps; filteredImages = images; displayResults(); return
+        }
+        let apps = self.apps; let images = self.images
+        let operation = BlockOperation()
+        operation.addExecutionBlock { [weak self, weak operation] in
+            guard let operation = operation, !operation.isCancelled else { return }
+            var matchedApps: [InstalledApp] = []; var matchedImages: [DumpImage] = []
+            for app in apps {
+                if operation.isCancelled { return }
+                if "\(app.name) \(app.bundleID) \(app.version)".localizedCaseInsensitiveContains(query) { matchedApps.append(app) }
+            }
+            for image in images {
+                if operation.isCancelled { return }
+                if "\(image.name) \(image.path)".localizedCaseInsensitiveContains(query) { matchedImages.append(image) }
+            }
+            if operation.isCancelled { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self, self.filterRevision == revision else { return }
+                self.filteredApps = matchedApps; self.filteredImages = matchedImages; self.displayResults()
+            }
+        }
+        filterQueue.addOperation(operation)
+    }
+    private func displayResults() {
         tableView.reloadData()
         let empty = system ? filteredImages.isEmpty : filteredApps.isEmpty
         if empty { showEmpty(problem ?? L(loading ? "loading" : "no_results"), action: loading ? nil : { [weak self] in self?.reload() }) }
