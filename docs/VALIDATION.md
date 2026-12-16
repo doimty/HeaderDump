@@ -43,7 +43,11 @@ clang 版本和六类 production fixture 的输出，workflow 用 pipefail 保�
 `1318115` 的 check-runs 仍为 0，status 返回 pending 但 statuses 为空，分支 GitHub Actions runs 也为 0。
 `1542a1b` 的 check-runs 为 0、status pending/statuses 为空，公开 releases 为空。
 `2cd2aa5` 的相同三个只读查询仍分别为 0、pending/空 statuses、空 releases。
+`6029141` 的复查也为 check-runs=0、status pending/statuses=[]、releases=[]。
 这些结果无法说明 Codemagic 是否已经运行，也无法替代该服务的 build 状态。
+连续三轮无法取得 Codemagic/Vault 入口及构建证据，当前没有可轮询的 build handle。
+由 MATERIALS 指定的 supervising agent 对 feature 最新干净提交触发 workflow 后，
+以 build ID、日志和实际产物继续本表验收；不能将重复公开查询视为构建等待或成功。
 
 截至 `24f28af` 的本机静态检查：diff、shell 与 workflow 内嵌脚本语法、Python AST（含 heredoc）、YAML、
 plist/entitlements 解析、76 个中英文 UI 键一致/字面量 lookup、文档编码和 README 本地链接均通过。
