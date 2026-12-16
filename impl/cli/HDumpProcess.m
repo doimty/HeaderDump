@@ -335,8 +335,32 @@ static BOOL HDJobDigest(NSDictionary *job,unsigned char digest[CC_SHA256_DIGEST_
     if(!data || data.length>UINT32_MAX){if(error && !*error)*error=HDError(65,@"Injection plan exceeds the digest limit.");return NO;}
     CC_SHA256(data.bytes,(CC_LONG)data.length,digest);return YES;
 }
+static BOOL HDReadReply(int channel,NSError **error){
+    HDReply reply={0};
+    if(!HDSocketTransfer(channel,&reply,sizeof reply,NO,1)){if(error)*error=HDError(hdSignal?128+hdSignal:71,@"Root supervisor reply interrupted or incomplete.");return NO;}
+    reply.message[sizeof reply.message-1]=0;
+    if(reply.code<0 || reply.code>255 || (reply.flags&~HDReplyExtensionUnavailable) || (reply.flags && reply.code!=69 && reply.code!=71)){
+        if(error)*error=HDError(71,@"Root supervisor returned an invalid result.");return NO;
+    }
+    if(reply.code){
+        NSString *message=[[NSString alloc] initWithBytes:reply.message length:strlen(reply.message) encoding:NSUTF8StringEncoding]?:@"Injection launch failed.";
+        if(error)*error=[NSError errorWithDomain:@"HeaderDump" code:reply.code userInfo:@{NSLocalizedDescriptionKey:message,HDExtensionLaunchUnavailableKey:@((reply.flags&HDReplyExtensionUnavailable)!=0)}];return NO;
+    }return YES;
+}
+BOOL HDRequestFinalization(int channel,NSError **error){
+    HDJobRequest request={.index=UINT32_MAX};
+    if(!HDSocketTransfer(channel,&request,sizeof request,YES,1)){if(error)*error=HDError(hdSignal?128+hdSignal:71,@"Cannot request export finalization.");return NO;}
+    struct pollfd event={.fd=channel,.events=POLLIN};double deadline=HDClock()+2;
+    while(!hdSignal && HDClock()<deadline){
+        int ready=poll(&event,1,50);
+        if(ready<0 && errno==EINTR)continue;
+        if(event.revents&POLLIN)return HDReadReply(channel,error);
+        if(ready<0 || (event.revents&(POLLHUP|POLLERR|POLLNVAL)))break;
+    }
+    if(error)*error=HDError(hdSignal?128+hdSignal:71,@"Export finalization response interrupted or disconnected.");return NO;
+}
 BOOL HDRequestInjectedJob(int channel,NSUInteger index,NSDictionary *job,NSError **error){
-    HDJobRequest request={.index=(uint32_t)index};HDReply reply={0};
+    HDJobRequest request={.index=(uint32_t)index};
     if(!HDJobDigest(job,request.digest,error))return NO;
     if(!HDSocketTransfer(channel,&request,sizeof request,YES,1)){if(error)*error=HDError(hdSignal?128+hdSignal:71,@"Root supervisor request interrupted or disconnected.");return NO;}
     // FrontBoard may spend 25 s launching before the runtime's 30 s completion window.
@@ -361,19 +385,11 @@ BOOL HDRequestInjectedJob(int channel,NSUInteger index,NSDictionary *job,NSError
         if(p.revents&POLLIN)break;
         if(p.revents&(POLLHUP|POLLERR|POLLNVAL)){if(error)*error=HDError(71,@"Root supervisor disconnected.");return NO;}
     }
-    if(!HDSocketTransfer(channel,&reply,sizeof reply,NO,1)){if(error)*error=HDError(hdSignal?128+hdSignal:71,@"Root supervisor reply interrupted or incomplete.");return NO;}
-    reply.message[sizeof reply.message-1]=0;
-    if(reply.code<0 || reply.code>255 || (reply.flags&~HDReplyExtensionUnavailable) || (reply.flags && reply.code!=69 && reply.code!=71)){
-        if(error)*error=HDError(71,@"Root supervisor returned an invalid result.");return NO;
-    }
-    if(reply.code){
-        NSString *message=[[NSString alloc] initWithBytes:reply.message length:strlen(reply.message) encoding:NSUTF8StringEncoding]?:@"Injection launch failed.";
-        if(error)*error=[NSError errorWithDomain:@"HeaderDump" code:reply.code userInfo:@{NSLocalizedDescriptionKey:message,HDExtensionLaunchUnavailableKey:@((reply.flags&HDReplyExtensionUnavailable)!=0)}];return NO;
-    }return YES;
+    return HDReadReply(channel,error);
 }
 int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString *runtime,NSString *launcher,NSTimeInterval workerTimeout){
     NSUInteger nextJob=0;int status=0;double interruptedAt=0;
-    double deadline=workerTimeout>0?HDClock()+workerTimeout:0;BOOL timedOut=NO,channelOpen=YES,protocolFailed=NO;
+    double deadline=workerTimeout>0?HDClock()+workerTimeout:0;BOOL timedOut=NO,channelOpen=YES,protocolFailed=NO,finalizing=NO;
     if(geteuid()==0){
         gid_t group=HD_MOBILE_GID;
         if(setgroups(1,&group)!=0){
@@ -402,15 +418,20 @@ int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString 
             while(waitpid(worker,&status,0)<0 && errno==EINTR){}break;
         }
         NSError *error=nil;HDReply reply={0};BOOL launchUnavailable=NO;
-        uint32_t index=request.index;
-        if(index!=nextJob || index>=jobs.count)error=HDError(77,@"Invalid injection job index.");
+        uint32_t index=request.index;BOOL finalizationRequest=index==UINT32_MAX;
+        if(finalizationRequest){
+            unsigned char zero[CC_SHA256_DIGEST_LENGTH]={0};
+            if(finalizing || timedOut || (deadline && HDClock()>=deadline) || nextJob!=jobs.count || memcmp(request.digest,zero,sizeof(zero))!=0)error=HDError(77,@"Invalid or expired export finalization transition.");
+            else{finalizing=YES;deadline=HDClock()+300;}
+        }
+        else if(finalizing || index!=nextJob || index>=jobs.count)error=HDError(77,@"Invalid injection job index.");
         else {
             NSDictionary *job=jobs[index];unsigned char digest[CC_SHA256_DIGEST_LENGTH];
             if(!HDJobDigest(job,digest,&error) || memcmp(digest,request.digest,sizeof(digest))!=0){
                 if(!error)error=HDError(65,@"Application images changed between supervisor and worker. Retry the export.");
             }
         }
-        if(!error){
+        if(!error && !finalizationRequest){
             nextJob++;NSDictionary *job=jobs[index];
             NSData *data=[NSJSONSerialization dataWithJSONObject:job[@"requests"] options:0 error:&error];
             NSString *json=data?[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]:nil;
@@ -444,9 +465,10 @@ int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString 
         }
     }
     close(channel);
-    if(timedOut){fprintf(stderr,"ERR Runtime image export exceeded %.0f seconds; its worker was terminated.\n",workerTimeout);return 124;}
+    if(timedOut){fprintf(stderr,"ERR %s exceeded %.0f seconds; its worker was terminated.\n",finalizing?"Export finalization":"Runtime image export",finalizing?300.0:workerTimeout);return 124;}
     if(hdSignal){fprintf(stderr,"ERR Export interrupted.\n");return 128+hdSignal;}
     if(protocolFailed){fprintf(stderr,"ERR Worker IPC message was interrupted or incomplete.\n");return 71;}
+    if(WIFEXITED(status) && WEXITSTATUS(status)==0 && !finalizing){fprintf(stderr,"ERR Output worker exited without finalizing its export.\n");return 71;}
     if(WIFSIGNALED(status))fprintf(stderr,"ERR Output worker terminated by signal %d.\n",WTERMSIG(status));
     return WIFEXITED(status)?WEXITSTATUS(status):(WIFSIGNALED(status)?128+WTERMSIG(status):70);
 }

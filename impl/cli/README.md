@@ -67,7 +67,7 @@ OK directory, ERR message and optionally ARCHIVE path. Child stdout/stderr are
 suppressed so helpers cannot forge these records. Runtime jobs are killed after
 30 seconds; ipsw has a 300-second limit. Cancellation returns 128 + signal;
 timeout returns 124. A supervisor watchdog also limits local system-image runtime
-exports to 30 seconds, including framework initializers that do not return. The
+metadata exports to 30 seconds, including framework initializers that do not return. The
 worker has its own process group; cancellation allows one second for cleanup before
 killing the group. Output directories must be empty and mobile:mobile owned;
 existing archives are never overwritten. Partial output is retained on failure.
@@ -83,6 +83,10 @@ staging tree and removes an incomplete decrypted copy.
 ZIP creation enumerates input incrementally, reports enumeration failures, and checks
 cancellation between files and read chunks. Cancelled archives remove their temporary
 file and return 143; generated headers remain available for inspection.
+After all metadata jobs complete, the worker requests a checked finalization transition.
+Summary/ZIP writing then has its own 300-second supervisor deadline, so time spent
+archiving headers cannot consume the 30-second metadata window. The supervisor rejects
+early, repeated or expired transitions and a zero exit without finalization.
 The UIKit bridge optionally supplies a socket on stdin with `HDUMP_CANCEL_STDIN=1`.
 Only the supervisor monitors it; a byte or disconnection requests the same cleanup as
 SIGTERM. Terminal invocations keep their existing stdin/signal behavior.

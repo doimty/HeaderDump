@@ -171,6 +171,7 @@ static int HDDumpWorker(NSString *mode,NSString *target,NSString *output,NSMutab
         NSArray *summaries=HDDumpImages(requests,^(NSUInteger done,NSUInteger total,NSString *item){HDSetProgress(done,total,item);},&error);
         if(!summaries)return HDFail(error);[results addObjectsFromArray:summaries];
     }
+    if(!HDRequestFinalization(channel,&error))return HDFail(error);
     if([mode isEqualToString:@"runtime"])HDReportRuntimeWarnings(results);
     NSMutableDictionary *summary=[@{@"version":@HD_VERSION,@"mode":mode,@"target":target,@"output":HDRealPath(view),@"images":results,@"ok":@YES} mutableCopy];
     if(skipped.count)summary[@"skipped"]=skipped;
