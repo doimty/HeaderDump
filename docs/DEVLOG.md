@@ -28,6 +28,7 @@
 - 注入 JSON 边界：summary 独立允许 64 MiB，进度/请求保留 8 MiB、done marker 1 MiB；读取失败保留具体错误，读取中增长/截断拒绝，仍用非阻塞/no-follow 普通文件。runtime summary 超限时写入小型失败结果并提示 --image，保留头文件，不再表现成无原因的完成标记失败。Mac CI production reader 增加小 JSON、9 MiB summary、稀疏超限、截断解析、symlink/FIFO、非法上限 fixture；仅脚本/源码/diff 静态检查，回归与实际大应用仍待 CI/设备。
 - UIKit 图标/路径：app 优先可选 `_applicationIconImageForBundleIdentifier:format:scale:` 读取系统应用图标，捕获异常/不可用时沿用 bundle PNG，覆盖 asset-catalog-only 应用；图标仍在后台缩成 44pt 缓存。CLI/bridge 真实路径查询用 O_NONBLOCK，避免输出设置/命令行指向特殊文件时路径查询阻塞。UIKit Dynamic Type 属性已从 SDK 头文件确认；本模块仅源码/diff，私有图标 lookup 待真机。
 - deb 来源/部署目标：包内 build-info.json 保存 HeaderDump commit、dirty 状态、bundled helper 和 clang/Swift/Go 版本；CI Check package 用完整当前 SHA 强制核对干净源码，报告携带来源与 ipsw UPSTREAM。逐 slice 解析 LC_BUILD_VERSION/旧部署命令，拒绝要求高于 iOS15.0 的二进制。native clang 显式启用 blocks。只做 shell/YAML/内嵌 Python AST 和 diff 检查，没有 deb 可运行 verifier，未写成功证据。
+- FrontBoard 请求权限：将 root 写入的请求从 mobile 可控缓存迁至已安装 `jbroot:/usr/lib/hdump/requests`，统一宏供 supervisor/runtime 使用；deb 带 0755 目录，请求 root:wheel 0644。创建以 root runtime 父目录 fd + mkdirat/openat/no-follow 固定位置；runtime 验证 root/不可写请求，supervisor 清理/写入前验证 state/tweak root 拥有且 group/other 不可写，tweak 兼容链接仍可用。修复 root 在 mobile 目录 chown/write 的边界，临时 tweak/过期规则保留。仅源码/脚本/diff，sandbox 下读取和注入仍待设备验证。
 
 ## feat/v0.1 接续（2026-12-16）
 - 已 fetch 并切到 `feat/v0.1`（接续基线 `15f9885`，57 文件），通读现有 app、CLI、runtime、ipsw、打包与 workflow；没有从零重建。后续逐模块提交并 push 此分支，非 force-push；功能闭环且 Codemagic 产出并检查 deb 后才考虑合 main，合前另记证据。补充材料已从 `origin/main:docs/MATERIALS.md` 读取。

@@ -125,6 +125,9 @@ def main() -> None:
         for icon in ("AppIcon60x60@2x.png", "AppIcon60x60@3x.png", "AppIcon83.5x83.5@2x.png"):
             require((app / icon).read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), f"Missing icon: {icon}")
         docs = root / "usr/share/doc/com.doimty.headerdump"
+        requests = root / "usr/lib/hdump/requests"
+        require(requests.is_dir() and not requests.is_symlink() and not (requests.stat().st_mode & 0o022),
+                "FrontBoard request directory must be installed without group/other write access")
         source = json.loads((docs / "build-info.json").read_text())
         require(source.get("schemaVersion") == 1, "Unsupported build provenance schema")
         require(source.get("repository") == "https://github.com/doimty/HeaderDump", "Wrong source repository")

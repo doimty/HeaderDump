@@ -6,6 +6,7 @@ NS_ASSUME_NONNULL_BEGIN
 #define HD_MOBILE_UID 501
 #define HD_MOBILE_GID 501
 #define HD_JSON_SUMMARY_LIMIT (64u * 1024u * 1024u)
+#define HD_REQUESTS_DIRECTORY "/usr/lib/hdump/requests"
 NSError *HDError(NSInteger code, NSString *message);
 NSString *HDHostPath(NSString *logicalPath);
 NSString *HDRealPath(NSString *viewPath);

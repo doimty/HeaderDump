@@ -45,7 +45,7 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/headerdump-package.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 stage="$work/stage"
 # RootHide maps this prefix-free tree into the jbroot at installation time.
-mkdir -p "$stage/DEBIAN" "$stage/usr/bin" "$stage/usr/lib/hdump" \
+mkdir -p "$stage/DEBIAN" "$stage/usr/bin" "$stage/usr/lib/hdump/requests" \
   "$stage/usr/libexec/hdump" "$stage/Applications"
 
 build_native() { # output name, executable|dylib, sources...

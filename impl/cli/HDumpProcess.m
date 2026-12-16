@@ -223,7 +223,7 @@ BOOL HDCollectContainerOutput(NSDictionary *job,NSError **error){
     return ok;
 }
 // The supervisor sees the real root filesystem; tweak and request paths live under jbroot.
-static NSString *HDRequestsDirectoryPath(void){return HDJBPath("/var/mobile/Library/Caches/HeaderDump/requests");}
+static NSString *HDRequestsDirectoryPath(void){return HDJBPath(HD_REQUESTS_DIRECTORY);}
 static NSString *HDTweaksDirectoryPath(void){
     // Dopamine/ElleKit read jbroot/usr/lib/TweakInject; MobileSubstrate/DynamicLibraries links there.
     for(NSString *candidate in @[HDJBPath("/usr/lib/TweakInject")?:@"",HDJBPath("/Library/MobileSubstrate/DynamicLibraries")?:@""]){
@@ -234,7 +234,31 @@ static NSString *HDTweaksDirectoryPath(void){
 #define HDRequestsDirectory HDRequestsDirectoryPath()
 #define HDTweaksDirectory HDTweaksDirectoryPath()
 static NSString *const HDTweakName=@"zzzHeaderDumpRuntime";
+static BOOL HDFBSDirectorySecure(NSString *path,BOOL missingAllowed,NSError **error){
+    // TweakInject may be a root-managed compatibility symlink; inspect the opened
+    // directory's owner/mode, not the link's mode. Requests never need such a link.
+    int flags=O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NONBLOCK;
+    if([path isEqualToString:HDRequestsDirectory])flags|=O_NOFOLLOW;
+    int fd=open(path.fileSystemRepresentation,flags);
+    if(fd<0){if(missingAllowed && errno==ENOENT)return YES;if(error)*error=HDError(74,@(strerror(errno)));return NO;}
+    struct stat st;BOOL safe=fstat(fd,&st)==0 && S_ISDIR(st.st_mode) && st.st_uid==0 && !(st.st_mode&0022);close(fd);
+    if(!safe && error)*error=HDError(77,@"FrontBoard state/tweak directories must be root-owned and not writable by group or other users.");return safe;
+}
+static BOOL HDPrepareRequestsDirectory(NSError **error){
+    NSString *installed=HDJBPath("/usr/lib/hdump");
+    if(!installed || !HDFBSDirectorySecure(installed,NO,error))return NO;
+    int parent=open(installed.fileSystemRepresentation,O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW);
+    if(parent<0){if(error)*error=HDError(74,@(strerror(errno)));return NO;}
+    BOOL ok=mkdirat(parent,"requests",0755)==0 || errno==EEXIST;
+    int requests=ok?openat(parent,"requests",O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW):-1;
+    struct stat st;
+    ok=requests>=0 && fstat(requests,&st)==0 && S_ISDIR(st.st_mode) && st.st_uid==0 && !(st.st_mode&0022) && fchown(requests,0,0)==0 && fchmod(requests,0755)==0;
+    int saved=errno;if(requests>=0)close(requests);close(parent);
+    if(!ok && error)*error=HDError(77,[NSString stringWithFormat:@"Cannot prepare root-owned FrontBoard requests: %s",strerror(saved)]);return ok;
+}
 static int HDLockFrontBoard(NSError **error){
+    NSString *installed=HDJBPath("/usr/lib/hdump");
+    if(!installed || !HDFBSDirectorySecure(installed,NO,error))return -1;
     NSString *path=HDJBPath("/usr/lib/hdump/.frontboard.lock");
     if(!path){if(error)*error=HDError(69,@"Cannot resolve the RootHide runtime directory.");return -1;}
     int fd=open(path.fileSystemRepresentation,O_RDWR|O_CREAT|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK,0600);
@@ -253,6 +277,7 @@ static BOOL HDCleanupFrontBoardJob(NSError **error){
     NSString *requests=HDRequestsDirectory,*tweaks=HDTweaksDirectory;
     if(!requests || !tweaks){if(error)*error=HDError(69,@"Cannot resolve RootHide request/tweak directories.");return NO;}
     for(NSString *directory in @[requests,tweaks]){
+        if(!HDFBSDirectorySecure(directory,YES,&failure))continue;
         struct stat st;
         if(lstat(directory.fileSystemRepresentation,&st)!=0){if(errno!=ENOENT && !failure)failure=HDError(74,@(strerror(errno)));continue;}
         NSError *readError=nil;NSArray *leaves=[fm contentsOfDirectoryAtPath:directory error:&readError];
@@ -275,10 +300,11 @@ static BOOL HDPrepareFrontBoardJob(NSString *bundleID,NSDictionary *job,NSString
     if(!bundleID.length || ![bundleID.lastPathComponent isEqualToString:bundleID]){if(error)*error=HDError(65,@"Invalid FrontBoard bundle identifier.");return NO;}
     id images=[NSJSONSerialization JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding] options:0 error:error];
     if(![images isKindOfClass:NSArray.class]){if(error && !*error)*error=HDError(65,@"Invalid FrontBoard image requests.");return NO;}
-    if(![fm createDirectoryAtPath:HDRequestsDirectory withIntermediateDirectories:YES attributes:@{NSFilePosixPermissions:@0755} error:error] || !HDFBSAttributes(HDRequestsDirectory,0755,HD_MOBILE_UID,HD_MOBILE_GID,error))return NO;
+    if(!HDPrepareRequestsDirectory(error))return NO;
     NSString *request=[HDRequestsDirectory stringByAppendingPathComponent:[bundleID stringByAppendingString:@".json"]];
-    if(!HDWriteJSON(@{@"token":job[@"token"],@"session":job[@"session"],@"images":images,@"created":@((long long)time(NULL))},request,error) || !HDFBSAttributes(request,0644,HD_MOBILE_UID,HD_MOBILE_GID,error))return NO;
+    if(!HDWriteJSON(@{@"token":job[@"token"],@"session":job[@"session"],@"images":images,@"created":@((long long)time(NULL))},request,error) || !HDFBSAttributes(request,0644,0,0,error))return NO;
     BOOL tweakDir=NO;if(![fm fileExistsAtPath:HDTweaksDirectory isDirectory:&tweakDir] || !tweakDir){if(error)*error=HDError(69,[@"Tweak loader directory not found: " stringByAppendingString:HDTweaksDirectory?:@"(jbroot unavailable)"]);return NO;}
+    if(!HDFBSDirectorySecure(HDTweaksDirectory,NO,error))return NO;
     NSString *dylib=[HDTweaksDirectory stringByAppendingPathComponent:[HDTweakName stringByAppendingString:@".dylib"]];
     NSString *filter=[HDTweaksDirectory stringByAppendingPathComponent:[HDTweakName stringByAppendingString:@".plist"]];
     // Copy bytes so even a source symlink produces a regular, independently removable dylib.

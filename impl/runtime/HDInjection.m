@@ -59,11 +59,11 @@ __attribute__((constructor)) static void HDInjectedEntry(void) {
         @autoreleasepool {
             NSString *bundleID=(__bridge NSString *)identifier;
             if(![bundleID.lastPathComponent isEqualToString:bundleID])return;
-            NSString *logical=[@"/var/mobile/Library/Caches/HeaderDump/requests" stringByAppendingPathComponent:[bundleID stringByAppendingString:@".json"]];
+            NSString *logical=[@(HD_REQUESTS_DIRECTORY) stringByAppendingPathComponent:[bundleID stringByAppendingString:@".json"]];
             const char *resolved=jbroot(logical.fileSystemRepresentation);
             if(!resolved || resolved[0]!='/')return;
             struct stat st;NSTimeInterval now=NSDate.date.timeIntervalSince1970;
-            if(lstat(resolved,&st)!=0 || !S_ISREG(st.st_mode))return;
+            if(lstat(resolved,&st)!=0 || !S_ISREG(st.st_mode) || st.st_uid!=0 || (st.st_mode&0022))return;
             NSTimeInterval fileAge=now-(NSTimeInterval)st.st_mtime;
             if(fileAge<0 || fileAge>=120)return;
             id request=HDReadJSON(@(resolved));

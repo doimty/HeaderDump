@@ -42,8 +42,8 @@ removed on failure.
 
 `--launcher auto|spawn|fbs` defaults to auto; a failed direct spawn falls back to
 FrontBoard for application executables. FrontBoard uses no debug environment:
-the supervisor writes a mobile-owned 0644 request under jbroot's
-`/var/mobile/Library/Caches/HeaderDump/requests/<bundleID>.json` (directory 0755),
+the supervisor writes a root-owned 0644 request under jbroot's
+`/usr/lib/hdump/requests/<bundleID>.json` (directory 0755),
 copies the runtime to `/Library/MobileSubstrate/DynamicLibraries/zzzHeaderDumpRuntime.dylib`
 and writes a bundle-only XML filter beside it (both 0644). The runtime uses
 `CFBundleGetIdentifier` and `jbroot()` to read its request, accepts it for less
@@ -53,6 +53,11 @@ using pinned directory descriptors, rejecting symlinks and special files. It als
 reads container progress while FrontBoard runs. The supervisor only launches and
 always removes the request and temporary tweak, including on launch errors, timeout or SIGINT/SIGTERM. Stale
 requests and `zzzHeaderDumpRuntime.*` are cleared before each FrontBoard job.
+Requests live in jbroot:/usr/lib/hdump/requests (root:wheel directory 0755, files 0644),
+so a mobile caller cannot redirect privileged writes through its cache directory.
+The injected library verifies root ownership and refuses writable request files.
+The supervisor also requires root-owned state/tweak directories without group/other
+write access; compatibility symlinks for the tweak directory remain supported.
 Only explicit extension launch refusal (RootHide rc=202, permission/format/platform
 refusal, or FrontBoard's unsupported appex launch) is reported as WARN/skipped.
 Plan mismatch, IPC, timeout, signals, output collection and header-manifest errors
