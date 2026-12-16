@@ -23,6 +23,11 @@ def require(condition: bool, message: str) -> None:
         raise SystemExit("package check: " + message)
 
 
+def ios_version(value: str) -> tuple[int, ...]:
+    require(re.fullmatch(r"\d+(?:\.\d+){0,2}", value) is not None, "Invalid deployment version: " + value)
+    return tuple((list(map(int, value.split("."))) + [0, 0])[:3])
+
+
 def signed_entitlements(binary: Path) -> dict:
     data = run("ldid", "-e", str(binary))
     start = data.find(b"<?xml")
@@ -37,6 +42,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("deb", type=Path)
     parser.add_argument("--report", type=Path)
+    parser.add_argument("--expected-commit", help="Require this clean HeaderDump source commit (full SHA)")
     args = parser.parse_args()
     deb = args.deb.resolve()
     require(deb.is_file(), f"Missing deb: {deb}")
@@ -83,8 +89,12 @@ def main() -> None:
                 platform = re.search(r"\bplatform\s+(\S+)", commands)
                 if platform:
                     require(platform[1].lower() in {"2", "ios"}, f"{name}/{arch} is not an iOS device binary")
+                    minimum = re.search(r"\bminos\s+(\S+)", commands)
                 else:
                     require("LC_VERSION_MIN_IPHONEOS" in commands, f"{name}/{arch} lacks an iOS deployment command")
+                    minimum = re.search(r"cmd LC_VERSION_MIN_IPHONEOS\s+cmdsize\s+\d+\s+version\s+(\S+)", commands)
+                require(minimum is not None and ios_version(minimum[1]) <= (15, 0, 0),
+                        f"{name}/{arch} requires an iOS version newer than 15.0")
                 require("LC_VERSION_MIN_MACOSX" not in commands, f"{name}/{arch} targets macOS")
                 entitlements = signed_entitlements(thin)
                 for key in ("platform-application", "com.apple.private.security.no-sandbox"):
@@ -98,7 +108,8 @@ def main() -> None:
                     for key in ("com.apple.frontboard.launchapplications", "com.apple.frontboard.debugapplications",
                                 "com.apple.springboard.launchapplications", "com.apple.backboardd.launchapplications"):
                         require(entitlements.get(key) is True, f"{name}/{arch} missing {key}")
-                slices[arch] = {"entitlements": entitlements, "linkedLibraries": links.splitlines()[1:]}
+                slices[arch] = {"entitlements": entitlements, "minimumIOS": minimum[1],
+                                "linkedLibraries": links.splitlines()[1:]}
                 print(f"Checked {relative} ({arch})")
             report["binaries"][name] = slices
         app = root / "Applications/HeaderDump.app"
@@ -114,6 +125,19 @@ def main() -> None:
         for icon in ("AppIcon60x60@2x.png", "AppIcon60x60@3x.png", "AppIcon83.5x83.5@2x.png"):
             require((app / icon).read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), f"Missing icon: {icon}")
         docs = root / "usr/share/doc/com.doimty.headerdump"
+        source = json.loads((docs / "build-info.json").read_text())
+        require(source.get("schemaVersion") == 1, "Unsupported build provenance schema")
+        require(source.get("repository") == "https://github.com/doimty/HeaderDump", "Wrong source repository")
+        require(re.fullmatch(r"[0-9a-f]{40}", source.get("commit", "")) is not None, "Missing source commit")
+        require(isinstance(source.get("dirty"), bool), "Missing source workspace status")
+        require(source.get("bundledIPSW") is True, "Release package must include ipsw")
+        for tool in ("clang", "swift", "go"):
+            require(isinstance(source.get("tools", {}).get(tool), str) and bool(source["tools"][tool]),
+                    "Missing build tool provenance: " + tool)
+        if args.expected_commit:
+            require(source["commit"] == args.expected_commit and source["dirty"] is False,
+                    "Package does not match the expected clean source commit")
+        report["source"] = source
         require("MIT License" in (docs / "LICENSE").read_text(), "Missing HeaderDump license")
         require("非官方声明" in (docs / "README.zh-CN.md").read_text(), "Missing Chinese usage/independent notice")
         require((docs / "ipsw.LICENSE").stat().st_size > 0, "Missing upstream license")
@@ -122,6 +146,7 @@ def main() -> None:
         require("Commit: e05f48de3c182ac51c37c738d63c195f949aafaf\n" in upstream, "Wrong ipsw source commit")
         require("Patches: exact-class-dump-arch, ios-flat-applepushservice\n" in upstream,
                 "Missing ipsw compatibility patch provenance")
+        report["ipswUpstream"] = upstream
         postinst = control / "postinst"
         require(bool(postinst.stat().st_mode & stat.S_IXUSR), "postinst is not executable")
         script = postinst.read_text()

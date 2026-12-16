@@ -10,7 +10,7 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 | 项目 | 已有源码/检查入口 | 完成所需的权威证据 | 当前状态 |
 | --- | --- | --- | --- |
 | RootHide 单 deb、app/hdump/runtime/ipsw 路径和包元数据 | `impl/scripts/package-local.sh`、DEBIAN、`check-package.py` | 对应提交 workflow 成功、deb 与 package-check.json | 待 CI |
-| 工具链/arm64e ABI/权限签名 | Apple clang/swiftc、两套 Makefile、逐架构 verifier | 编译日志、各 slice 的 iOS 平台/RootHide 链接/entitlements 检查通过 | 待 CI |
+| 工具链/arm64e ABI/权限签名 | Apple clang/swiftc、两套 Makefile、逐架构 verifier、build-info.json | 编译日志、各 slice 的 iOS 平台/最低版本/RootHide 链接/entitlements 检查通过，clean commit 与当前 SHA 一致 | 待 CI |
 | ipsw 固定版本 iOS arm64/cgo/签名、上游许可 | `build-ipsw.sh`，tag v3.1.600 + commit e05f48d；checked 精确架构/iOS framework 补丁 | iOS 构建通过、UPSTREAM commit/补丁声明、helper 在设备执行成功 | 文本补丁应用通过；待 CI/设备 |
 | 应用发现与 list apps JSON | CLI 含 jbroot 应用目录、Mach-O 加密检查 | 设备对比安装应用、版本/路径/可执行文件/cryptid | 待设备 |
 | list images 主程序、Framework、PlugIns、dylib | `HDumpModel.m` | 含扩展和内嵌框架的样本目录逐项对比 | 待设备 |
@@ -35,7 +35,7 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 SHA-256、`package-check.json`、失败步骤的完整日志。检查通过的 commit 必须覆盖拟合并代码。
 仅有 `codemagic.yaml`、GitHub 没有 check run、或 shell/YAML 语法通过都不构成 deb 产出证据。
 
-本次只读查看 GitHub：在 `d066174` 时 check-runs 返回 0；commit status 接口遇到 API 限流。
+本次只读查看 GitHub：在 `d066174`、`8bceb35` 时 check-runs 返回 0；commit status 接口遇到 API 限流。
 这些结果无法说明 Codemagic 是否已经运行，也无法替代该服务的 build 状态。
 
 截至 `eae2850` 的本机静态检查：diff、shell 与 workflow 内嵌脚本语法、Python AST、YAML、

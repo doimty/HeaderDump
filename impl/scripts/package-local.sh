@@ -60,7 +60,7 @@ build_native() { # output name, executable|dylib, sources...
       flags+=(-dynamiclib -Wl,-install_name,/usr/lib/hdump/libhdumpruntime.dylib -Wl,-not_for_dyld_shared_cache)
     fi
     "$CC" "${flags[@]}" -Icli -Iruntime -I"$ROOTHIDE_INC" \
-      -DTHEOS_PACKAGE_SCHEME_ROOTHIDE -fobjc-arc -fmodules -O2 -Wall -Wno-unused-function \
+      -DTHEOS_PACKAGE_SCHEME_ROOTHIDE -fobjc-arc -fblocks -fmodules -O2 -Wall -Wno-unused-function \
       "$@" -framework Foundation -lz -L"$ROOTHIDE_LIB" -lroothide \
       -o "$work/$name.$arch" >&2
     built+=("$work/$name.$arch")
@@ -93,6 +93,26 @@ documentation="$stage/usr/share/doc/com.doimty.headerdump"
 mkdir -p "$documentation"
 install -m 0644 "$impl/../LICENSE" "$documentation/LICENSE"
 install -m 0644 "$impl/../README.md" "$documentation/README.zh-CN.md"
+python3 - "$impl/.." "$documentation/build-info.json" "$CC" "$SWIFTC" "$BUNDLE_IPSW" <<'BUILD_INFO'
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+repository, destination, clang, swiftc, bundled = sys.argv[1:]
+def capture(*arguments):
+    return subprocess.check_output(arguments, cwd=repository, text=True).strip()
+
+commit = capture('git', 'rev-parse', 'HEAD')
+dirty = bool(capture('git', 'status', '--porcelain', '--untracked-files=normal'))
+tools = {'clang': capture(clang, '--version').splitlines()[0],
+         'swift': capture(swiftc, '--version').splitlines()[0]}
+if bundled == '1':
+    tools['go'] = capture('go', 'version')
+info = {'schemaVersion': 1, 'repository': 'https://github.com/doimty/HeaderDump',
+        'commit': commit, 'dirty': dirty, 'bundledIPSW': bundled == '1', 'tools': tools}
+Path(destination).write_text(json.dumps(info, ensure_ascii=False, indent=2) + '\n')
+BUILD_INFO
 if [ "$BUNDLE_IPSW" = 1 ]; then
   install -m 0755 third_party/ipsw/build/ipsw "$stage/usr/libexec/hdump/ipsw"
   "$LIPO" "$stage/usr/libexec/hdump/ipsw" -verify_arch arm64 >&2

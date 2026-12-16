@@ -99,7 +99,7 @@ hdump dump --mode ipsw com.example.app --decrypt -o /var/mobile/Documents/Header
 
 流程依次获取固定 RootHide 依赖、运行 Mac 主机上的头文件生成/类型解码/Mach-O/ZIP 回归检查、交叉编译固定 `blacktop/ipsw v3.1.600`、构建 app/CLI/runtime 并打包。helper 同时固定 commit，并应用精确架构匹配和 iOS framework 路径补丁，随包记录来源。arm64e ObjC 使用 `-fno-ptrauth-objc-class-ro`，Swift importer 传入相同选项。CLI/app/runtime 带 arm64 + arm64e；Go helper 为 iOS arm64。
 
-产物为 `out/com.doimty.headerdump_0.1.0_iphoneos-arm64e.deb`。**Check package** 拆分每个架构检查签名权限、RootHide 链接、iOS 平台、包信息与资源，不执行 iOS 二进制；`out/package-check.json` 保存逐架构结果和 deb SHA-256。CI 通过不能替代安装、注入、导出内容及 UI 真机验收。
+产物为 `out/com.doimty.headerdump_0.1.0_iphoneos-arm64e.deb`。**Check package** 拆分每个架构检查签名权限、RootHide 链接、iOS 平台/最低版本、包信息与资源，不执行 iOS 二进制；包内 `usr/share/doc/com.doimty.headerdump/build-info.json` 记录源码 commit、工作区状态及工具版本，CI 要求与当前干净提交一致。`out/package-check.json` 保存这些来源信息、逐架构结果和 deb SHA-256。CI 通过不能替代安装、注入、导出内容及 UI 真机验收。
 
 macOS 上的构建参数和 ipsw PATH 回退见 [docs/IPSW.md](docs/IPSW.md)。`BUNDLE_IPSW=0` 仅用于明确缺少 bundled helper 的构建：设备需自装兼容的 **iOS ipsw**，并让它位于 hdump 的绝对 PATH 目录（图形应用的 PATH 可能与终端不同）。正式 workflow 要求 helper 构建成功，不自动省略。
 

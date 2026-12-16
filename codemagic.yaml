@@ -61,7 +61,7 @@ workflows:
         script: |
           set -euo pipefail
           deb="$CM_BUILD_DIR/out/com.doimty.headerdump_0.1.0_iphoneos-arm64e.deb"
-          python3 impl/scripts/check-package.py "$deb" --report "$CM_BUILD_DIR/out/package-check.json"
+          python3 impl/scripts/check-package.py "$deb" --expected-commit "$(git rev-parse HEAD)" --report "$CM_BUILD_DIR/out/package-check.json"
     artifacts:
       - out/*.deb
       - out/package-check.json
