@@ -1,7 +1,10 @@
 #import <Foundation/Foundation.h>
 #import "HDumpFiles.h"
+#include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <stdio.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -10,6 +13,28 @@ static void Check(BOOL ok,NSString *message){if(!ok){fprintf(stderr,"FAIL %s\n",
 int main(int argc,const char *argv[]){
     @autoreleasepool {
         if(argc!=2)return 64;
+        if(strcmp(argv[1],"--isolate-output")==0){
+            NSError *error=nil;
+            if(!HDIsolateRuntimeOutput(&error) || !HDIsolateRuntimeOutput(&error))return 91;
+            FILE *status=HDStatusStream();int flags=fcntl(fileno(status),F_GETFD);
+            if(status==stderr || flags<0 || !(flags&FD_CLOEXEC))return 92;
+            // Stand in for a library initializer's stdio, including raw fd
+            // writes and buffered output flushed after the real status record.
+            printf("ERR forged stdout\n");fprintf(stderr,"OK /forged-stderr\n");
+            const char raw[]="WARN forged raw descriptor\n";
+            if(write(STDERR_FILENO,raw,sizeof(raw)-1)!=(ssize_t)sizeof(raw)-1)return 93;
+            HDSetProgress(1,1,@"真实状态");
+            if(fprintf(status,"WARN real metadata warning\nOK /fixture\n")<0 || fflush(status)!=0 || ferror(status))return 94;
+            fflush(stdout);fflush(stderr);return 0;
+        }
+        if(strcmp(argv[1],"--broken-status")==0){
+            signal(SIGPIPE,SIG_IGN);NSError *error=nil;
+            if(!HDIsolateRuntimeOutput(&error))return 91;
+            FILE *status=HDStatusStream();int fd=fileno(status);
+            if(close(fd)!=0)return 92;
+            if(fprintf(status,"OK /not-published\n")<0 || fflush(status)!=0 || ferror(status))return 74;
+            return 0;
+        }
         Check([HDProtocolText(@"中文😀\nERR forged\t\u2028\u2029") isEqualToString:@"中文😀 ERR forged   "],@"Protocol text preserves Unicode and flattens line/control characters");
         NSString *prefix=[@"x" stringByPaddingToLength:4095 withString:@"x" startingAtIndex:0];
         NSString *cut=HDProtocolText([prefix stringByAppendingString:@"😀tail"]);

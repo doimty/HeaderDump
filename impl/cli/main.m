@@ -30,7 +30,7 @@ static BOOL HDUsage(void) {
 }
 static int HDFail(NSError *error) {
     NSString *line=HDProtocolText(error.localizedDescription?:@"Unknown error");
-    fprintf(stderr,"ERR %s\n",line.UTF8String?:"Unknown error");return error.code>0&&error.code<256?(int)error.code:70;
+    fprintf(HDStatusStream(),"ERR %s\n",line.UTF8String?:"Unknown error");return error.code>0&&error.code<256?(int)error.code:70;
 }
 static BOOL HDPrintJSON(id object,NSError **error) {
     NSData *data=[NSJSONSerialization dataWithJSONObject:object options:NSJSONWritingPrettyPrinted|NSJSONWritingSortedKeys error:error];
@@ -149,8 +149,8 @@ static void HDReportRuntimeWarnings(NSArray *results){
         if(![result isKindOfClass:NSDictionary.class] || ![result[@"warnings"] isKindOfClass:NSArray.class])continue;
         for(id warning in result[@"warnings"]){
             if(![warning isKindOfClass:NSString.class])continue;
-            if(count++>=32){fprintf(stderr,"WARN Further runtime metadata warnings are recorded in summary.json\n");return;}
-            fprintf(stderr,"WARN %s: %s\n",HDProtocolText([result[@"image"] isKindOfClass:NSString.class]?[result[@"image"] lastPathComponent]:@"runtime").UTF8String,HDProtocolText(warning).UTF8String);
+            if(count++>=32){fprintf(HDStatusStream(),"WARN Further runtime metadata warnings are recorded in summary.json\n");return;}
+            fprintf(HDStatusStream(),"WARN %s: %s\n",HDProtocolText([result[@"image"] isKindOfClass:NSString.class]?[result[@"image"] lastPathComponent]:@"runtime").UTF8String,HDProtocolText(warning).UTF8String);
         }
     }
 }
@@ -189,13 +189,14 @@ static int HDDumpWorker(NSString *mode,NSString *target,NSString *output,NSMutab
                 // Only explicit platform launch refusal is partial success. Plan/IPC,
                 // filesystem, runtime and manifest failures must remain fatal.
                 if(!HDInjectionFailureMaySkipExtension(error) || [job[@"executable"] rangeOfString:@".appex/"].location==NSNotFound)return HDFail(error);
-                fprintf(stderr,"WARN skipped extension %s: %s; --mode ipsw can dump extensions\n",HDProtocolText([job[@"executable"] lastPathComponent]).UTF8String,HDProtocolText(error.localizedDescription?:@"failed").UTF8String);fflush(stderr);
+                fprintf(HDStatusStream(),"WARN skipped extension %s: %s; --mode ipsw can dump extensions\n",HDProtocolText([job[@"executable"] lastPathComponent]).UTF8String,HDProtocolText(error.localizedDescription?:@"failed").UTF8String);fflush(HDStatusStream());
                 [skipped addObject:@{@"executable":job[@"executable"],@"error":error.localizedDescription?:@"failed"}];error=nil;
             }else if(!HDInjectedResults(job,results,&error))return HDFail(error);
             HDSetProgress([job[@"base"] unsignedIntegerValue]+[job[@"requests"] count],requests.count,[job[@"executable"] lastPathComponent]);
         }
         if(!results.count)return HDFail(HDError(70,@"No image could be dumped."));
     }else{
+        if(!HDIsolateRuntimeOutput(&error))return HDFail(error);
         NSArray *summaries=HDDumpImages(requests,^(NSUInteger done,NSUInteger total,NSString *item){HDSetProgress(done,total,item);},&error);
         if(!summaries)return HDFail(error);[results addObjectsFromArray:summaries];
     }
@@ -208,9 +209,10 @@ static int HDDumpWorker(NSString *mode,NSString *target,NSString *output,NSMutab
         NSString *archive=nil;
         if(!HDWriteZipForDirectory(view,&archive,^BOOL{return HDInterrupted();},&error))
             return HDFail(HDInterrupted()?HDError(HDInterruptionStatus(),error.localizedDescription):error);
-        fprintf(stderr,"ARCHIVE %s\n",HDProtocolText(archive).UTF8String);
+        fprintf(HDStatusStream(),"ARCHIVE %s\n",HDProtocolText(archive).UTF8String);
     }
-    if(fprintf(stderr,"OK %s\n",HDProtocolText(HDRealPath(view)).UTF8String)<0 || fflush(stderr)!=0 || ferror(stderr))
+    FILE *status=HDStatusStream();
+    if(fprintf(status,"OK %s\n",HDProtocolText(HDRealPath(view)).UTF8String)<0 || fflush(status)!=0 || ferror(status))
         return HDFail(HDError(74,@"Exported files were retained, but the status output could not be written."));
     return 0;
 }

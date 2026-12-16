@@ -141,9 +141,35 @@ NSString *HDProtocolText(NSString *text) {
     }
     return line;
 }
+static FILE *hdStatusStream;
+static BOOL hdRuntimeOutputIsolated;
+FILE *HDStatusStream(void) {return hdStatusStream?:stderr;}
+BOOL HDIsolateRuntimeOutput(NSError **error) {
+    if(hdRuntimeOutputIsolated)return YES;
+    if(fflush(stdout)!=0 || fflush(stderr)!=0 || ferror(stdout) || ferror(stderr)){
+        if(error)*error=HDError(74,@"Cannot flush output before isolating runtime library logs.");return NO;
+    }
+    if(!hdStatusStream){
+        // fd 3 belongs to the supervisor IPC channel. This stream lives for the
+        // worker's lifetime and must not leak across a library's later exec.
+        int descriptor=fcntl(STDERR_FILENO,F_DUPFD_CLOEXEC,4);
+        if(descriptor<0){if(error)*error=HDError(74,@"Cannot preserve the runtime status channel.");return NO;}
+        hdStatusStream=fdopen(descriptor,"w");
+        if(!hdStatusStream){close(descriptor);if(error)*error=HDError(74,@"Cannot open the runtime status stream.");return NO;}
+    }
+    int sink=open("/dev/null",O_WRONLY|O_CLOEXEC);
+    if(sink>=0 && sink<=STDERR_FILENO){int high=fcntl(sink,F_DUPFD_CLOEXEC,4);close(sink);sink=high;}
+    BOOL ok=sink>=0 && dup2(sink,STDOUT_FILENO)>=0 && dup2(sink,STDERR_FILENO)>=0;
+    if(sink>=0)close(sink);
+    if(!ok){if(error)*error=HDError(74,@"Cannot isolate runtime library logs from export status.");return NO;}
+    // Keep the dedicated stream even on partial redirection failure, so HDFail
+    // can still reach the caller after stderr has been redirected.
+    hdRuntimeOutputIsolated=YES;return YES;
+}
 void HDSetProgress(NSUInteger done,NSUInteger total,NSString *item) {
     NSString *line=HDProtocolText(item);
-    fprintf(stderr,"PROGRESS %lu/%lu %s\n",(unsigned long)done,(unsigned long)total,line.UTF8String ?: ""); fflush(stderr);
+    FILE *status=HDStatusStream();
+    fprintf(status,"PROGRESS %lu/%lu %s\n",(unsigned long)done,(unsigned long)total,line.UTF8String ?: ""); fflush(status);
 }
 
 // Streaming ZIP32 (STORE, UTF-8 names, data descriptors). No dependency on an installed zip tool.

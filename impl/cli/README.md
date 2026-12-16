@@ -139,6 +139,12 @@ SIG_IGN/SA_NOCLDWAIT so worker/helper exit codes remain available to waitpid.
 Helper/injected spawns check pending cancellation before launching or retrying a
 persona, and automatic FrontBoard fallback is suppressed after cancellation. A
 helper finishing at the same time cannot replace an observed cancellation with 0.
+Local runtime workers preserve stderr as a dedicated close-on-exec status stream,
+then redirect ordinary stdout/stderr to /dev/null before dlopen. Target library
+initializers and background threads cannot accidentally turn their logs into
+PROGRESS/OK/ERR records or fill the app's stdout buffer. hdump progress, metadata
+warnings and final/error records keep the original status channel; its write
+failures remain errors. This redirection lasts until that worker exits.
 Worker IPC messages use nonblocking transfers with bounded completion after poll
 readiness. The re-exec channel is validated as a connected Unix stream at fd 3,
 uses a UUID session seed, and becomes close-on-exec before any target/helper spawn.

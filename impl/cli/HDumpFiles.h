@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#include <stdio.h>
 #include <sys/types.h>
 
 NS_ASSUME_NONNULL_BEGIN
@@ -21,5 +22,9 @@ id _Nullable HDReadJSONWithLimit(NSString *path, NSUInteger limit, NSError **err
 typedef BOOL (^HDArchiveCancellation)(void);
 BOOL HDWriteZipForDirectory(NSString *directory, NSString *_Nullable *_Nullable zipPath, HDArchiveCancellation _Nullable cancelled, NSError **error);
 NSString *HDProtocolText(NSString *text);
+FILE *HDStatusStream(void);
+// Local runtime workers keep their original status channel while target library
+// initializers and threads use stdout/stderr redirected to /dev/null until exit.
+BOOL HDIsolateRuntimeOutput(NSError **error);
 void HDSetProgress(NSUInteger done, NSUInteger total, NSString *item);
 NS_ASSUME_NONNULL_END

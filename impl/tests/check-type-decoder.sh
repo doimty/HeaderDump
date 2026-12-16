@@ -43,3 +43,17 @@ env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
   -I"$impl/tests/host" -I"$impl/cli" "$impl/tests/JSONFileTests.m" "$impl/cli/HDumpFiles.m" \
   -framework Foundation -lz -o "$work/check-json"
 "$work/check-json" "$work/json-fixtures"
+"$work/check-json" --isolate-output > "$work/runtime-stdout.txt" 2> "$work/runtime-status.txt"
+python3 - "$work/runtime-stdout.txt" "$work/runtime-status.txt" <<'CHECK_RUNTIME_OUTPUT'
+from pathlib import Path
+import sys
+assert Path(sys.argv[1]).read_bytes() == b'', 'Runtime library stdout reached the caller'
+assert Path(sys.argv[2]).read_text() == 'PROGRESS 1/1 真实状态\nWARN real metadata warning\nOK /fixture\n', 'Runtime logs polluted the dedicated status stream'
+print('Runtime output isolation: passed')
+CHECK_RUNTIME_OUTPUT
+if "$work/check-json" --broken-status > "$work/broken-stdout.txt" 2> "$work/broken-status.txt"; then
+  echo 'Runtime status write failure was accepted' >&2; exit 1
+else
+  result=$?
+  [ "$result" -eq 74 ] || { echo "Unexpected runtime status failure code: $result" >&2; exit 1; }
+fi
