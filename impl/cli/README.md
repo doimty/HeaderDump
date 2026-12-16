@@ -108,6 +108,10 @@ uses a UUID session seed, and becomes close-on-exec before any target/helper spa
 Each request includes a SHA-256 digest of its canonical job JSON. The supervisor
 compares it with its original plan before launching; changed/reordered app images
 fail explicitly. Image enumeration is sorted and bounded across recursive levels.
+Application image enumeration reports unreadable/changed directories and depth/image
+limits as errors, so an incomplete inventory cannot become a successful export plan.
+Absent optional Frameworks/PlugIns directories are allowed; a missing/invalid main
+executable is rejected before collecting dependent images.
 Runtime summaries include each requested path and a generated-header manifest.
 After injection the worker checks image order/identity, header counts, unique safe
 filenames and the presence/ownership of every nonempty .h before accepting success.

@@ -39,6 +39,7 @@
 - ipsw RootHide 权限：对照官方 Developer/entitlements.md，补齐 helper 缺失的 AppBundles/AppDataContainers 两项存储权限；app/CLI/runtime 已有相同权限。package verifier 将两项加入四组件逐架构断言，IPSW 文档链接来源。顺带确认官方 roothide.md 说明安装/加载时自动创建 .jbroot 链接，当前相对库 load path 与固定 tbd 一致，不添加手工链接。仅 plist/Python AST/diff 静态检查，签名与权限效果待 CI/设备。
 - UIKit 列表解析：应用/应用映像/系统映像 JSON 在后台解码，应用过滤（含真实路径）与名称排序一并离开主线程，完成/错误统一回主线程交给现有控制器，避免大目录返回时阻塞滚动/搜索。保持列表 JSON 和输出上限不变。仅 Swift 调用链和 diff 静态检查；不为低影响可逆 UI 调度改动新增镜像实现测试，Apple 编译和交互仍待 CI/设备。
 - runtime opaque 值：直接/数组形式的聚合在没有完整布局时，ivar/属性类型改为附带原 tag 注释的 void * 并警告，不输出无法编译的不完整值声明；合法 opaque 指针和已经发现完整定义的值不受影响，嵌套结构体仍由既有依赖处理决定。Mac decoder fixture 将上述路径加入断言和实际生成头文件 clang 入口。仅源码/脚本/diff 静态检查，fixture 未执行。
+- CLI 应用映像枚举：读取目录失败、枚举中条目变化、超过递归/4096 映像限制明确 ERR，不再静默产出残缺计划；正常缺少可选 Frameworks/PlugIns 仍可列主程序，主程序无效/消失则失败。HDImagesForApp 新错误参数贯通 list/dump/所属宿主解析。现有 Mac inspector fixture 增加 app/framework/appex/顶层与扩展 dylib 宿主、目录类型失败、深度/数量限制、缺失主程序样本；仅源码/调用链、shell/diff 静态检查，fixture 尚未执行。
 
 ## feat/v0.1 接续（2026-12-16）
 - 已 fetch 并切到 `feat/v0.1`（接续基线 `15f9885`，57 文件），通读现有 app、CLI、runtime、ipsw、打包与 workflow；没有从零重建。后续逐模块提交并 push 此分支，非 force-push；功能闭环且 Codemagic 产出并检查 deb 后才考虑合 main，合前另记证据。补充材料已从 `origin/main:docs/MATERIALS.md` 读取。

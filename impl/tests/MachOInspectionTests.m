@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 // Host fixtures use real files and the production inspector. Only filesystem-view
 // translation and device subtype selection are substituted; no iOS binary is run.
@@ -45,6 +46,55 @@ static void Reject(NSData *data,NSString *path,NSString *reason) {
     uint32_t type=99,crypt=99;NSError *error=nil;
     Check(!HDInspectMachO(path,&type,&crypt,&error),reason);
     Check(type==0 && crypt==0 && error.code==65,@"Malformed metadata fails closed");
+}
+static NSString *Directory(NSString *root,NSString *leaf){
+    NSString *path=[root stringByAppendingPathComponent:leaf];
+    Check([NSFileManager.defaultManager createDirectoryAtPath:path withIntermediateDirectories:YES attributes:nil error:nil],@"Create application image fixture");return path;
+}
+static void CheckAppImages(NSString *root){
+    NSFileManager *fm=NSFileManager.defaultManager;
+    HDumpApp *app=[HDumpApp new];app.path=[NSURL fileURLWithPath:Directory(root,@"Fixture.app")].URLByResolvingSymlinksInPath.path;app.executable=[app.path stringByAppendingPathComponent:@"Fixture"];
+    Check([Thin(CPU_SUBTYPE_ARM64_ALL,0) writeToFile:app.executable atomically:YES],@"Write app main fixture");
+    NSError *error=nil;NSArray<HDumpImage *> *images=HDImagesForApp(app,&error);
+    Check(images.count==1 && error==nil && [images[0].hostExecutable isEqualToString:app.executable],@"Absent optional directories retain main executable");
+    NSString *frameworks=Directory(app.path,@"Frameworks");
+    NSString *framework=Directory(frameworks,@"Library.framework");
+    Check([Thin(CPU_SUBTYPE_ARM64_ALL,0) writeToFile:[framework stringByAppendingPathComponent:@"Library"] atomically:YES],@"Write framework fixture");
+    NSString *extension=Directory(app.path,@"PlugIns/Widget.appex");
+    NSString *extensionMain=[extension stringByAppendingPathComponent:@"Widget"];
+    Check([@{@"CFBundleExecutable":@"Widget"} writeToFile:[extension stringByAppendingPathComponent:@"Info.plist"] atomically:YES],@"Write extension info fixture");
+    Check([Thin(CPU_SUBTYPE_ARM64_ALL,0) writeToFile:extensionMain atomically:YES],@"Write extension main fixture");
+    NSString *extensionFrameworks=Directory(extension,@"Frameworks");
+    NSString *extensionLibrary=[extensionFrameworks stringByAppendingPathComponent:@"Support.dylib"];
+    Check([Thin(CPU_SUBTYPE_ARM64_ALL,0) writeToFile:extensionLibrary atomically:YES],@"Write extension library fixture");
+    Check([Thin(CPU_SUBTYPE_ARM64_ALL,0) writeToFile:[app.path stringByAppendingPathComponent:@"Top.dylib"] atomically:YES],@"Write top-level library fixture");
+    error=nil;images=HDImagesForApp(app,&error);
+    Check(images.count==5 && error==nil,@"Complete app/framework/extension/dylib inventory");
+    for(HDumpImage *image in images){
+        BOOL extensionImage=[image.path hasPrefix:[extension stringByAppendingString:@"/"]];
+        Check([image.hostExecutable isEqualToString:(extensionImage?extensionMain:app.executable)],@"Each image keeps the correct application or extension host");
+    }
+    Check([fm removeItemAtPath:frameworks error:nil],@"Remove framework fixture");
+    Check([@"not a directory" writeToFile:frameworks atomically:YES encoding:NSUTF8StringEncoding error:nil],@"Replace optional framework directory with a file");
+    error=nil;Check(HDImagesForApp(app,&error)==nil && error.code==74,@"Directory failures cannot return a successful partial list");
+    Check([fm removeItemAtPath:frameworks error:nil],@"Remove non-directory fixture");
+    NSString *nested=Directory(app.path,@"Frameworks");
+    for(int i=0;i<11;i++)nested=Directory(nested,@"Nested");
+    error=nil;Check(HDImagesForApp(app,&error)==nil && error.code==65,@"Depth limit reports an incomplete inventory instead of truncating");
+    Check([fm removeItemAtPath:frameworks error:nil],@"Remove nested fixture");
+    Check([fm removeItemAtPath:[app.path stringByAppendingPathComponent:@"PlugIns"] error:nil] && [fm removeItemAtPath:[app.path stringByAppendingPathComponent:@"Top.dylib"] error:nil],@"Remove other images before checking the precise inventory limit");
+    frameworks=Directory(app.path,@"Frameworks");
+    NSData *binary=Thin(CPU_SUBTYPE_ARM64_ALL,0);
+    for(unsigned i=0;i<4095;i++){
+        NSString *leaf=[NSString stringWithFormat:@"Library-%04u.dylib",i];
+        Check([binary writeToFile:[frameworks stringByAppendingPathComponent:leaf] atomically:NO],@"Write inventory limit fixture");
+    }
+    error=nil;images=HDImagesForApp(app,&error);
+    Check(images.count==4096 && error==nil,@"Exactly 4096 images are accepted");
+    Check([binary writeToFile:[frameworks stringByAppendingPathComponent:@"Overflow.dylib"] atomically:NO],@"Write one additional image");
+    error=nil;Check(HDImagesForApp(app,&error)==nil && error.code==65 && [error.localizedDescription containsString:@"4096"],@"Image limit reports an error before publishing a truncated plan");
+    Check([fm removeItemAtPath:frameworks error:nil] && [fm removeItemAtPath:app.executable error:nil],@"Remove limit and main fixtures");
+    error=nil;Check(HDImagesForApp(app,&error)==nil && error.code==65,@"Missing main cannot turn frameworks into the main image");
 }
 int main(void) {
     @autoreleasepool {
@@ -87,6 +137,7 @@ int main(void) {
             Check(!HDInspectMachO(root,NULL,NULL,NULL),@"Reject directory input");
             NSString *fifo=[root stringByAppendingPathComponent:@"fifo"];
             Check(mkfifo(fifo.fileSystemRepresentation,0600)==0 && !HDInspectMachO(fifo,NULL,NULL,NULL),@"Reject FIFO without blocking");
+            CheckAppImages(root);
         } @finally {[NSFileManager.defaultManager removeItemAtPath:root error:nil];}
         fprintf(stderr,"Mach-O inspector: %s (%lu failures)\n",failures?"FAILED":"passed",(unsigned long)failures);
         return failures?1:0;

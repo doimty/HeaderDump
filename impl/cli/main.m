@@ -49,7 +49,7 @@ static NSString *HDEnclosingApp(NSString *path) {
 static NSArray<HDumpImage *> *HDTargetImages(NSString *target,BOOL *cache,NSError **error) {
     *cache=NO;
     HDumpApp *app=HDResolveApp(target,NULL);
-    if(app)return HDImagesForApp(app);
+    if(app)return HDImagesForApp(app,error);
     NSString *path=target;
     if([path.pathExtension.lowercaseString isEqualToString:@"framework"] || [path.pathExtension.lowercaseString isEqualToString:@"appex"]){
         NSString *bundle=path;
@@ -73,7 +73,7 @@ static NSArray<HDumpImage *> *HDTargetImages(NSString *target,BOOL *cache,NSErro
     else if(disk){
         NSString *container=HDEnclosingApp(path);
         HDumpApp *owner=container?HDResolveApp(container,NULL):nil;
-        if(owner){for(HDumpImage *candidate in HDImagesForApp(owner))if([candidate.path isEqualToString:image.path]){image.hostExecutable=candidate.hostExecutable;break;}}
+        if(owner){NSArray *owned=HDImagesForApp(owner,error);if(!owned)return nil;for(HDumpImage *candidate in owned)if([candidate.path isEqualToString:image.path]){image.hostExecutable=candidate.hostExecutable;break;}}
     }
     return @[image];
 }
