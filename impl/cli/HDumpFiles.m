@@ -179,11 +179,19 @@ BOOL HDWriteZipForDirectory(NSString *directory,NSString **zipPath,HDArchiveCanc
         struct stat opened;
         if(fstat(in,&opened)!=0 || !S_ISREG(opened.st_mode) || opened.st_dev!=st.st_dev || opened.st_ino!=st.st_ino || opened.st_size!=st.st_size){close(in);failure=@"Archive input changed.";break;}
         BOOL ok=HDLE(out,0x04034b50,4)&&HDLE(out,20,2)&&HDLE(out,0x808,2)&&HDLE(out,0,2)&&HDLE(out,0,2)&&HDLE(out,33,2)&&HDLE(out,0,4)&&HDLE(out,0,4)&&HDLE(out,0,4)&&HDLE(out,(uint32_t)name.length,2)&&HDLE(out,0,2)&&HDPut(out,name.bytes,name.length);
-        uint8_t buffer[65536];uint64_t size=0;uLong crc=crc32(0,Z_NULL,0);
-        while(ok){
+        uint8_t buffer[65536];uint64_t size=0,expected=(uint64_t)opened.st_size;uLong crc=crc32(0,Z_NULL,0);
+        // Archive only the snapshot observed at open. A growing input must fail
+        // without consuming newly appended bytes up to the ZIP32/deadline limit.
+        while(ok && size<expected){
             if(cancelled && cancelled()){interrupted=YES;ok=NO;break;}
-            ssize_t n=read(in,buffer,sizeof buffer);if(n<0&&errno==EINTR)continue;if(n<0){ok=NO;break;}if(n==0)break;
-            size+=(uint64_t)n;if(size>UINT32_MAX){ok=NO;break;}crc=crc32(crc,buffer,(uInt)n);ok=HDPut(out,buffer,(size_t)n);
+            ssize_t n=read(in,buffer,(size_t)MIN((uint64_t)sizeof(buffer),expected-size));
+            if(n<0 && errno==EINTR)continue;if(n<=0){ok=NO;break;}
+            size+=(uint64_t)n;crc=crc32(crc,buffer,(uInt)n);ok=HDPut(out,buffer,(size_t)n);
+        }
+        if(ok){
+            char extra;ssize_t count;do{count=read(in,&extra,1);}while(count<0 && errno==EINTR);
+            struct stat finished;
+            ok=count==0 && fstat(in,&finished)==0 && finished.st_size==opened.st_size;
         }
         close(in);
         ok=ok&&size==(uint64_t)st.st_size&&HDLE(out,0x08074b50,4)&&HDLE(out,(uint32_t)crc,4)&&HDLE(out,(uint32_t)size,4)&&HDLE(out,(uint32_t)size,4);

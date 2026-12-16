@@ -98,7 +98,9 @@ SC_Info copy and page writes, and before executable mapping/decryption. It canno
 interrupt a kernel call already in progress; normal cancellation unwinds the private
 staging tree and removes an incomplete decrypted copy.
 ZIP creation enumerates input incrementally, reports enumeration failures, and checks
-cancellation between files and read chunks. Cancelled archives remove their temporary
+cancellation between files and read chunks. Each input is copied only to its observed
+size; early EOF, extra bytes or a changed final size fail without following a growing file.
+Cancelled archives remove their temporary
 file and return 143; generated headers remain available for inspection.
 After all metadata jobs complete, the worker requests a checked finalization transition.
 Summary/ZIP writing then has its own 300-second supervisor deadline, so time spent

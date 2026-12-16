@@ -1,5 +1,7 @@
 #import <Foundation/Foundation.h>
 #import "HDumpFiles.h"
+#include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -48,6 +50,28 @@ int main(int argc,const char *argv[]) {
         NSString *special=Directory(root,@"Special");
         Check(mkfifo([special stringByAppendingPathComponent:@"Pipe"].fileSystemRepresentation,0600)==0,@"Create FIFO fixture");error=nil;
         Check(!HDWriteZipForDirectory(special,NULL,nil,&error) && error.code==74,@"Reject FIFO without blocking");CheckNoArchive(special);
+
+        NSString *growing=Directory(root,@"Growing");
+        NSString *growingFile=[growing stringByAppendingPathComponent:@"Changing.h"];
+        Check([large writeToFile:growingFile atomically:YES],@"Write growing input");
+        int append=open(growingFile.fileSystemRepresentation,O_WRONLY|O_APPEND);
+        Check(append>=0,@"Open append fixture");
+        __block NSUInteger growthChecks=0;error=nil;
+        BOOL grew=HDWriteZipForDirectory(growing,NULL,^BOOL{
+            // Append faster than the reader can consume, with a cancellation cap
+            // so a regressed EOF-following loop cannot stall the CI fixture.
+            if(++growthChecks>=16)return YES;
+            const uint8_t *bytes=large.bytes;NSUInteger remaining=large.length;
+            while(append>=0 && remaining){
+                ssize_t count=write(append,bytes,remaining);
+                if(count<0 && errno==EINTR)continue;
+                if(count<=0){Check(NO,@"Grow archive input");break;}
+                bytes+=count;remaining-=(NSUInteger)count;
+            }
+            return NO;
+        },&error);
+        if(append>=0)close(append);
+        Check(!grew && error.code==74 && growthChecks<16,@"Growing input fails before cancellation instead of following appended bytes");CheckNoArchive(growing);
 
         NSString *cancelled=Directory(root,@"Cancelled");
         NSString *header=[cancelled stringByAppendingPathComponent:@"Large.h"];
