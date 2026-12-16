@@ -103,7 +103,38 @@ static BOOL HDInjectedResults(NSDictionary *job,NSMutableArray *results,NSError 
         if(error)*error=HDError(70,@"Injected runtime exited without a valid completion marker. Check Dopamine's injection hook and library signature.");return NO;
     }
     if(![marker[@"ok"] isKindOfClass:NSNumber.class] || ![marker[@"ok"] boolValue] || ![summary[@"ok"] isKindOfClass:NSNumber.class] || ![summary[@"ok"] boolValue] || ![summary[@"images"] isKindOfClass:NSArray.class] || [summary[@"images"] count]!=[job[@"requests"] count]){if(error)*error=HDError(70,[summary[@"error"] isKindOfClass:NSString.class]?summary[@"error"]:@"Runtime failed.");return NO;}
+    for(NSUInteger i=0;i<[job[@"requests"] count];i++){
+        NSDictionary *request=job[@"requests"][i];id image=summary[@"images"][i];
+        if(![image isKindOfClass:NSDictionary.class] || ![image[@"requestedPath"] isEqual:request[@"path"]] || ![image[@"files"] isKindOfClass:NSArray.class] || ![image[@"headers"] isKindOfClass:NSNumber.class]){
+            if(error)*error=HDError(70,@"Runtime summary does not match the requested image plan.");return NO;
+        }
+        NSArray *files=image[@"files"];
+        if(!files.count || files.count>1000000 || [image[@"headers"] unsignedIntegerValue]!=files.count || [NSSet setWithArray:files].count!=files.count){
+            if(error)*error=HDError(70,@"Runtime summary has an invalid header manifest.");return NO;
+        }
+        int directory=open(HDHostPath(request[@"output"]).fileSystemRepresentation,O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW);
+        if(directory<0){if(error)*error=HDError(74,@"Runtime output directory is missing or inaccessible.");return NO;}
+        BOOL valid=YES;
+        for(id file in files){
+            if(![file isKindOfClass:NSString.class] || ![file isEqual:[file lastPathComponent]] || ![[file pathExtension] isEqualToString:@"h"]){valid=NO;break;}
+            struct stat st;
+            if(fstatat(directory,[file fileSystemRepresentation],&st,AT_SYMLINK_NOFOLLOW)!=0 || !S_ISREG(st.st_mode) || st.st_size<=0 || st.st_uid!=HD_MOBILE_UID || st.st_gid!=HD_MOBILE_GID){valid=NO;break;}
+        }
+        close(directory);
+        if(!valid){if(error)*error=HDError(74,@"Runtime header manifest references a missing, empty, unsafe, or incorrectly owned file.");return NO;}
+    }
     [results addObjectsFromArray:summary[@"images"]];return YES;
+}
+static void HDReportRuntimeWarnings(NSArray *results){
+    NSUInteger count=0;
+    for(id result in results){
+        if(![result isKindOfClass:NSDictionary.class] || ![result[@"warnings"] isKindOfClass:NSArray.class])continue;
+        for(id warning in result[@"warnings"]){
+            if(![warning isKindOfClass:NSString.class])continue;
+            if(count++>=32){fprintf(stderr,"WARN Further runtime metadata warnings are recorded in summary.json\n");return;}
+            fprintf(stderr,"WARN %s: %s\n",HDProtocolText([result[@"image"] isKindOfClass:NSString.class]?[result[@"image"] lastPathComponent]:@"runtime").UTF8String,HDProtocolText(warning).UTF8String);
+        }
+    }
 }
 static int HDDumpWorker(NSString *mode,NSString *target,NSString *output,NSMutableArray *requests,NSArray *jobs,NSString *cachePath,NSString *searchPath,BOOL zip,BOOL decrypt,int channel) {
     NSError *error=nil;
@@ -140,6 +171,7 @@ static int HDDumpWorker(NSString *mode,NSString *target,NSString *output,NSMutab
         NSArray *summaries=HDDumpImages(requests,^(NSUInteger done,NSUInteger total,NSString *item){HDSetProgress(done,total,item);},&error);
         if(!summaries)return HDFail(error);[results addObjectsFromArray:summaries];
     }
+    if([mode isEqualToString:@"runtime"])HDReportRuntimeWarnings(results);
     NSMutableDictionary *summary=[@{@"version":@HD_VERSION,@"mode":mode,@"target":target,@"output":HDRealPath(view),@"images":results,@"ok":@YES} mutableCopy];
     if(skipped.count)summary[@"skipped"]=skipped;
     if(!HDWriteJSON(summary,[view stringByAppendingPathComponent:@"summary.json"],&error))return HDFail(error);

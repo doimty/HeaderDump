@@ -67,6 +67,11 @@ existing archives are never overwritten. Partial output is retained on failure.
 The UIKit bridge optionally supplies a socket on stdin with `HDUMP_CANCEL_STDIN=1`.
 Only the supervisor monitors it; a byte or disconnection requests the same cleanup as
 SIGTERM. Terminal invocations keep their existing stdin/signal behavior.
+Runtime summaries include each requested path and a generated-header manifest.
+After injection the worker checks image order/identity, header counts, unique safe
+filenames and the presence/ownership of every nonempty .h before accepting success.
+Bounded `WARN` lines surface metadata limitations to the UI; summary.json keeps the
+complete warning list. Class/protocol headers import their adopted protocol files.
 
 Device validation is required for Dopamine/RootHide injection and persona support.
 `hdump list system [--json]` lists shared-cache images and system frameworks/libraries,

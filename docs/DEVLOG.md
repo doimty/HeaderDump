@@ -4,6 +4,7 @@
 - CLI：系统目录短名称解析后重新检查磁盘 Mach-O，避免 ipsw 把磁盘专属 dylib 误作共享缓存输入。为本地系统镜像 runtime worker 增加 supervisor 的 30 秒 watchdog，并让 worker 独立进程组；先 SIGTERM、一秒后杀进程组，超时返回 124。修正 IPC 关闭后 busy loop/无期限 wait 路径。复核调用签名和进程创建错误处理，通过 diff 检查；未运行构建或设备代码。
 - UIKit 文件交互：活动输出路径按真实路径比较，所有分享入口（含直接点 ZIP 和预览页按钮）统一检查，菜单同步禁用；归档结果返回时再次检查，失败时清理临时分享目录，拒绝特殊文件/符号链接。历史输出根路径和重复目录去重；预览通过 FileHandle 最多读取 8 MiB + 1，避免大小检查后文件增长造成无界读取。新增中英提示，静态检查通过，界面/分享仍待设备验收。
 - runtime 结构体定义：保留字段类型模型，按值依赖生成聚合定义，使“先出现不完整类型、稍后得到布局”的嵌套结构体可以正确声明。指针只需前向声明；非法按值递归、缺失布局和过深依赖改为带原因的 void * 并加入 summary 警告。只有 qualifier 的截断编码也会告警。扩展 Mac CI 用例覆盖延迟定义、opaque 值、循环值和正常指针递归；本机仅源码/语法复核，未执行回归程序。
+- runtime 完成协议：每镜像 summary 记录原请求路径和 .h 文件清单；worker 在接受注入结果前核对顺序/身份、数量、唯一安全文件名、实际普通文件及 mobile:mobile 归属，缺失/空文件返回 ERR。元数据警告以有界 WARN 进入 UI（完整内容保留 summary）；类和协议头文件显式导入 adopted/parent protocol 文件。dlopen 的临时 assertion handler 以 finally 恢复。静态审查完成，注入与头文件语义仍待 CI/设备验证。
 
 ## feat/v0.1 接续（2026-12-16）
 - 已 fetch 并切到 `feat/v0.1`（接续基线 `15f9885`，57 文件），通读现有 app、CLI、runtime、ipsw、打包与 workflow；没有从零重建。后续逐模块提交并 push 此分支，非 force-push；功能闭环且 Codemagic 产出并检查 deb 后才考虑合 main，合前另记证据。补充材料已从 `origin/main:docs/MATERIALS.md` 读取。

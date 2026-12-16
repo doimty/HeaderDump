@@ -122,7 +122,9 @@ static void HDCollectProtocol(Protocol *p,NSMutableDictionary *all,NSUInteger de
 static NSString *HDProtocolHeader(Protocol *p,HDTypeDecoder *decoder) {
     unsigned count=0;Protocol *__unsafe_unretained *parents=protocol_copyProtocolList(p,&count);
     NSArray *adopt=HDAdoptions(parents,count);free(parents);
-    NSMutableString *out=[NSMutableString stringWithFormat:@"@protocol %@%@\n",HDString(protocol_getName(p)),HDAdoptString(adopt)];
+    NSMutableString *out=[NSMutableString string];
+    for(NSString *parent in adopt)[out appendFormat:@"#import \"%@-Protocol.h\"\n",parent];
+    [out appendFormat:@"@protocol %@%@\n",HDString(protocol_getName(p)),HDAdoptString(adopt)];
     for(int required=1;required>=0;required--){
         [out appendString:required?@"@required\n":@"@optional\n"];
         for(unsigned instance=0;instance<2;instance++){
@@ -147,6 +149,7 @@ static NSString *HDClassHeader(Class cls,HDTypeDecoder *decoder,NSMutableDiction
     unsigned count=0;Protocol *__unsafe_unretained *ps=class_copyProtocolList(cls,&count);
     NSArray *adopt=HDAdoptions(ps,count);
     for(unsigned i=0;ps && i<MIN(count,65536u);i++)HDCollectProtocol(ps[i],protocols,0);free(ps);
+    for(NSString *protocol in adopt)[out appendFormat:@"#import \"%@-Protocol.h\"\n",protocol];
     [out appendFormat:@"@interface %@%@%@\n",name,superClass?[NSString stringWithFormat:@" : %@",superName]:@"",HDAdoptString(adopt)];
     Ivar *ivars=class_copyIvarList(cls,&count);
     if(ivars && count)[out appendString:@"{\n@protected\n"];
@@ -227,5 +230,6 @@ NSDictionary *HDGenerateHeaders(NSString *image,NSString *directory,NSError **er
         if(![text writeToFile:[directory stringByAppendingPathComponent:file] atomically:YES encoding:NSUTF8StringEncoding error:error])return nil;
     }
     if(![[decoder structureHeader] writeToFile:[directory stringByAppendingPathComponent:structs] atomically:YES encoding:NSUTF8StringEncoding error:error])return nil;
-    return @{@"image":image,@"classes":@(classes.count),@"protocols":@(processed.count),@"headers":@(bodies.count+1),@"skippedSwiftOrInvalid":skipped,@"warnings":[NSOrderedSet orderedSetWithArray:decoder.warnings].array};
+    NSMutableArray *files=[[bodies.allKeys sortedArrayUsingSelector:@selector(compare:)] mutableCopy];[files addObject:structs];
+    return @{@"image":image,@"classes":@(classes.count),@"protocols":@(processed.count),@"headers":@(files.count),@"files":files,@"skippedSwiftOrInvalid":skipped,@"warnings":[NSOrderedSet orderedSetWithArray:decoder.warnings].array};
 }

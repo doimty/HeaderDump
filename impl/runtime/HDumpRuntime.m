@@ -21,8 +21,9 @@
 static void *HDOpenLenient(const char *path) {
     NSMutableDictionary *thread=NSThread.currentThread.threadDictionary;id previous=thread[NSAssertionHandlerKey];
     thread[NSAssertionHandlerKey]=[HDLenientAssertionHandler new];
-    void *handle=dlopen(path,RTLD_NOW|RTLD_LOCAL);
-    if(previous)thread[NSAssertionHandlerKey]=previous;else [thread removeObjectForKey:NSAssertionHandlerKey];
+    void *handle=NULL;
+    @try{handle=dlopen(path,RTLD_NOW|RTLD_LOCAL);}
+    @finally{if(previous)thread[NSAssertionHandlerKey]=previous;else [thread removeObjectForKey:NSAssertionHandlerKey];}
     return handle;
 }
 static NSString *HDLoadedImage(NSString *requested) {
@@ -53,7 +54,8 @@ NSArray<NSDictionary *> *HDDumpImages(NSArray<NSDictionary *> *requests,HDProgre
                 if(!loaded){if(error)*error=HDError(69,[NSString stringWithFormat:@"Loaded image not registered with dyld: %@",path]);return nil;}
             }
             NSDictionary *result=HDGenerateHeaders(loaded,HDHostPath(directory),error);if(!result)return nil;
-            [results addObject:result];if(progress)progress(results.count,requests.count,path.lastPathComponent);
+            NSMutableDictionary *summary=[result mutableCopy];summary[@"requestedPath"]=path;
+            [results addObject:summary];if(progress)progress(results.count,requests.count,path.lastPathComponent);
         }
     }
     return results;
