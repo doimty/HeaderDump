@@ -28,7 +28,7 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 | ZIP 归档格式和取消清理 | Mac CI production writer fixture + Python zipfile | 中文/嵌套/空/多块输入 CRC/字节、拒绝链接/FIFO、防覆盖、取消不发布归档且保留头文件 | 用例已写，未运行 |
 | PROGRESS/OK/ERR、超时/信号/取消 | CLI 协议、30s metadata/300s 收尾等待、有界 helper 诊断、Mac supervisor fixture、UI socket | host 握手/正常 EOF/报错关闭/断连停滞/截断协议/watchdog/噪声 pipe 回归；设备直接启动/FBS/ipsw 进度、stdout 写失败返回 74、FBS 超时且容器不完整仍返回 124、具体错误、超时/停止清理和非零退出 | 用例已写，待 CI/设备 |
 | 原生中文 UI、四个 Tab、浅/深、Dynamic Type、44pt、对比度 | UIKit、Theme、zh-Hans/en，无 SwiftUI/等宽字体 | iPhone14,3 iOS15.1.1 截图/操作、VoiceOver、大字体、按压反馈/对齐 | 待设备；文案键静态一致 |
-| 已导出预览/ZIP 分享/Filza/删除/设置 | UIKit controllers，扫描中刷新合并/部分读取失败 footer、目录分享新快照 | .h 比例字体高亮、分享有效 ZIP、删除子文件后分享父目录不含旧文件、Filza 真路径、活动任务保护、自定义路径；扫描时切换输出根/导出完成后新结果可见，历史根错误可见 | 待设备 |
+| 已导出预览/ZIP 分享/Filza/删除/设置 | UIKit controllers，扫描中刷新合并/部分读取失败 footer、目录分享新快照/重复请求合并 | .h 比例字体高亮、分享有效 ZIP、删除子文件后分享父目录不含旧文件、快速连点仅一份归档、归档中切页/弹窗后不展示且临时快照清理、Filza 真路径、活动任务保护、自定义路径；扫描时切换输出根/导出完成后新结果可见，历史根错误可见 | 待设备 |
 | 中文开源说明与非官方声明 | README、MIT LICENSE、模块文档 | 文档与实际行为一致、上游许可随包 | 源码已补；随包证据待 CI |
 
 ## 构建证据（待录入）

@@ -36,6 +36,9 @@ reflected; a sibling ZIP is never assumed to still match the directory. A ZIP ro
 shares that saved snapshot directly. The
 Exported tab remembers earlier output locations. Active output cannot be deleted or
 shared until its job finishes. A failed export leaves its files available for inspection.
+Repeated directory-share taps while archiving are coalesced. If navigation or another
+presentation makes the page unavailable before completion, its temporary archive is
+removed without trying to present a second or invisible share sheet.
 Header previews pin a nonblocking regular-file descriptor without following a final
 symlink and read at most 8 MiB + 1. Syntax colours are prepared on a cancellable serial
 background queue, refreshed for theme/text size, and capped at the first 1 MiB / 50,000

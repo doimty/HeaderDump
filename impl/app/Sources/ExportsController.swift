@@ -69,6 +69,7 @@ final class ExportsController: HouseTableController, UISearchResultsUpdating {
     private var items: [ExportItem] = []; private var filtered: [ExportItem] = []
     private var loading = false; private var reloadPending = false; private var errorMessage: String?
     private var lastRunning: Bool?
+    private var archiving = false
     init(directory: URL? = nil) { self.directory = directory; super.init() }
     required init?(coder: NSCoder) { fatalError("Use init(directory:)") }
     override func viewDidLoad() {
@@ -176,14 +177,25 @@ final class ExportsController: HouseTableController, UISearchResultsUpdating {
         let config = UISwipeActionsConfiguration(actions: [action]); config.performsFirstActionWithFullSwipe = false; return config
     }
     private func shareArchive(_ url: URL) {
+        guard !archiving else { return }
         guard ExportFiles.canDelete(url) else { showError(HDError(L("export_in_progress"))); return }
+        archiving = true
         let spinner = UIActivityIndicatorView(style: .medium); spinner.startAnimating()
         navigationItem.titleView = spinner
         ExportFiles.archive(url) { [weak self] result in
             guard let self = self else {
                 if case .success(let archive) = result { ExportFiles.removeTemporaryShare(archive) }; return
             }
+            self.archiving = false
             self.navigationItem.titleView = nil
+            // A directory archive can finish after navigation or another action.
+            // Only the visible page may present its result; every abandoned
+            // temporary snapshot must still be removed.
+            guard self.isViewLoaded, self.view.window != nil,
+                  self.navigationController?.topViewController === self,
+                  self.presentedViewController == nil else {
+                if case .success(let archive) = result { ExportFiles.removeTemporaryShare(archive) }; return
+            }
             switch result {
             case .success(let archive):
                 guard ExportFiles.canDelete(url) else {
