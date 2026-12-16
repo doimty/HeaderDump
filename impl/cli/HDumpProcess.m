@@ -26,7 +26,14 @@ extern int posix_spawnattr_set_persona_uid_np(const posix_spawnattr_t *,uid_t) _
 extern int posix_spawnattr_set_persona_gid_np(const posix_spawnattr_t *,gid_t) __attribute__((weak_import));
 static volatile sig_atomic_t hdSignal;
 static void HDSignal(int sig){hdSignal=sig;}
-void HDInstallSignalHandlers(void){struct sigaction a={0};a.sa_handler=HDSignal;sigemptyset(&a.sa_mask);sigaction(SIGINT,&a,NULL);sigaction(SIGTERM,&a,NULL);signal(SIGPIPE,SIG_IGN);}
+void HDInstallSignalHandlers(void){
+    struct sigaction a={0};a.sa_handler=HDSignal;sigemptyset(&a.sa_mask);
+    sigaction(SIGINT,&a,NULL);sigaction(SIGTERM,&a,NULL);signal(SIGPIPE,SIG_IGN);
+    // A shell or spawning thread can block signals across exec. Our cleanup
+    // handlers must receive these even when the caller's mask was inherited.
+    sigset_t cancellation;sigemptyset(&cancellation);sigaddset(&cancellation,SIGINT);sigaddset(&cancellation,SIGTERM);
+    sigprocmask(SIG_UNBLOCK,&cancellation,NULL);
+}
 BOOL HDInterrupted(void){return hdSignal!=0;}
 BOOL HDMonitorCancellation(NSError **error){
     const char *enabled=getenv("HDUMP_CANCEL_STDIN");

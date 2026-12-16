@@ -43,6 +43,7 @@
 - runtime SDK 协议组合：根据 Clang 诊断源码确认重复定义协议触发 -Wduplicate-protocol；生成的每个协议在声明范围内 push/ignore/pop 这一项，保留导出方法供检查，同时允许 Foundation 已声明 NSCopying/NSObject 等依赖，其余警告不放宽。Mac production generator fixture 新增 NSCopying adoption/copyWithZone 与导出文件 clang -Werror 入口。仅源码/内嵌 shell/diff 静态检查，未运行 Apple 编译，实际组合待 CI。
 - 协议 optional 属性事实：阅读 Apple objc4 的 protocol_copyPropertyList2，明确 isRequiredProperty=NO 时不提供属性表；已有生成器仍从 optional method descriptions 保留 accessor，但不能还原 copy/weak 等属性修饰符。README/CLI 文档说明边界，generator fixture 新增 optionalCount 的 getter/setter 检查及 clang 入口，未把不可能从公开 API 获取的描述符记为已恢复。仅源码/diff 静态检查，实际主机/设备结果待验收。
 - Foundation opaque 指针：NSCopying 的 copyWithZone: 使用 SDK typedef struct _NSZone NSZone，若一律改为 HD_ tag 会与已导入协议的参数类型冲突。指针解码针对 {_NSZone}/{_NSZone=} 两种已核对的编码保留 NSZone 身份，其余聚合仍按 HD_ 处理；decoder fixture 覆盖两种编码和双指针，generator 检查实际 copyWithZone: 输出。依据 SDK NSZone.h 与 Clang 编码/override 检查源码，未运行 Apple 编译，仅 shell/diff/调用链静态检查。
+- CLI 信号继承：安装清理 handler 后显式解除 SIGINT/SIGTERM 屏蔽；re-exec worker 的 spawn 设置空 mask 和默认 SIGINT/SIGTERM/SIGPIPE，避免继承调用线程屏蔽导致终端中断或停止导出无法进入清理。现有 Mac supervisor fixture 模拟继承屏蔽、检查 mask，并向自身发送 SIGTERM 验证 production handler。仅调用链/shell/diff 静态检查，未执行 fixture/设备代码。
 
 ## feat/v0.1 接续（2026-12-16）
 - 已 fetch 并切到 `feat/v0.1`（接续基线 `15f9885`，57 文件），通读现有 app、CLI、runtime、ipsw、打包与 workflow；没有从零重建。后续逐模块提交并 push 此分支，非 force-push；功能闭环且 Codemagic 产出并检查 deb 后才考虑合 main，合前另记证据。补充材料已从 `origin/main:docs/MATERIALS.md` 读取。

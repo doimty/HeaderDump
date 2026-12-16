@@ -14,6 +14,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <spawn.h>
+#include <signal.h>
 #include <mach-o/dyld.h>
 extern char **environ;
 
@@ -289,8 +290,11 @@ static int HDMain(int argc,const char *argv[]) {
     posix_spawn_file_actions_t actions;posix_spawnattr_t attributes;
     int spawnError=posix_spawn_file_actions_init(&actions);BOOL actionsReady=spawnError==0,attributesReady=NO;
     if(!spawnError){spawnError=posix_spawnattr_init(&attributes);attributesReady=spawnError==0;}
-    if(!spawnError)spawnError=posix_spawnattr_setflags(&attributes,POSIX_SPAWN_SETPGROUP);
+    if(!spawnError)spawnError=posix_spawnattr_setflags(&attributes,POSIX_SPAWN_SETPGROUP|POSIX_SPAWN_SETSIGDEF|POSIX_SPAWN_SETSIGMASK);
     if(!spawnError)spawnError=posix_spawnattr_setpgroup(&attributes,0);
+    sigset_t empty,defaults;sigemptyset(&empty);sigemptyset(&defaults);sigaddset(&defaults,SIGINT);sigaddset(&defaults,SIGTERM);sigaddset(&defaults,SIGPIPE);
+    if(!spawnError)spawnError=posix_spawnattr_setsigmask(&attributes,&empty);
+    if(!spawnError)spawnError=posix_spawnattr_setsigdefault(&attributes,&defaults);
     if(!spawnError)spawnError=posix_spawn_file_actions_adddup2(&actions,channel[1],3);
     fflush(NULL);pid_t worker=0;
     if(!spawnError)spawnError=posix_spawn(&worker,self,&actions,&attributes,workerArgv,workerEnv);

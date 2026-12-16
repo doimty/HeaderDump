@@ -73,6 +73,12 @@ int main(void){
         error=nil;
         code=HDRunTool(@"/bin/sh",@[@"-c",@"while :; do printf 'still running\\n' >&2; done"],environment,0.1,&error);
         Check(code==124 && error.code==124,@"Noisy helper still observes its deadline");
+        sigset_t blocked,original,current;sigemptyset(&blocked);sigaddset(&blocked,SIGINT);sigaddset(&blocked,SIGTERM);
+        Check(sigprocmask(SIG_BLOCK,&blocked,&original)==0,@"Simulate inherited blocked cancellation signals");
+        HDInstallSignalHandlers();
+        Check(sigprocmask(SIG_BLOCK,NULL,&current)==0 && sigismember(&current,SIGINT)==0 && sigismember(&current,SIGTERM)==0,@"Installing cleanup handlers unblocks inherited cancellation signals");
+        Check(raise(SIGTERM)==0 && HDInterrupted(),@"Unblocked SIGTERM reaches the production cancellation handler");
+        sigprocmask(SIG_SETMASK,&original,NULL);
         fprintf(stderr,"Supervisor: %s (%lu failures)\n",failures?"FAILED":"passed",(unsigned long)failures);
         return failures?1:0;
     }
