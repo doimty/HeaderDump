@@ -59,7 +59,12 @@ enum ExportFiles {
         guard job.running, let output = job.output else { return true }
         let active = Paths.url(output).resolvingSymlinksInPath().standardizedFileURL.path
         let candidate = url.resolvingSymlinksInPath().standardizedFileURL.path
-        return !(active == candidate || active.hasPrefix(candidate + "/") || candidate.hasPrefix(active + "/") || candidate == active + ".zip")
+        let archive = active + ".zip"
+        // The CLI writes a sibling ZIP.UUID.tmp before publishing the final ZIP.
+        // It can appear in a directory scan while the export is still running.
+        let archiveTemporary = (candidate as NSString).deletingLastPathComponent == (archive as NSString).deletingLastPathComponent
+            && candidate.hasPrefix(archive + ".") && candidate.hasSuffix(".tmp")
+        return !(active == candidate || active.hasPrefix(candidate + "/") || candidate.hasPrefix(active + "/") || candidate == archive || archiveTemporary)
     }
 }
 
