@@ -97,6 +97,9 @@ The supervisor terminates the new PID observed before cancellation and
 removes its request/tweak through the normal finally cleanup. A late callback has no
 process side effects after the cross-process lock is released; FrontBoard has no
 verified API here to withdraw a launch already submitted to the service.
+A separate Mac fixture drives this production launcher with a fake FBSSystemService:
+success, NSError, submission/PID exceptions and cancellation check PID handoff and
+Mach send-right release. It starts no application and cannot verify device service behavior.
 Experimental decryption checks cancellation during process enumeration, executable/
 SC_Info copy and page writes, and before executable mapping/decryption. It cannot
 interrupt a kernel call already in progress; normal cancellation unwinds the private

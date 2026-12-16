@@ -36,6 +36,10 @@ env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
   "$impl/cli/HDumpProcess.m" "$impl/cli/HDumpFiles.m" -framework Foundation -lz -o "$work/check-supervisor"
 "$work/check-supervisor"
 env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
+  -I"$impl/cli" "$impl/tests/FrontBoardLaunchTests.m" "$impl/cli/HDumpLaunch.m" \
+  -framework Foundation -o "$work/check-frontboard"
+"$work/check-frontboard"
+env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
   -I"$impl/tests/host" -I"$impl/cli" "$impl/tests/JSONFileTests.m" "$impl/cli/HDumpFiles.m" \
   -framework Foundation -lz -o "$work/check-json"
 "$work/check-json" "$work/json-fixtures"
