@@ -179,6 +179,9 @@ tags and field labels that are made unique with an index suffix.
 Selector validation follows Clang's keyword subset; tokens such as _Atomic and
 __attribute__ cannot become method names or custom getter/setter pieces. Invalid
 methods are omitted with warnings; invalid custom accessors use the property defaults.
+Object protocol qualifiers require a closing angle bracket. Incomplete groups are
+omitted; empty groups/names and trailing text warn, while completed valid groups
+are retained without duplicate protocol names.
 Metadata traversal limits also report truncation: 65536 members/adoptions per
 section, 65536 collected protocols with depth 64, and one million entries in each
 top-level inventory. Missing required generated imports still fail the export.

@@ -24,6 +24,7 @@
 - 上一批已复核 static/ipsw 与 native/Go 构建入口，没有由猜测裁剪上游命令。上游 `.goreleaser.yml` 有 iOS 构建入口，SQLite/libc 有 Darwin arm64 源码，Go 1.24.2 源码允许 ios/arm64 exe/external linking；这些只说明源码路径存在，不证明完整依赖可编译。Mac fixture 编译/语义、ipsw iOS cgo、新请求位置在 sandbox 中的读取、可选 UIKit 图标 API 和注入行为仍待 CI/设备。保持 UIKit/中文/无 SwiftUI/无等宽字体，保留历史 PMAP_CS 风险事实。
 
 ## 持续完善（2026-12-16）
+- runtime 对象协议组边界：旧 quoted object 解析直接按 > 截首段，缺少 > 时也把剩余名称当成有效协议，空组/尾随垃圾无 warning。现每组要求闭合，省略不完整组，保留此前合法组；空组/空名称和尾随文本具体 warning，同一类型内协议先保留顺序去重。格式依据 Clang ASTContext 的对象协议编码。现有 decoder fixture 加入缺闭合、合法后缺闭合、空组/尾随/空成员与重复协议，并沿生成头文件 clang 入口；仅游标/协议集合/声明与 shell/diff 静态检查，未编译/执行 Mac fixture。
 - ipsw helper 文件类型：access(X_OK) 对可搜索目录也成功，旧 PATH 查找会把名为 ipsw 的目录选中，随后 spawn 失败并遮住后面的有效程序。现在 bundled/PATH/RootHide host 候选同时要求 stat 普通文件与 X_OK，保留指向普通可执行程序的 PATH 链接，目录/特殊文件继续搜索。仅 POSIX stat/access 语义、路径优先级/worker 降权调用链与 diff 静态检查；不为该可逆小修新增镜像测试，实际 helper 执行仍待 CI/设备。
 - UIKit 应用刷新错误持久化：apps 刷新失败会保留旧列表，但 displayResults 只尝试一次弹窗后清掉 problem；回调若发生在别页/别 Tab，错误可能未展示就丢失。现保留错误到列表 footer，直到下一次刷新，空列表继续既有错误/重试入口；系统页沿用 note。仅后台解码回调/主线程 filter 发布/错误生命周期与 diff 静态检查，无低影响镜像测试；离页刷新失败后返回页面的反馈仍待设备。
 - UIKit 取消发送 EINTR：CommandHandle.cancel 原先忽略非阻塞 send 的返回值，若被信号打断，该唯一请求丢失而按钮已进入 cancelling/禁用状态，只能等待既有超时。现在保持同一锁和 bridge 的 SO_NOSIGPIPE，只对 EINTR 重试一字节发送；其余非阻塞行为保持。仅 Darwin send 返回类型/errno、attach/cancel/finish 锁范围和状态调用链、diff 静态检查，不为该可逆小修新增镜像实现测试；设备取消反馈仍待验收。

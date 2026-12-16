@@ -46,6 +46,7 @@ int main(int argc,const char *argv[]) {
         HDExpect("^^?",@"void * /* function pointer; runtime encoding omits its signature */ *value");
         HDExpect("[2^?]",@"void * /* function pointer; runtime encoding omits its signature */ value[2]");
         HDExpect("@\"NSString<NSCopying>\"",@"NSString<NSCopying> * value");
+        HDExpect("@\"NSObject<NSCopying><NSCopying>\"",@"NSObject<NSCopying> * value");
         HDExpect("^{_NSZone}",@"NSZone *value");
         HDExpect("^{_NSZone=}",@"NSZone *value");
         HDExpect("^^{_NSZone=}",@"NSZone **value");
@@ -134,6 +135,14 @@ int main(int argc,const char *argv[]) {
         HDCheck(![decoder.classes containsObject:@"int"] && ![decoder.protocols containsObject:@"return"] && [decoder.warnings componentsJoinedByString:@"\n"].length>0,@"Keyword names cannot enter generated forward declarations");
         [decoder decode:"{int=\"return\"i}"];
         HDCheck([decoder.structureHeader containsString:@"struct HD_int {"] && [decoder.structureHeader containsString:@"int return_0;"],@"Prefixed aggregate tags and suffixed fields can retain source keyword labels");
+        HDTypeDecoder *qualifiers=[HDTypeDecoder new];
+        HDCheck([[[qualifiers decode:"@\"NSObject<NSCopying\""] declaration:@"value"] isEqualToString:@"NSObject * value"] && ![qualifiers.protocols containsObject:@"NSCopying"],@"An unclosed protocol group cannot fabricate conformance");
+        HDType *partialProtocols=[qualifiers decode:"@\"NSObject<NSCopying><NSSecureCoding\""];
+        HDCheck([[partialProtocols declaration:@"value"] isEqualToString:@"NSObject<NSCopying> * value"] && ![qualifiers.protocols containsObject:@"NSSecureCoding"],@"Completed protocol groups survive a later unclosed group");
+        HDType *noisyProtocols=[qualifiers decode:"@\"NSObject<>tail<,NSCopying>\""];
+        HDCheck([[noisyProtocols declaration:@"value"] isEqualToString:@"NSObject<NSCopying> * value"],@"Malformed qualifier text keeps only representable completed protocols");
+        NSString *qualifierWarnings=[qualifiers.warnings componentsJoinedByString:@"\n"];
+        HDCheck([qualifierWarnings containsString:@"Unterminated object protocol"] && [qualifierWarnings containsString:@"Trailing text"] && [qualifierWarnings containsString:@"Empty object protocol qualifier"] && [qualifierWarnings containsString:@"Empty object protocol name"],@"Each malformed protocol qualifier boundary reports its recovery");
 
         // A named value field can precede its complete definition in another encoding.
         [decoder decode:"{Container=\"child\"{Deferred}}"];
@@ -211,6 +220,7 @@ int main(int argc,const char *argv[]) {
             NSString *source=[decoder.structureHeader stringByAppendingFormat:@"\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n",[pair declaration:@"pair"],[[decoder decode:"^[3i]"] declaration:@"arrayPointer"],[bitfieldPointer declaration:@"bitfieldPointer"],[pointerArray declaration:@"pointerArray"],[opaque declaration:@"opaqueValue"],[opaqueArray declaration:@"opaqueArray"],[opaquePointer declaration:@"opaquePointer"],[[decoder decode:"^?"] declaration:@"callback"],[[decoder decode:"^^?"] declaration:@"callbackPointer"],[[decoder decode:"[2^?]"] declaration:@"callbacks"]];
             source=[source stringByAppendingFormat:@"\n%@;\n%@;\n",[opaqueAtomicPointer declaration:@"opaqueAtomicPointer"],[atomicOpaquePointer declaration:@"atomicOpaquePointer"]];
             source=[source stringByAppendingFormat:@"\n%@;\n",[keywordObject declaration:@"keywordObject"]];
+            source=[source stringByAppendingFormat:@"\n%@;\n%@;\n",[partialProtocols declaration:@"partialProtocols"],[noisyProtocols declaration:@"noisyProtocols"]];
             NSUInteger index=0;
             for(NSString *encoding in [objectStorage.allKeys sortedArrayUsingSelector:@selector(compare:)])
                 source=[source stringByAppendingFormat:@"\nstruct HDStorageCase%lu { %@; };\n",(unsigned long)index++,[[decoder decode:encoding.UTF8String] declaration:@"storage"]];

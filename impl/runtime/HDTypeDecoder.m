@@ -137,10 +137,15 @@ NSString *HDDemangle(NSString *name) {
             NSString *cls=parts.firstObject;
             NSMutableArray *protocols=[NSMutableArray array];
             for(NSUInteger i=1;i<parts.count;i++){
-                NSString *p=[[parts[i] componentsSeparatedByString:@">"] firstObject];
+                NSString *part=parts[i];NSRange close=[part rangeOfString:@">"];
+                if(close.location==NSNotFound){[self warn:@"Unterminated object protocol qualifier; omitted its incomplete group."];continue;}
+                if(NSMaxRange(close)!=part.length)[self warn:@"Trailing text after an object protocol qualifier was ignored."];
+                NSString *p=[part substringToIndex:close.location];
+                if(!p.length)[self warn:@"Empty object protocol qualifier was omitted."];
                 for(NSString *v in [p componentsSeparatedByString:@","]){
-                    if(HDDeclarationIdentifier(v)){[protocols addObject:v];[self.protocols addObject:v];}
+                    if(HDDeclarationIdentifier(v)){if(![protocols containsObject:v])[protocols addObject:v];[self.protocols addObject:v];}
                     else if(v.length)[self warn:[NSString stringWithFormat:@"Protocol type name '%@' is not a declaration identifier; omitted.",HDComment(v)]];
+                    else if(p.length)[self warn:@"Empty object protocol name was omitted."];
                 }
             }
             NSString *adopt=protocols.count?[NSString stringWithFormat:@"<%@>",[protocols componentsJoinedByString:@", "]]:@"";
