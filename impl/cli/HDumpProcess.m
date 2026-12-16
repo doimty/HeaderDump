@@ -16,6 +16,7 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#import <dispatch/dispatch.h>
 
 extern int posix_spawnattr_set_persona_np(const posix_spawnattr_t *,uid_t,uint32_t) __attribute__((weak_import));
 extern int posix_spawnattr_set_persona_uid_np(const posix_spawnattr_t *,uid_t) __attribute__((weak_import));
@@ -24,6 +25,26 @@ static volatile sig_atomic_t hdSignal;
 static void HDSignal(int sig){hdSignal=sig;}
 void HDInstallSignalHandlers(void){struct sigaction a={0};a.sa_handler=HDSignal;sigemptyset(&a.sa_mask);sigaction(SIGINT,&a,NULL);sigaction(SIGTERM,&a,NULL);signal(SIGPIPE,SIG_IGN);}
 BOOL HDInterrupted(void){return hdSignal!=0;}
+BOOL HDMonitorCancellation(NSError **error){
+    const char *enabled=getenv("HDUMP_CANCEL_STDIN");
+    if(!enabled || strcmp(enabled,"1")!=0)return YES;
+    unsetenv("HDUMP_CANCEL_STDIN");
+    struct stat st;
+    if(fstat(STDIN_FILENO,&st)!=0 || !S_ISSOCK(st.st_mode)){
+        if(error)*error=HDError(64,@"The UI cancellation channel must be a socket.");return NO;
+    }
+    int fd=fcntl(STDIN_FILENO,F_DUPFD_CLOEXEC,3);
+    if(fd<0){if(error)*error=HDError(71,@(strerror(errno)));return NO;}
+    static dispatch_source_t cancellation;
+    cancellation=dispatch_source_create(DISPATCH_SOURCE_TYPE_READ,(uintptr_t)fd,0,dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0));
+    if(!cancellation){close(fd);if(error)*error=HDError(71,@"Cannot monitor the UI cancellation channel.");return NO;}
+    dispatch_source_set_event_handler(cancellation,^{
+        char byte;ssize_t count=recv(fd,&byte,1,MSG_DONTWAIT);
+        if(count>=0){hdSignal=SIGTERM;dispatch_source_cancel(cancellation);}
+    });
+    dispatch_source_set_cancel_handler(cancellation,^{close(fd);});
+    dispatch_resume(cancellation);return YES;
+}
 static double HDClock(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return (double)t.tv_sec+(double)t.tv_nsec/1e9;}
 static BOOL HDTransfer(int fd,void *buffer,size_t size,BOOL writing){
     char *p=buffer;while(size){ssize_t n=writing?write(fd,p,size):read(fd,p,size);if(n<0&&errno==EINTR&&!hdSignal)continue;if(n<=0)return NO;p+=n;size-=(size_t)n;}return YES;

@@ -69,7 +69,7 @@ enum Preferences {
 }
 
 enum ProgressEvent {
-    case progress(Int, Int, String), ok(String), error(String), diagnostic(String)
+    case progress(Int, Int, String), ok(String), error(String), warning(String), diagnostic(String)
     static func parse(_ line: String) -> ProgressEvent {
         if line.hasPrefix("PROGRESS ") {
             let payload = line.dropFirst(9)
@@ -81,27 +81,56 @@ enum ProgressEvent {
         }
         if line.hasPrefix("OK ") { return .ok(String(line.dropFirst(3))) }
         if line.hasPrefix("ERR ") { return .error(String(line.dropFirst(4))) }
+        if line.hasPrefix("WARN ") { return .warning(String(line.dropFirst(5))) }
         return .diagnostic(line)
     }
 }
 struct CommandResult { let output: Data; let status: Int32; let error: String?; let directory: String? }
 
+// Cancellation reaches the setuid supervisor even when the app itself is mobile.
+// The supervisor owns child termination and temporary injection cleanup.
+final class CommandHandle {
+    private let lock = NSLock()
+    private var input: Int32 = -1
+    private var cancelled = false
+    func attach(_ fd: Int32) {
+        lock.lock(); defer { lock.unlock() }; input = fd
+        if cancelled { signalCancellation() }
+    }
+    func cancel() {
+        lock.lock(); defer { lock.unlock() }; cancelled = true; signalCancellation()
+    }
+    private func signalCancellation() {
+        guard input >= 0 else { return }
+        var byte: UInt8 = 1
+        // A one-byte socket send cannot block. Avoid SIGPIPE if the supervisor has exited.
+        _ = send(input, &byte, 1, MSG_DONTWAIT)
+    }
+    func finish() {
+        lock.lock(); defer { lock.unlock() }
+        if input >= 0 { close(input); input = -1 }
+    }
+}
+
 // Both pipes are drained concurrently, including while waiting for the child, so large
 // JSON listings and chatty progress cannot deadlock. argv never passes through a shell.
 final class HDumpClient {
     static let shared = HDumpClient()
+    @discardableResult
     func run(_ arguments: [String], event: ((ProgressEvent) -> Void)? = nil,
-             completion: @escaping (Result<CommandResult, Error>) -> Void) {
+             completion: @escaping (Result<CommandResult, Error>) -> Void) -> CommandHandle {
+        let handle = CommandHandle()
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 let tool = Paths.tool
                 guard access(tool, X_OK) == 0 else { throw HDError(LF("missing_cli", tool)) }
-                var child = HDChild(pid: -1, stdout_fd: -1, stderr_fd: -1)
+                var child = HDChild(pid: -1, stdout_fd: -1, stderr_fd: -1, cancel_fd: -1)
                 var argv = ([tool] + arguments).map { strdup($0) }
                 argv.append(nil)
                 defer { for p in argv { if let p = p { free(p) } } }
                 let spawnCode = tool.withCString { path in argv.withUnsafeMutableBufferPointer { hd_spawn(path, $0.baseAddress!, &child) } }
                 guard spawnCode == 0 else { throw HDError(String(cString: strerror(spawnCode))) }
+                handle.attach(child.cancel_fd); defer { handle.finish() }
                 let outputFD = child.stdout_fd, errorFD = child.stderr_fd
                 let group = DispatchGroup(); let lock = NSLock()
                 var output = Data(); var overflow = false; var commandError: String?; var directory: String?
@@ -149,6 +178,7 @@ final class HDumpClient {
                 DispatchQueue.main.async { completion(.success(result)) }
             } catch { DispatchQueue.main.async { completion(.failure(error)) } }
         }
+        return handle
     }
     func apps(completion: @escaping (Result<[InstalledApp], Error>) -> Void) {
         run(["list", "apps", "--json"]) { result in
@@ -179,41 +209,52 @@ final class ExportJob {
     private(set) var message = ""
     private(set) var fraction: Float = 0
     private(set) var succeeded = false
+    private(set) var cancelling = false
+    private(set) var warnings: [String] = []
+    private var command: CommandHandle?
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
     func start(target: String, name: String, mode: DumpMode, image: String?) throws {
         guard !running else { throw HDError(L("already_exporting")) }
         guard target != "com.doimty.headerdump", !Paths.isOwnApp("", path: target) else { throw HDError(L("self_export")) }
-        running = true; succeeded = false; fraction = 0; title = name; message = L("preparing")
+        running = true; succeeded = false; cancelling = false; warnings = []; fraction = 0; title = name; message = L("preparing")
         let directory = Preferences.freshOutput(name: name, mode: mode); output = directory
         var arguments = ["dump", "--mode", mode.rawValue, "-o", directory, "--zip"]
         if let image = image { arguments += ["--image", image] }
         arguments += ["--", target]
         backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "HeaderDump export") { [weak self] in
-            // Keep the child supervisor in charge of cleanup; iOS may suspend the UI.
-            self?.endBackgroundTask()
+            self?.cancel(); self?.endBackgroundTask()
         }
         notify()
-        HDumpClient.shared.run(arguments, event: { [weak self] event in
+        command = HDumpClient.shared.run(arguments, event: { [weak self] event in
             guard let self = self else { return }
             switch event {
             case .progress(let done, let total, let item): self.fraction = Float(done) / Float(total); self.message = "\(done)/\(total)  \(item)"
             case .ok(let directory): self.output = directory; self.message = L("finishing")
             case .error(let message): self.message = message
+            case .warning(let warning):
+                if self.warnings.count < 32 { self.warnings.append(warning) }
             case .diagnostic: break
             }
+            if self.cancelling { self.message = L("cancelling_export") }
             self.notify()
         }) { [weak self] result in
-            guard let self = self else { return }; self.running = false
+            guard let self = self else { return }; self.running = false; self.cancelling = false; self.command = nil
             switch result {
             case .success(let value):
                 if let path = value.directory, path.hasPrefix("/"), !path.isEmpty {
-                    self.output = path; self.succeeded = true; self.fraction = 1; self.message = L("export_complete")
+                    self.output = path; self.succeeded = true; self.fraction = 1
+                    self.message = L(self.warnings.isEmpty ? "export_complete" : "export_partial")
                 } else { self.message = L("missing_ok") }
             case .failure(let error): self.message = error.localizedDescription
             }
             self.endBackgroundTask(); self.notify()
+            Feedback.result(self.succeeded && self.warnings.isEmpty)
             NotificationCenter.default.post(name: .exportsChanged, object: nil)
         }
+    }
+    func cancel() {
+        guard running, !cancelling else { return }
+        cancelling = true; message = L("cancelling_export"); command?.cancel(); notify()
     }
     private func endBackgroundTask() {
         if backgroundTask != .invalid { UIApplication.shared.endBackgroundTask(backgroundTask); backgroundTask = .invalid }

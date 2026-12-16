@@ -8,10 +8,12 @@ final class ExportController: HouseTableController {
     private var mode = Preferences.mode
     private var loading = false
     private var loadError: String?
+    private var lastRunning: Bool?
     private let exportButton = Theme.button(L("export"), symbol: "square.and.arrow.up", primary: true)
     private let progress = UIProgressView(progressViewStyle: .default)
     private let progressLabel = Theme.label(nil, color: Glass.secondary)
     private let openButton = Theme.button(L("view_export"), symbol: "folder")
+    private let cancelButton = Theme.button(L("cancel_export"), symbol: "xmark.circle")
     init(app: InstalledApp) { self.app = app; self.systemImage = nil; super.init() }
     init(image: DumpImage) { self.app = nil; self.systemImage = image; self.images = [image]; super.init() }
     required init?(coder: NSCoder) { fatalError("Use init(app:) or init(image:)") }
@@ -20,6 +22,7 @@ final class ExportController: HouseTableController {
         navigationItem.largeTitleDisplayMode = .never
         exportButton.addTarget(self, action: #selector(startExport), for: .touchUpInside)
         openButton.addTarget(self, action: #selector(openOutput), for: .touchUpInside)
+        cancelButton.addTarget(self, action: #selector(cancelExport), for: .touchUpInside)
         NotificationCenter.default.addObserver(self, selector: #selector(updateJob), name: .jobChanged, object: nil)
         buildFooter(); updateJob(); loadImages()
     }
@@ -28,7 +31,7 @@ final class ExportController: HouseTableController {
         let card = NavyCard(); footer.addSubview(card)
         let heading = Theme.label(L("export_headers"), size: 22, weight: .bold)
         let hint = Theme.label(L("export_hint"), color: Glass.secondary)
-        let stack = UIStackView(arrangedSubviews: [heading, hint, exportButton, progress, progressLabel, openButton])
+        let stack = UIStackView(arrangedSubviews: [heading, hint, exportButton, progress, progressLabel, cancelButton, openButton])
         stack.axis = .vertical; stack.spacing = 16; stack.translatesAutoresizingMaskIntoConstraints = false
         card.addSubview(stack)
         NSLayoutConstraint.activate([card.leadingAnchor.constraint(equalTo: footer.leadingAnchor, constant: 20),
@@ -48,10 +51,10 @@ final class ExportController: HouseTableController {
         }
     }
     private func loadImages() {
-        guard let app = app else { return }; loading = true
+        guard let app = app, !loading else { return }; loading = true; updateJob()
         HDumpClient.shared.images(app) { [weak self] result in
             guard let self = self else { return }; self.loading = false
-            switch result { case .success(let images): self.images = images; self.loadError = nil
+            switch result { case .success(let images): self.images = images; self.loadError = nil; self.selected = nil
             case .failure(let error): self.loadError = error.localizedDescription }
             self.tableView.reloadData(); self.updateJob()
         }
@@ -75,6 +78,8 @@ final class ExportController: HouseTableController {
             let choice = DumpMode.allCases[indexPath.row]
             let cell = row(title: choice.title, symbol: choice == .runtime ? "bolt" : "doc.text.magnifyingglass", disclosure: false)
             cell.accessoryType = mode == choice ? .checkmark : .none; cell.tintColor = Theme.accent
+            cell.isUserInteractionEnabled = !ExportJob.shared.running
+            cell.contentView.alpha = ExportJob.shared.running ? 0.5 : 1
             return cell
         }
         if app != nil && indexPath.row == 0 {
@@ -102,12 +107,20 @@ final class ExportController: HouseTableController {
         exportButton.isEnabled = !job.running && !loading && !images.isEmpty
         progress.isHidden = job.output == nil; progress.progress = job.fraction
         progressLabel.isHidden = job.output == nil
-        progressLabel.text = job.output == nil ? nil : "\(job.title)\n\(job.message)"
+        let warnings = job.warnings.isEmpty ? "" : "\n" + job.warnings.joined(separator: "\n")
+        progressLabel.text = job.output == nil ? nil : "\(job.title)\n\(job.message)\(warnings)"
         progressLabel.textColor = !job.running && !job.succeeded ? Glass.danger : Glass.secondary
-        openButton.isHidden = !job.succeeded || job.running
-        tableView.setNeedsLayout()
+        openButton.isHidden = job.output == nil || job.running
+        cancelButton.isHidden = !job.running
+        cancelButton.isEnabled = !job.cancelling
+        if lastRunning != job.running {
+            lastRunning = job.running; tableView.reloadSections(IndexSet(integer: 1), with: .none)
+        }
+        tableView.setNeedsLayout(); view.setNeedsLayout()
     }
     @objc private func startExport() {
+        guard !ExportJob.shared.running, !loading, !images.isEmpty else { return }
+        if let selected = selected, !images.indices.contains(selected) { self.selected = nil }
         let chosen = selected.map { [images[$0]] } ?? images
         if mode == .ipsw && chosen.contains(where: { $0.encrypted == true }) {
             showError(HDError(L("encrypted_static"))); return
@@ -129,4 +142,5 @@ final class ExportController: HouseTableController {
         guard let output = ExportJob.shared.output else { return }
         navigationController?.pushViewController(ExportsController(directory: Paths.url(output)), animated: true)
     }
+    @objc private func cancelExport() { ExportJob.shared.cancel() }
 }

@@ -40,3 +40,10 @@ No builds or device execution were performed when writing this app. Validate on 
 RootHide iOS 15/16 device: JSON loading, encrypted badge and ipsw rejection, image
 selection, both export modes and progress, header viewing, ZIP sharing, Filza, deletion,
 custom output folders, English/Chinese, light/dark, VoiceOver and larger text sizes.
+
+Buttons and rows use native highlight plus selection feedback; Reduce Motion disables
+the extra fade. The active job locks mode selection, exposes partial `WARN` results,
+and offers Stop Export. A private socket on hdump's stdin tells its root supervisor to
+cancel and clean up; the app does not need permission to signal a setuid process.
+Background time expiration uses the same cancellation path. Validate cancellation
+during direct spawn, FrontBoard fallback, and ipsw before relying on device cleanup.

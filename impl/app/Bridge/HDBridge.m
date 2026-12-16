@@ -3,6 +3,7 @@
 #include <spawn.h>
 #include <sys/wait.h>
 #include <sys/stat.h>
+#include <sys/socket.h>
 #include <sys/syscall.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -53,18 +54,27 @@ char *hd_copy_tool_path(void) {
 
 static void HDClose(int *fd) { if (*fd >= 0) { close(*fd); *fd = -1; } }
 int hd_spawn(const char *path, char *const argv[], HDChild *child) {
-    child->pid = -1; child->stdout_fd = -1; child->stderr_fd = -1;
-    int out[2] = {-1,-1}, err[2] = {-1,-1};
+    child->pid = -1; child->stdout_fd = -1; child->stderr_fd = -1; child->cancel_fd = -1;
+    int out[2] = {-1,-1}, err[2] = {-1,-1}, cancellation[2] = {-1,-1};
     if (pipe(out) != 0) return errno;
     if (pipe(err) != 0) { int code = errno; HDClose(&out[0]); HDClose(&out[1]); return code; }
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, cancellation) != 0) {
+        int code = errno; HDClose(&out[0]); HDClose(&out[1]); HDClose(&err[0]); HDClose(&err[1]); return code;
+    }
+    int noSigPipe = 1;
+    if (setsockopt(cancellation[0], SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, sizeof(noSigPipe)) != 0) {
+        int code = errno; HDClose(&out[0]); HDClose(&out[1]); HDClose(&err[0]); HDClose(&err[1]);
+        HDClose(&cancellation[0]); HDClose(&cancellation[1]); return code;
+    }
     // Keep all pipe descriptors above stdio, even if UIKit inherited closed stdio.
-    for (int i = 0; i < 4; i++) {
-        int *fd = i < 2 ? &out[i] : &err[i - 2];
+    for (int i = 0; i < 6; i++) {
+        int *fd = i < 2 ? &out[i] : (i < 4 ? &err[i - 2] : &cancellation[i - 4]);
         if (*fd < 3) {
             int high = fcntl(*fd, F_DUPFD_CLOEXEC, 3);
             if (high < 0) {
                 int failure = errno;
                 HDClose(&out[0]); HDClose(&out[1]); HDClose(&err[0]); HDClose(&err[1]);
+                HDClose(&cancellation[0]); HDClose(&cancellation[1]);
                 return failure;
             }
             close(*fd); *fd = high;
@@ -72,24 +82,37 @@ int hd_spawn(const char *path, char *const argv[], HDChild *child) {
         if (fcntl(*fd, F_SETFD, FD_CLOEXEC) < 0) {
             int failure = errno;
             HDClose(&out[0]); HDClose(&out[1]); HDClose(&err[0]); HDClose(&err[1]);
+            HDClose(&cancellation[0]); HDClose(&cancellation[1]);
             return failure;
         }
     }
     posix_spawn_file_actions_t actions;
     int code = posix_spawn_file_actions_init(&actions);
     bool initialized = code == 0;
-    if (!code) code = posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
+    if (!code) code = posix_spawn_file_actions_adddup2(&actions, cancellation[1], STDIN_FILENO);
     if (!code) code = posix_spawn_file_actions_adddup2(&actions, out[1], STDOUT_FILENO);
     if (!code) code = posix_spawn_file_actions_adddup2(&actions, err[1], STDERR_FILENO);
     if (!code) code = posix_spawn_file_actions_addclose(&actions, out[0]);
     if (!code) code = posix_spawn_file_actions_addclose(&actions, err[0]);
     if (!code) code = posix_spawn_file_actions_addclose(&actions, out[1]);
     if (!code) code = posix_spawn_file_actions_addclose(&actions, err[1]);
-    if (!code) code = posix_spawn(&child->pid, path, &actions, NULL, argv, environ);
+    if (!code) code = posix_spawn_file_actions_addclose(&actions, cancellation[0]);
+    if (!code) code = posix_spawn_file_actions_addclose(&actions, cancellation[1]);
+    size_t count = 0; while (environ[count]) count++;
+    char **environment = calloc(count + 2, sizeof(char *));
+    if (!environment) code = ENOMEM;
+    if (!code) {
+        size_t n = 0;
+        for (size_t i = 0; i < count; i++)
+            if (strncmp(environ[i], "HDUMP_CANCEL_STDIN=", 19) != 0) environment[n++] = environ[i];
+        environment[n++] = "HDUMP_CANCEL_STDIN=1"; environment[n] = NULL;
+        code = posix_spawn(&child->pid, path, &actions, NULL, argv, environment);
+    }
+    free(environment);
     if (initialized) posix_spawn_file_actions_destroy(&actions);
-    HDClose(&out[1]); HDClose(&err[1]);
-    if (code) { HDClose(&out[0]); HDClose(&err[0]); return code; }
-    child->stdout_fd = out[0]; child->stderr_fd = err[0]; return 0;
+    HDClose(&out[1]); HDClose(&err[1]); HDClose(&cancellation[1]);
+    if (code) { HDClose(&out[0]); HDClose(&err[0]); HDClose(&cancellation[0]); return code; }
+    child->stdout_fd = out[0]; child->stderr_fd = err[0]; child->cancel_fd = cancellation[0]; return 0;
 }
 int hd_wait(pid_t pid) {
     int status = 0;

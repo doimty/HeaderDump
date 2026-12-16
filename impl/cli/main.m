@@ -200,7 +200,9 @@ static int HDMain(int argc,const char *argv[]) {
     // The supervisor passes the resolved output path in argv, so both processes compute the same plan.
     const char *workerFD=getenv("HDUMP_WORKER_FD");
     if(workerFD){int fd=atoi(workerFD);unsetenv("HDUMP_WORKER_FD");if(fd<3)return HDFail(HDError(64,@"Invalid worker channel."));int code=0;@try{code=HDDumpWorker(mode,target,output,requests,jobs,cachePath,searchPath,zip,decrypt,fd);}@catch(NSException *exception){code=HDFail(HDError(70,exception.reason));}close(fd);fflush(NULL);return code;}
+    if(!HDMonitorCancellation(&error))return HDFail(error);
     if([mode isEqualToString:@"ipsw"] && !cache && !HDPrepareStaticRequests(requests,output,YES,decrypt,&error))return HDFail(error);
+    if(HDInterrupted())return HDFail(HDError(143,@"Export interrupted."));
     char self[4096];uint32_t selfSize=sizeof(self);if(_NSGetExecutablePath(self,&selfSize)!=0)return HDFail(HDError(71,@"Cannot resolve hdump executable path."));
     char *selfReal=realpath(self,NULL);NSString *selfPath=selfReal?@(selfReal):@(self);free(selfReal);
     int channel[2];if(socketpair(AF_UNIX,SOCK_STREAM,0,channel)!=0)return HDFail(HDError(71,@(strerror(errno))));

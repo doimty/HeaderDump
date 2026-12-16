@@ -59,6 +59,9 @@ suppressed so helpers cannot forge these records. Runtime jobs are killed after
 30 seconds; ipsw has a 300-second limit. Cancellation returns 128 + signal;
 timeout returns 124. Output directories must be empty and mobile:mobile owned;
 existing archives are never overwritten. Partial output is retained on failure.
+The UIKit bridge optionally supplies a socket on stdin with `HDUMP_CANCEL_STDIN=1`.
+Only the supervisor monitors it; a byte or disconnection requests the same cleanup as
+SIGTERM. Terminal invocations keep their existing stdin/signal behavior.
 
 Device validation is required for Dopamine/RootHide injection and persona support.
 `hdump list system [--json]` lists shared-cache images and system frameworks/libraries,

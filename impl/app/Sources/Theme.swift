@@ -3,6 +3,23 @@ import UIKit
 func L(_ key: String) -> String { NSLocalizedString(key, comment: "") }
 func LF(_ key: String, _ args: CVarArg...) -> String { String(format: L(key), arguments: args) }
 
+enum Feedback {
+    static func selection() { UISelectionFeedbackGenerator().selectionChanged() }
+    static func result(_ success: Bool) { UINotificationFeedbackGenerator().notificationOccurred(success ? .success : .error) }
+}
+
+final class HouseButton: UIButton {
+    override var isHighlighted: Bool {
+        didSet {
+            guard isHighlighted != oldValue else { return }
+            if isHighlighted { Feedback.selection() }
+            let changes = { self.alpha = self.isHighlighted ? 0.72 : 1 }
+            if UIAccessibility.isReduceMotionEnabled { changes() }
+            else { UIView.animate(withDuration: 0.12, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction], animations: changes, completion: nil) }
+        }
+    }
+}
+
 enum Glass {
     static func rgb(_ hex: UInt32, _ alpha: CGFloat = 1) -> UIColor {
         UIColor(red: CGFloat((hex >> 16) & 255) / 255, green: CGFloat((hex >> 8) & 255) / 255,
@@ -72,7 +89,7 @@ enum Theme {
         config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
             var attrs = incoming; attrs.font = font(17, .semibold); return attrs
         }
-        let button = UIButton(configuration: config)
+        let button = HouseButton(frame: .zero); button.configuration = config
         button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
         return button
     }
@@ -144,6 +161,8 @@ class HouseTableController: UITableViewController {
         content.imageToTextPadding = 14
         content.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 16, leading: 18, bottom: 16, trailing: 18)
         cell.contentConfiguration = content; cell.backgroundColor = Glass.panel
+        let selection = UIView(); selection.backgroundColor = Theme.accent.withAlphaComponent(0.10)
+        cell.selectedBackgroundView = selection
         cell.accessoryType = disclosure ? .disclosureIndicator : .none
         if let badge = badge {
             let label = Theme.label(badge, size: 13, weight: .semibold, color: Glass.warning)
@@ -154,6 +173,9 @@ class HouseTableController: UITableViewController {
         }
         cell.accessibilityLabel = [title, detail, badge].compactMap { $0 }.joined(separator: ", ")
         return cell
+    }
+    override func tableView(_ tableView: UITableView, willSelectRowAt indexPath: IndexPath) -> IndexPath? {
+        Feedback.selection(); return indexPath
     }
     func showEmpty(_ text: String?, action: (() -> Void)? = nil) {
         guard let text = text else { tableView.backgroundView = Backdrop(frame: tableView.bounds); return }

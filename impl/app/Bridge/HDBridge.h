@@ -6,7 +6,7 @@
 char *hd_copy_tool_path(void);
 char *hd_copy_host_path(const char *path);
 char *hd_copy_real_path(const char *path);
-typedef struct { pid_t pid; int stdout_fd; int stderr_fd; } HDChild;
+typedef struct { pid_t pid; int stdout_fd; int stderr_fd; int cancel_fd; } HDChild;
 int hd_spawn(const char *path, char *const argv[], HDChild *child);
 int hd_wait(pid_t pid);
 #endif

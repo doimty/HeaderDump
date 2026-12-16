@@ -6,6 +6,8 @@
 - 审阅中的下一项：runtime 类型编码边界与完成状态；UI 按压反馈、选择/任务状态；README 非官方声明及构建/设备验收证据。既有 `--decrypt` 仍为实验性且未经本次设备验证。
 - runtime 编码边界：截断指针统一退回一个 `void *`；缺失/零/超限数组长度、缺失闭合、void/bitfield 元素不再输出错误数组声明，截断聚合类型也以注释和警告保留事实；数字解析防溢出。不可用 Objective-C 标识符表示的 Swift 父类保留注释并省略继承子句，避免产生非法接口名。
 - 增加仅由 Codemagic Mac 主机运行的 Foundation 回归程序：指针/数组优先级、方法偏移、嵌套和递归结构体、union、block、协议引用、截断/超限编码及固定的 2,000 个畸形样本；另以 clang 检查生成的聚合声明。当前环境只检查脚本语法和 diff，未编译/运行该程序，不能将这些用例记为已通过。
+- UIKit 交互：统一按钮按压淡入淡出与选中反馈（适配 Reduce Motion）、列表/标签反馈和选中色；刷新期间禁用刷新按钮，镜像重载后清除旧索引，运行期间锁定模式。解析 `WARN` 并显示“部分完成”及跳过详情，失败后可浏览保留输出。
+- 新增“停止导出”：bridge 以独立 socket 连接 hdump stdin，supervisor 仅在显式环境标记下监听一字节/断连并走既有 SIGTERM 清理；应用无需直接向 setuid root PID 发信号。后台时间到期走相同取消入口。未执行设备代码；取消在 FrontBoard、直接启动、ipsw 下的退出与清理仍需真机检查。
 
 ## 0.1.0 (2026-12-15)
 - 初版：hdump CLI（list/dump/version，runtime + ipsw 两种模式，setuid root、输出归 mobile）、libhdumpruntime 头文件生成器、HeaderDump.app（应用/系统框架/已导出/设置）、ipsw iOS 交叉编译脚本、Codemagic 工作流。

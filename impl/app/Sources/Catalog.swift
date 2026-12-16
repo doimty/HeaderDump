@@ -67,10 +67,12 @@ final class CatalogController: HouseTableController, UISearchResultsUpdating {
     }
     @objc private func reload() {
         guard !loading else { return }; loading = true; problem = nil
+        navigationItem.rightBarButtonItem?.isEnabled = false
         if apps.isEmpty && images.isEmpty { showEmpty(L("loading")) }
         if system {
             SystemCatalog.load { [weak self] images, note in
-                guard let self = self else { return }; self.images = images; self.note = note; self.finish()
+                guard let self = self else { return }; self.images = images; self.note = note
+                if images.isEmpty { self.problem = note }; self.finish()
             }
         } else {
             HDumpClient.shared.apps { [weak self] result in
@@ -80,7 +82,7 @@ final class CatalogController: HouseTableController, UISearchResultsUpdating {
             }
         }
     }
-    private func finish() { loading = false; refreshControl?.endRefreshing(); filter() }
+    private func finish() { loading = false; navigationItem.rightBarButtonItem?.isEnabled = true; refreshControl?.endRefreshing(); filter() }
     func updateSearchResults(for searchController: UISearchController) { filter() }
     private func filter() {
         let query = search.searchBar.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
