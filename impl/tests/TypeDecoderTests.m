@@ -129,6 +129,11 @@ int main(int argc,const char *argv[]) {
         HDCheck(![anonymous.base isEqualToString:anonymousCollision.base],@"A named tag cannot alias an anonymous layout's generated name");
         [decoder decode:"@\"NSObject<NSCopying><NSSecureCoding>\""];
         HDCheck([decoder.classes containsObject:@"NSObject"] && [decoder.protocols containsObject:@"NSSecureCoding"],@"Object and protocol references");
+        HDType *keywordObject=[decoder decode:"@\"int<return><NSCopying>\""];
+        HDCheck([[keywordObject declaration:@"keywordObject"] isEqualToString:@"id<NSCopying> keywordObject"],@"Keyword class/protocol names use a declarable object fallback and retain valid adoptions");
+        HDCheck(![decoder.classes containsObject:@"int"] && ![decoder.protocols containsObject:@"return"] && [decoder.warnings componentsJoinedByString:@"\n"].length>0,@"Keyword names cannot enter generated forward declarations");
+        [decoder decode:"{int=\"return\"i}"];
+        HDCheck([decoder.structureHeader containsString:@"struct HD_int {"] && [decoder.structureHeader containsString:@"int return_0;"],@"Prefixed aggregate tags and suffixed fields can retain source keyword labels");
 
         // A named value field can precede its complete definition in another encoding.
         [decoder decode:"{Container=\"child\"{Deferred}}"];
@@ -187,6 +192,8 @@ int main(int argc,const char *argv[]) {
         for(NSUInteger i=0;i<300;i++)[diagnostics warn:[NSString stringWithFormat:@"Distinct warning %lu",(unsigned long)i]];
         HDCheck(diagnostics.warnings.count==257 && [diagnostics.warnings.lastObject isEqualToString:@"Further metadata warnings suppressed."],@"Distinct warnings retain the original bound and suppression marker");
         HDCheck(!HDIdentifier(@"Module.Type") && !HDIdentifier(@"bad-name") && HDIdentifier(@"_Valid2"),@"Objective-C identifiers");
+        HDCheck(HDIdentifier(@"int") && !HDDeclarationIdentifier(@"int") && !HDDeclarationIdentifier(@"return") && !HDDeclarationIdentifier(@"_Atomic") && !HDDeclarationIdentifier(@"__kindof"),@"Plain declaration names reject language keywords without changing selector spelling rules");
+        HDCheck(HDDeclarationIdentifier(@"_Valid2") && HDDeclarationIdentifier(@"class") && HDDeclarationIdentifier(@"new"),@"C++-only keywords remain valid names in Objective-C headers");
 
         // Deterministic malformed corpus: exercise termination and bounded diagnostics.
         const char alphabet[]="^[]{}()@\"bri?0129=v!";uint32_t state=0x4844554d;
@@ -201,6 +208,7 @@ int main(int argc,const char *argv[]) {
             NSString *output=@(argv[1]);
             NSString *source=[decoder.structureHeader stringByAppendingFormat:@"\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n",[pair declaration:@"pair"],[[decoder decode:"^[3i]"] declaration:@"arrayPointer"],[bitfieldPointer declaration:@"bitfieldPointer"],[pointerArray declaration:@"pointerArray"],[opaque declaration:@"opaqueValue"],[opaqueArray declaration:@"opaqueArray"],[opaquePointer declaration:@"opaquePointer"],[[decoder decode:"^?"] declaration:@"callback"],[[decoder decode:"^^?"] declaration:@"callbackPointer"],[[decoder decode:"[2^?]"] declaration:@"callbacks"]];
             source=[source stringByAppendingFormat:@"\n%@;\n%@;\n",[opaqueAtomicPointer declaration:@"opaqueAtomicPointer"],[atomicOpaquePointer declaration:@"atomicOpaquePointer"]];
+            source=[source stringByAppendingFormat:@"\n%@;\n",[keywordObject declaration:@"keywordObject"]];
             NSUInteger index=0;
             for(NSString *encoding in [objectStorage.allKeys sortedArrayUsingSelector:@selector(compare:)])
                 source=[source stringByAppendingFormat:@"\nstruct HDStorageCase%lu { %@; };\n",(unsigned long)index++,[[decoder decode:encoding.UTF8String] declaration:@"storage"]];

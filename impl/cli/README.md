@@ -171,6 +171,11 @@ Missing property type metadata, invalid custom accessors and an exceeded attribu
 limit produce warnings alongside declarable fallbacks, rather than silent omissions.
 Unrepresentable selectors and selectors above the 256-argument limit are omitted
 with a specific warning; legal empty keyword pieces such as combine:: remain.
+Declaration names also exclude C/Objective-C language keywords: invalid property
+and ivar names are omitted with warnings, and unrepresentable object type names
+fall back to id without emitting invalid class/protocol forward declarations.
+Keyword selectors such as int: or return remain legal, as do prefixed aggregate
+tags and field labels that are made unique with an index suffix.
 Metadata traversal limits also report truncation: 65536 members/adoptions per
 section, 65536 collected protocols with depth 64, and one million entries in each
 top-level inventory. Missing required generated imports still fail the export.

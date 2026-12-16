@@ -60,9 +60,11 @@ typedef struct HDGeneratorObjectStorage { id __unsafe_unretained *items; } HDGen
 @property(nonatomic,weak) NSObject *delegate;
 @property(class,nonatomic,readonly) NSInteger totalCount;
 @property(nonatomic,assign) id __unsafe_unretained *objectStorage;
+@property(nonatomic,readonly,getter=return) NSInteger keywordValue;
 - (HDGeneratorPoint)move:(HDGeneratorPoint)point context:(void *)context;
 - (void)setCallback:(void (*)(NSInteger))callback;
 - (NSInteger)combine:(NSInteger)first :(NSInteger)second;
+- (void)int:(NSInteger)value;
 - (unsigned __int128)wideValue:(__int128)value;
 - (void)readObject:(id __autoreleasing *)object;
 - (Class)initClass:(NSInteger)value __attribute__((objc_method_family(none)));
@@ -74,6 +76,8 @@ typedef struct HDGeneratorObjectStorage { id __unsafe_unretained *items; } HDGen
 @implementation HDGeneratorFixture
 - (NSString *)protocolTitle{return self.title;}
 - (NSInteger)requiredValue{return 7;}
+- (NSInteger)return{return 3;}
+- (void)int:(NSInteger)value{(void)value;}
 - (id)copyWithZone:(NSZone *)zone{(void)zone;return self;}
 + (NSInteger)totalCount{return 1;}
 - (HDGeneratorPoint)move:(HDGeneratorPoint)point context:(void *)context{(void)context;return point;}
@@ -119,6 +123,8 @@ int main(int argc,const char *argv[]){
         Check(class_addProperty(HDGeneratorFixture.class,"hd_missingType",missingType,1),@"Register a property without type metadata");
         objc_property_attribute_t invalidAccessors[]={{"T","i"},{"N",""},{"G","bad:getter"},{"S","bad:setter:"}};
         Check(class_addProperty(HDGeneratorFixture.class,"hd_invalidAccessors",invalidAccessors,4),@"Register invalid custom property accessors");
+        objc_property_attribute_t keywordProperty[]={{"T","i"},{"N",""}};
+        Check(class_addProperty(HDGeneratorFixture.class,"return",keywordProperty,2),@"Runtime accepts a property name that is a source language keyword");
         NSString *image=@(_dyld_get_image_name(0));
         NSDictionary *summary=HDGenerateHeaders(image,root,&error);
         Check(summary!=nil,error.localizedDescription?:@"Generate fixture headers");
@@ -142,6 +148,8 @@ int main(int argc,const char *argv[]){
         Check([classHeader containsString:@"void * /* function pointer; runtime encoding omits its signature */ _callback;"] && [classHeader containsString:@"setCallback:(void * /* function pointer; runtime encoding omits its signature */)arg1;"],@"Function pointer ivar and method do not acquire a fabricated pointer layer");
         Check([classHeader containsString:@"move:(HD_HDGeneratorPoint)arg1 context:(void *)arg2"],@"Method argument and struct return decoding");
         Check([classHeader containsString:@"- (long long)combine:(long long)arg1 :(long long)arg2;"],@"Legal empty selector keyword pieces are exported");
+        Check([classHeader containsString:@"- (void)int:(long long)arg1;"] && [classHeader containsString:@"- (long long)return;"] && [classHeader containsString:@"getter=return"] && [classHeader containsString:@"keywordValue;"],@"Legal keyword method names and custom accessors retain their selector spelling");
+        Check(![classHeader containsString:@"int return;"],@"A keyword property name cannot become an invalid declaration");
         Check([classHeader containsString:@"__int128 _wideInteger;"] && [classHeader containsString:@"- (unsigned __int128)wideValue:(__int128)arg1;"],@"Compiler-emitted 128-bit ivar, result and argument remain scalar values");
         Check([classHeader containsString:@"const int (*_constantValues)[3];"],@"Read-only pointer-to-array ivar preserves its element qualifier and parentheses");
         Check([classHeader containsString:@"_Atomic(int) _atomicCount;"] && [classHeader containsString:@"_Atomic(int *) _atomicPointer;"] && [classHeader containsString:@"_Atomic(id) _atomicObject;"],@"Compiler-emitted C11 atomic scalar and pointers retain their atomic identity");
@@ -155,6 +163,7 @@ int main(int argc,const char *argv[]){
         Check([classHeader containsString:@"void * /* unknown */ hd_invalidVoidProperty;"],@"Qualified void property uses a declarable pointer fallback");
         Check([classHeader containsString:@"void * /* unknown */ hd_missingType;"] && [classHeader containsString:@"int hd_invalidAccessors;"] && ![classHeader containsString:@"getter=bad"] && ![classHeader containsString:@"setter=bad"],@"Invalid property metadata keeps a declarable type and default accessor fallback");
         NSString *warnings=[summary[@"warnings"] componentsJoinedByString:@"\n"];
+        Check([warnings containsString:@"Property name 'return' is not a declaration identifier; skipped."],@"Omitted keyword property reports its name and reason");
         Check([warnings containsString:@"Object storage pointer encoding omits ARC ownership"],@"Generated headers report unavailable storage ownership instead of implying it was recovered");
         Check([warnings containsString:@"Method initClass: returns Class with an init-family name"] && [warnings containsString:@"Method __initClass returns Class with an init-family name"],@"Unavailable init-family attributes are reported with their selectors");
         Check([warnings containsString:@"Method selector 'hd-badSelector' has an unrepresentable identifier"] && [warnings containsString:@"Method selector 'hd_missingColon:tail' cannot be represented"] && [warnings containsString:@"exceeds the 256-argument limit"],@"Skipped invalid or oversized selectors report a concrete reason");

@@ -22,6 +22,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSString *)structureHeader;
 @end
 BOOL HDIdentifier(NSString *name);
+// Plain declaration names also exclude C/Objective-C keywords. Selector pieces
+// and aggregate labels that are later prefixed/suffixed use HDIdentifier instead.
+BOOL HDDeclarationIdentifier(NSString *name);
 NSString *HDComment(NSString *text);
 NSString *_Nullable HDDemangle(NSString *name);
 NS_ASSUME_NONNULL_END

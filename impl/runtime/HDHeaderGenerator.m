@@ -13,7 +13,8 @@
 
 static NSString *HDString(const char *p) {return p?[NSString stringWithUTF8String:p]?:@"":@"";}
 static NSString *HDProperty(objc_property_t property,HDTypeDecoder *decoder,BOOL classProperty) {
-    NSString *name=HDString(property_getName(property));if(!HDIdentifier(name))return @"";
+    NSString *name=HDString(property_getName(property));
+    if(!HDDeclarationIdentifier(name)){[decoder warn:[NSString stringWithFormat:@"Property name '%@' is not a declaration identifier; skipped.",HDComment(name)]];return @"";}
     unsigned count=0;objc_property_attribute_t *attrs=property_copyAttributeList(property,&count);
     NSMutableArray *flags=[NSMutableArray array];HDType *type=[HDType new];BOOL dynamic=NO,hasType=NO;
     if(count>256)[decoder warn:[NSString stringWithFormat:@"Property %@ exceeds the 256-attribute limit; attributes were truncated.",name]];
@@ -101,13 +102,13 @@ static NSString *HDCategory(Method method,NSString *className) {
     if(start.location==NSNotFound)return nil;
     NSString *tail=[symbol substringFromIndex:NSMaxRange(start)];NSRange end=[tail rangeOfString:@")"];
     if(end.location==NSNotFound)return nil;
-    NSString *name=[tail substringToIndex:end.location];return HDIdentifier(name)?name:nil;
+    NSString *name=[tail substringToIndex:end.location];return HDDeclarationIdentifier(name)?name:nil;
 }
 // Public runtime APIs merge categories into the class. Attribute methods by their
 // implementation image so categories extending classes in other images are exported.
 static NSString *HDExternalCategories(Class cls,NSString *image,HDTypeDecoder *decoder) {
     NSString *name=HDString(class_getName(cls));
-    if(!HDIdentifier(name) || [name hasPrefix:@"_Tt"] || [name hasPrefix:@"$s"])return nil;
+    if(!HDDeclarationIdentifier(name) || [name hasPrefix:@"_Tt"] || [name hasPrefix:@"$s"])return nil;
     NSMutableDictionary<NSString *,NSMutableArray<NSString *> *> *groups=[NSMutableDictionary dictionary];
     for(unsigned meta=0;meta<2;meta++){
         unsigned count=0;Method *methods=class_copyMethodList(meta?object_getClass(cls):cls,&count);
@@ -136,14 +137,20 @@ static NSString *HDExternalCategories(Class cls,NSString *image,HDTypeDecoder *d
         [out appendFormat:@"@interface %@ (%@)\n%@\n@end\n",name,category,[groups[category] componentsJoinedByString:@""]];
     return out;
 }
-static NSArray<NSString *> *HDAdoptions(Protocol *__unsafe_unretained *protocols,unsigned count) {
+static NSArray<NSString *> *HDAdoptions(Protocol *__unsafe_unretained *protocols,unsigned count,HDTypeDecoder *decoder) {
     NSMutableArray *names=[NSMutableArray array];
-    for(unsigned i=0;protocols && i<MIN(count,65536u);i++){NSString *name=HDString(protocol_getName(protocols[i]));if(HDIdentifier(name))[names addObject:name];}
+    for(unsigned i=0;protocols && i<MIN(count,65536u);i++){
+        NSString *name=HDString(protocol_getName(protocols[i]));
+        if(HDDeclarationIdentifier(name))[names addObject:name];
+        else [decoder warn:[NSString stringWithFormat:@"Protocol name '%@' is not a declaration identifier; skipped.",HDComment(name)]];
+    }
     return [names sortedArrayUsingSelector:@selector(compare:)];
 }
 static NSString *HDAdoptString(NSArray *names){return names.count?[NSString stringWithFormat:@" <%@>",[names componentsJoinedByString:@", "]]:@"";}
 static void HDCollectProtocol(Protocol *p,NSMutableDictionary *all,NSUInteger depth,HDTypeDecoder *decoder) {
-    if(!p)return;NSString *name=HDString(protocol_getName(p));if(!HDIdentifier(name)||all[name])return;
+    if(!p)return;NSString *name=HDString(protocol_getName(p));
+    if(!HDDeclarationIdentifier(name)){[decoder warn:[NSString stringWithFormat:@"Protocol name '%@' is not a declaration identifier; skipped.",HDComment(name)]];return;}
+    if(all[name])return;
     if(depth>64 || all.count>=65536){[decoder warn:@"Protocol collection exceeded its depth/count limit; remaining protocols were omitted."];return;}
     all[name]=p;unsigned count=0;Protocol *__unsafe_unretained *parents=protocol_copyProtocolList(p,&count);
     if(count>65536)[decoder warn:[NSString stringWithFormat:@"Protocol %@ has more than 65536 parents; remaining adoptions were omitted.",name]];
@@ -152,7 +159,7 @@ static void HDCollectProtocol(Protocol *p,NSMutableDictionary *all,NSUInteger de
 static NSString *HDProtocolHeader(Protocol *p,HDTypeDecoder *decoder) {
     unsigned count=0;Protocol *__unsafe_unretained *parents=protocol_copyProtocolList(p,&count);
     if(count>65536)[decoder warn:[NSString stringWithFormat:@"Protocol %@ has more than 65536 parents; remaining adoptions were omitted.",HDString(protocol_getName(p))]];
-    NSArray *adopt=HDAdoptions(parents,count);free(parents);
+    NSArray *adopt=HDAdoptions(parents,count,decoder);free(parents);
     NSMutableString *out=[NSMutableString string];
     for(NSString *parent in adopt)[out appendFormat:@"#import \"%@-Protocol.h\"\n",parent];
     // Foundation may already define an adopted protocol. Keep the dumped metadata
@@ -175,7 +182,7 @@ static NSString *HDProtocolHeader(Protocol *p,HDTypeDecoder *decoder) {
 static NSString *HDClassHeader(Class cls,HDTypeDecoder *decoder,NSMutableDictionary *protocols,NSSet *localClasses) {
     NSString *name=HDString(class_getName(cls));Class superClass=class_getSuperclass(cls);NSString *superName=HDString(class_getName(superClass));
     NSMutableString *out=[NSMutableString string];
-    if(superClass && !HDIdentifier(superName)){
+    if(superClass && !HDDeclarationIdentifier(superName)){
         [out appendFormat:@"// Superclass %@ has no representable Objective-C identifier.\n",HDComment(HDDemangle(superName)?:superName)];
         [decoder warn:[NSString stringWithFormat:@"Superclass of %@ is not an Objective-C identifier; omitted the inheritance clause.",name]];
         superClass=Nil;
@@ -184,7 +191,7 @@ static NSString *HDClassHeader(Class cls,HDTypeDecoder *decoder,NSMutableDiction
     else if(superClass && ![superName isEqualToString:@"NSObject"] && ![superName isEqualToString:@"NSProxy"])[out appendFormat:@"// Import the declaring image's header for superclass %@ before using this file.\n",HDComment(superName)];
     unsigned count=0;Protocol *__unsafe_unretained *ps=class_copyProtocolList(cls,&count);
     if(count>65536)[decoder warn:[NSString stringWithFormat:@"Class %@ has more than 65536 protocols; remaining adoptions were omitted.",name]];
-    NSArray *adopt=HDAdoptions(ps,count);
+    NSArray *adopt=HDAdoptions(ps,count,decoder);
     for(unsigned i=0;ps && i<MIN(count,65536u);i++)HDCollectProtocol(ps[i],protocols,0,decoder);free(ps);
     for(NSString *protocol in adopt)[out appendFormat:@"#import \"%@-Protocol.h\"\n",protocol];
     [out appendFormat:@"@interface %@%@%@\n",name,superClass?[NSString stringWithFormat:@" : %@",superName]:@"",HDAdoptString(adopt)];
@@ -192,7 +199,8 @@ static NSString *HDClassHeader(Class cls,HDTypeDecoder *decoder,NSMutableDiction
     if(count>65536)[decoder warn:[NSString stringWithFormat:@"Class %@ has more than 65536 ivars; remaining ivars were omitted.",name]];
     if(ivars && count)[out appendString:@"{\n@protected\n"];
     for(unsigned i=0;ivars && i<MIN(count,65536u);i++){
-        NSString *ivar=HDString(ivar_getName(ivars[i]));if(!HDIdentifier(ivar))continue;
+        NSString *ivar=HDString(ivar_getName(ivars[i]));
+        if(!HDDeclarationIdentifier(ivar)){[decoder warn:[NSString stringWithFormat:@"Ivar name '%@' is not a declaration identifier; skipped.",HDComment(ivar)]];continue;}
         HDType *type=[decoder decode:ivar_getTypeEncoding(ivars[i])];
         if(type.isVoid){type.base=@"void * /* invalid void ivar */";[decoder warn:@"Invalid void ivar; represented as void *. "];}
         [out appendFormat:@"    %@; // offset %td\n",[type declaration:ivar],ivar_getOffset(ivars[i])];
@@ -231,7 +239,11 @@ NSDictionary *HDGenerateHeaders(NSString *image,NSString *directory,NSError **er
     if(count>1000000)[decoder warn:@"Image class inventory exceeds 1000000 entries; remaining classes were omitted."];
     for(unsigned i=0;names && i<MIN(count,1000000u);i++){
         NSString *name=HDString(names[i]);
-        if(!HDIdentifier(name)||[name hasPrefix:@"_Tt"]||[name hasPrefix:@"$s"]){[skipped addObject:HDDemangle(name)?:name];continue;}
+        if(!HDDeclarationIdentifier(name)||[name hasPrefix:@"_Tt"]||[name hasPrefix:@"$s"]){
+            [skipped addObject:HDDemangle(name)?:name];
+            if(HDIdentifier(name) && !HDDeclarationIdentifier(name))[decoder warn:[NSString stringWithFormat:@"Class name '%@' is a language keyword; skipped.",name]];
+            continue;
+        }
         Class cls=objc_lookUpClass(names[i]);if(cls)classes[name]=cls;
     }free(names);
     NSSet *local=[NSSet setWithArray:classes.allKeys];

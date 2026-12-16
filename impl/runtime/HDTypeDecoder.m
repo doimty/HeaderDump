@@ -1,4 +1,5 @@
 #import "HDTypeDecoder.h"
+#import <dispatch/dispatch.h>
 #include <dlfcn.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -10,6 +11,21 @@ BOOL HDIdentifier(NSString *s) {
         unichar c=[s characterAtIndex:i];
         if(!((c>='A'&&c<='Z')||(c>='a'&&c<='z')||c=='_'||(i>0&&c>='0'&&c<='9')))return NO;
     }return YES;
+}
+BOOL HDDeclarationIdentifier(NSString *s) {
+    if(!HDIdentifier(s))return NO;
+    static NSSet<NSString *> *reserved;static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        // C11 plus Clang's GNU/ObjC spellings in the generated Objective-C
+        // headers. C++-only words such as class/new are identifiers in ObjC.
+        reserved=[NSSet setWithArray:[@"auto break case char const continue default do double else enum extern float for goto if inline int long register restrict return short signed sizeof static struct switch typedef union unsigned void volatile while "
+            "_Alignas _Alignof _Atomic _Bool _Complex _Generic _Imaginary _Noreturn _Static_assert _Thread_local _ExtInt _BitInt _Float16 _Decimal32 _Decimal64 _Decimal128 "
+            "asm typeof __alignof __alignof__ __asm __asm__ __attribute __attribute__ __auto_type __bf16 __fp16 __float128 __ibm128 __int128 __complex __complex__ __const __const__ __imag __imag__ __inline __inline__ __label__ __real __real__ __restrict __restrict__ __signed __signed__ __thread __typeof __typeof__ __typeof_unqual __typeof_unqual__ __volatile __volatile__ "
+            "__bridge __bridge_transfer __bridge_retained __bridge_retain __covariant __contravariant __kindof __objc_yes __objc_no _Nonnull _Nullable _Nullable_result _Null_unspecified "
+            "__func__ __FUNCTION__ __PRETTY_FUNCTION__ __extension__ __private_extern__ __module_private__ __cdecl __stdcall __fastcall __thiscall __regcall __vectorcall __pascal "
+            "__builtin_choose_expr __builtin_offsetof __builtin_FILE __builtin_FILE_NAME __builtin_FUNCTION __builtin_LINE __builtin_COLUMN __builtin_types_compatible_p __builtin_va_arg __builtin_ptrauth_type_discriminator __builtin_omp_required_simd_align __builtin_convertvector __builtin_vectorelements __builtin_bit_cast __builtin_available" componentsSeparatedByString:@" "]];
+    });
+    return ![reserved containsObject:s];
 }
 NSString *HDComment(NSString *text) {
     return [[[text stringByReplacingOccurrencesOfString:@"*/" withString:@"* /"] componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet] componentsJoinedByString:@" "];
@@ -110,11 +126,17 @@ NSString *HDDemangle(NSString *name) {
             NSMutableArray *protocols=[NSMutableArray array];
             for(NSUInteger i=1;i<parts.count;i++){
                 NSString *p=[[parts[i] componentsSeparatedByString:@">"] firstObject];
-                for(NSString *v in [p componentsSeparatedByString:@","])if(HDIdentifier(v)){[protocols addObject:v];[self.protocols addObject:v];}
+                for(NSString *v in [p componentsSeparatedByString:@","]){
+                    if(HDDeclarationIdentifier(v)){[protocols addObject:v];[self.protocols addObject:v];}
+                    else if(v.length)[self warn:[NSString stringWithFormat:@"Protocol type name '%@' is not a declaration identifier; omitted.",HDComment(v)]];
+                }
             }
             NSString *adopt=protocols.count?[NSString stringWithFormat:@"<%@>",[protocols componentsJoinedByString:@", "]]:@"";
-            if(HDIdentifier(cls)){[self.classes addObject:cls];t.base=[NSString stringWithFormat:@"%@%@ *",cls,adopt];}
-            else t.base=[@"id" stringByAppendingString:adopt];
+            if(HDDeclarationIdentifier(cls)){[self.classes addObject:cls];t.base=[NSString stringWithFormat:@"%@%@ *",cls,adopt];}
+            else {
+                t.base=[@"id" stringByAppendingString:adopt];
+                if(cls.length)[self warn:[NSString stringWithFormat:@"Object type name '%@' is not a declaration identifier; represented as id.",HDComment(cls)]];
+            }
             break;
         }
         case '^': {
