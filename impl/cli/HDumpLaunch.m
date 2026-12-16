@@ -80,24 +80,29 @@ BOOL HDLaunchAppViaFBS(NSString *bundleID,NSDictionary<NSString *,NSString *> *e
         // FrontBoard lock. The caller owns cleanup of the PID observed before return.
         dispatch_semaphore_signal(done);
     };
-    ((void(*)(id,SEL,id,id,mach_port_t,id))objc_msgSend)(service,open,bundleID,options,client,result);
-    BOOL answered=NO;double deadline=HDFBSClock()+20;
-    while(!HDInterrupted() && HDFBSClock()<deadline){
-        if(dispatch_semaphore_wait(done,dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC/10))==0){answered=YES;break;}
+    @try{
+        ((void(*)(id,SEL,id,id,mach_port_t,id))objc_msgSend)(service,open,bundleID,options,client,result);
+        BOOL answered=NO;double deadline=HDFBSClock()+20;
+        while(!HDInterrupted() && HDFBSClock()<deadline){
+            if(dispatch_semaphore_wait(done,dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC/10))==0){answered=YES;break;}
+        }
+        [completionLock lock];NSError *replyError=launchError;[completionLock unlock];
+        if(!answered || HDInterrupted()){
+            if(error)*error=HDError(HDInterrupted()?143:124,HDInterrupted()?@"Export interrupted during FrontBoard launch.":@"FrontBoard did not answer the launch request.");return NO;
+        }
+        if(replyError){if(error)*error=HDError(71,[NSString stringWithFormat:@"FrontBoard launch failed: %@",replyError.localizedDescription?:replyError.description]);return NO;}
+        // The injected constructor may finish and _exit before we look; a missing pid is not an error,
+        // the caller waits on the completion marker in the app's data container.
+        for(int i=0;i<40 && !HDInterrupted();i++){pid_t p=HDFBSPid(service,bundleID);if(p>0 && p!=old){*pid=p;break;}HDSleepMS(50);}
+        if(HDInterrupted()){
+            if(error)*error=HDError(143,@"Export interrupted while locating the FrontBoard application process.");return NO;
+        }
+        return YES;
+    }@finally{
+        // Error replies and exceptions can arrive after the service has started
+        // a process. Hand the currently observed new PID to the caller's cleanup
+        // before its FrontBoard lock is released; late callbacks never kill a PID.
+        @try{if(*pid<=0){pid_t current=HDFBSPid(service,bundleID);if(current>0 && current!=old)*pid=current;}}
+        @finally{mach_port_deallocate(mach_task_self(),client);}
     }
-    [completionLock lock];NSError *replyError=launchError;[completionLock unlock];
-    mach_port_deallocate(mach_task_self(),client);
-    if(!answered || HDInterrupted()){
-        pid_t current=HDFBSPid(service,bundleID);if(current>0 && current!=old)*pid=current;
-        if(error)*error=HDError(HDInterrupted()?143:124,HDInterrupted()?@"Export interrupted during FrontBoard launch.":@"FrontBoard did not answer the launch request.");return NO;
-    }
-    if(replyError){if(error)*error=HDError(71,[NSString stringWithFormat:@"FrontBoard launch failed: %@",replyError.localizedDescription?:replyError.description]);return NO;}
-    // The injected constructor may finish and _exit before we look; a missing pid is not an error,
-    // the caller waits on the completion marker in the app's data container.
-    for(int i=0;i<40 && !HDInterrupted();i++){pid_t p=HDFBSPid(service,bundleID);if(p>0 && p!=old){*pid=p;break;}HDSleepMS(50);}
-    if(HDInterrupted()){
-        if(*pid<=0){pid_t current=HDFBSPid(service,bundleID);if(current>0 && current!=old)*pid=current;}
-        if(error)*error=HDError(143,@"Export interrupted while locating the FrontBoard application process.");return NO;
-    }
-    return YES;
 }

@@ -87,7 +87,9 @@ worker has its own process group; cancellation allows one second for cleanup bef
 killing the group. Output directories must be empty and mobile:mobile owned;
 existing archives are never overwritten. Partial output is retained on failure.
 FrontBoard launch waits check cancellation every 100 ms, including the previous-process
-and PID waits. The supervisor terminates the new PID observed before cancellation and
+and PID waits. Every return/exception after submission captures an observed new PID
+for cleanup, including a service error reply, and releases the launch client Mach port.
+The supervisor terminates the new PID observed before cancellation and
 removes its request/tweak through the normal finally cleanup. A late callback has no
 process side effects after the cross-process lock is released; FrontBoard has no
 verified API here to withdraw a launch already submitted to the service.
