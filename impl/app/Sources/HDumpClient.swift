@@ -190,23 +190,31 @@ final class HDumpClient {
         }
         return handle
     }
+    private func decode<Value>(_ result: Result<CommandResult, Error>,
+                               transform: @escaping (Data) throws -> Value,
+                               completion: @escaping (Result<Value, Error>) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let parsed = result.flatMap { command in Result { try transform(command.output) } }
+            DispatchQueue.main.async { completion(parsed) }
+        }
+    }
     func apps(completion: @escaping (Result<[InstalledApp], Error>) -> Void) {
         run(["list", "apps", "--json"]) { result in
-            completion(result.flatMap { value in Result {
-                try JSONDecoder().decode([InstalledApp].self, from: value.output)
+            self.decode(result, transform: { data in
+                try JSONDecoder().decode([InstalledApp].self, from: data)
                     .filter { !Paths.isOwnApp($0.bundleID, path: $0.path) }
                     .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-            } })
+            }, completion: completion)
         }
     }
     func images(_ app: InstalledApp, completion: @escaping (Result<[DumpImage], Error>) -> Void) {
         run(["list", "images", app.bundleID, "--json"]) { result in
-            completion(result.flatMap { value in Result { try JSONDecoder().decode([DumpImage].self, from: value.output) } })
+            self.decode(result, transform: { try JSONDecoder().decode([DumpImage].self, from: $0) }, completion: completion)
         }
     }
     func systemImages(completion: @escaping (Result<[DumpImage], Error>) -> Void) {
         run(["list", "system", "--json"]) { result in
-            completion(result.flatMap { value in Result { try JSONDecoder().decode([DumpImage].self, from: value.output) } })
+            self.decode(result, transform: { try JSONDecoder().decode([DumpImage].self, from: $0) }, completion: completion)
         }
     }
 }

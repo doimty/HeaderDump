@@ -36,6 +36,7 @@
 - CI 回归取证：workflow 用 pipefail + tee 归档 `out/host-checks.txt`，含 commit、Mac clang 版本与六类回归输出，失败仍有日志；README/验收表同步。只读查询 `1318115` 的 GitHub check-runs 为 0，status pending 但 statuses 为空，分支 Actions runs 为 0；这些不代表 Codemagic 构建状态。工具检索仍无该服务/Vault 连接，尚无 build ID/deb，不合 main。仅 YAML/内嵌 shell/diff 静态检查。
 - UIKit 映像详情：将 main/framework/appex/dylib/shared-cache 类型映射为中文名称和英文回退，未知类型显示通用映像名称。加密状态移入副文本，选择勾选后仍可见且被 VoiceOver 读出，修复徽标被勾选替换后状态消失。76 个中英文键一致、diff/源码检查通过；未运行 UI，真机对齐/大字体仍待验收。
 - ipsw RootHide 权限：对照官方 Developer/entitlements.md，补齐 helper 缺失的 AppBundles/AppDataContainers 两项存储权限；app/CLI/runtime 已有相同权限。package verifier 将两项加入四组件逐架构断言，IPSW 文档链接来源。顺带确认官方 roothide.md 说明安装/加载时自动创建 .jbroot 链接，当前相对库 load path 与固定 tbd 一致，不添加手工链接。仅 plist/Python AST/diff 静态检查，签名与权限效果待 CI/设备。
+- UIKit 列表解析：应用/应用映像/系统映像 JSON 在后台解码，应用过滤（含真实路径）与名称排序一并离开主线程，完成/错误统一回主线程交给现有控制器，避免大目录返回时阻塞滚动/搜索。保持列表 JSON 和输出上限不变。仅 Swift 调用链和 diff 静态检查；不为低影响可逆 UI 调度改动新增镜像实现测试，Apple 编译和交互仍待 CI/设备。
 
 ## feat/v0.1 接续（2026-12-16）
 - 已 fetch 并切到 `feat/v0.1`（接续基线 `15f9885`，57 文件），通读现有 app、CLI、runtime、ipsw、打包与 workflow；没有从零重建。后续逐模块提交并 push 此分支，非 force-push；功能闭环且 Codemagic 产出并检查 deb 后才考虑合 main，合前另记证据。补充材料已从 `origin/main:docs/MATERIALS.md` 读取。
