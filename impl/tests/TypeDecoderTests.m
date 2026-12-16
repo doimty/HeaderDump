@@ -22,6 +22,9 @@ int main(int argc,const char *argv[]) {
         HDExpect("b7",@"unsigned int value : 7");
         HDExpect("jd",@"double _Complex value");
         HDExpect("@?",@"id /* block; runtime encoding omits its signature */ value");
+        HDExpect("^?",@"void * /* function pointer; runtime encoding omits its signature */ value");
+        HDExpect("^^?",@"void * /* function pointer; runtime encoding omits its signature */ *value");
+        HDExpect("[2^?]",@"void * /* function pointer; runtime encoding omits its signature */ value[2]");
         HDExpect("@\"NSString<NSCopying>\"",@"NSString<NSCopying> * value");
         HDExpect("^{_NSZone}",@"NSZone *value");
         HDExpect("^{_NSZone=}",@"NSZone *value");
@@ -104,7 +107,7 @@ int main(int argc,const char *argv[]) {
         }
         if(argc==2){
             NSString *output=@(argv[1]);
-            NSString *source=[decoder.structureHeader stringByAppendingFormat:@"\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n",[pair declaration:@"pair"],[[decoder decode:"^[3i]"] declaration:@"arrayPointer"],[bitfieldPointer declaration:@"bitfieldPointer"],[pointerArray declaration:@"pointerArray"],[opaque declaration:@"opaqueValue"],[opaqueArray declaration:@"opaqueArray"],[opaquePointer declaration:@"opaquePointer"]];
+            NSString *source=[decoder.structureHeader stringByAppendingFormat:@"\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n",[pair declaration:@"pair"],[[decoder decode:"^[3i]"] declaration:@"arrayPointer"],[bitfieldPointer declaration:@"bitfieldPointer"],[pointerArray declaration:@"pointerArray"],[opaque declaration:@"opaqueValue"],[opaqueArray declaration:@"opaqueArray"],[opaquePointer declaration:@"opaquePointer"],[[decoder decode:"^?"] declaration:@"callback"],[[decoder decode:"^^?"] declaration:@"callbackPointer"],[[decoder decode:"[2^?]"] declaration:@"callbacks"]];
             NSError *error=nil;
             HDCheck([source writeToFile:output atomically:YES encoding:NSUTF8StringEncoding error:&error],error.localizedDescription?:@"Write generated fixture");
         }

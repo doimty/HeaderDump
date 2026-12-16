@@ -40,11 +40,13 @@ typedef struct HDGeneratorPoint { double x; double y; } HDGeneratorPoint;
     HDGeneratorPoint _point;
     unsigned _flags : 3;
     int _values[3];
+    void (*_callback)(NSInteger);
 }
 @property(nonatomic,copy,getter=displayTitle,setter=renameTitle:) NSString *title;
 @property(nonatomic,weak) NSObject *delegate;
 @property(class,nonatomic,readonly) NSInteger totalCount;
 - (HDGeneratorPoint)move:(HDGeneratorPoint)point context:(void *)context;
+- (void)setCallback:(void (*)(NSInteger))callback;
 + (void)perform:(void (^)(void))completion;
 @end
 @implementation HDGeneratorFixture
@@ -53,6 +55,7 @@ typedef struct HDGeneratorPoint { double x; double y; } HDGeneratorPoint;
 - (id)copyWithZone:(NSZone *)zone{(void)zone;return self;}
 + (NSInteger)totalCount{return 1;}
 - (HDGeneratorPoint)move:(HDGeneratorPoint)point context:(void *)context{(void)context;return point;}
+- (void)setCallback:(void (*)(NSInteger))callback{_callback=callback;}
 + (void)perform:(void (^)(void))completion{if(completion)completion();}
 @end
 @interface NSObject (HeaderDumpFixture)
@@ -87,6 +90,7 @@ int main(int argc,const char *argv[]){
         Check([classHeader containsString:@"getter=displayTitle"] && [classHeader containsString:@"setter=renameTitle:"] && [classHeader containsString:@"nonatomic"] && [classHeader containsString:@"copy"],@"Custom property attributes");
         Check([classHeader containsString:@"weak"] && [classHeader containsString:@"@property (class,"] && [classHeader containsString:@"totalCount;"],@"Weak and class property attributes");
         Check([classHeader containsString:@"_point;"] && [classHeader containsString:@"_flags : 3;"] && [classHeader containsString:@"_values[3];"],@"Struct, bitfield and array ivars");
+        Check([classHeader containsString:@"void * /* function pointer; runtime encoding omits its signature */ _callback;"] && [classHeader containsString:@"setCallback:(void * /* function pointer; runtime encoding omits its signature */)arg1;"],@"Function pointer ivar and method do not acquire a fabricated pointer layer");
         Check([classHeader containsString:@"move:(HD_HDGeneratorPoint)arg1 context:(void *)arg2"],@"Method argument and struct return decoding");
         Check([classHeader containsString:@"+ (void)perform:(id /* block; runtime encoding omits its signature */)arg1;"],@"Block argument fallback");
         NSString *protocol=read(@"HDGeneratorChild-Protocol.h");

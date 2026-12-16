@@ -109,6 +109,10 @@ NSString *HDDemangle(NSString *name) {
         }
         case '^': {
             if(*cursor>=end){[self warn:@"Pointer encoding has no pointee; represented as void *. "];break;}
+            // Clang encodes a function pointee as '?', omitting its signature. The '^'
+            // already supplies its pointer layer; wrapping the generic unknown
+            // void-pointer fallback would incorrectly turn every callback into **.
+            if(**cursor=='?'){(*cursor)++;t.base=@"void * /* function pointer; runtime encoding omits its signature */";break;}
             const char *start=*cursor;
             HDType *pointee=[self parse:cursor end:end depth:depth+1];
             if([pointee.kind isEqualToString:@"bitfield"]){[self warn:@"Pointer encoding refers to a bitfield; represented as void *. "];break;}
