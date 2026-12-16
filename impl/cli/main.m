@@ -198,7 +198,9 @@ static int HDDumpWorker(NSString *mode,NSString *target,NSString *output,NSMutab
     if(skipped.count)summary[@"skipped"]=skipped;
     if(!HDWriteJSON(summary,[view stringByAppendingPathComponent:@"summary.json"],&error))return HDFail(error);
     if(zip){NSString *archive=nil;if(!HDWriteZipForDirectory(view,&archive,^BOOL{return HDInterrupted();},&error))return HDFail(error);fprintf(stderr,"ARCHIVE %s\n",HDProtocolText(archive).UTF8String);}
-    fprintf(stderr,"OK %s\n",HDProtocolText(HDRealPath(view)).UTF8String);fflush(stderr);return 0;
+    if(fprintf(stderr,"OK %s\n",HDProtocolText(HDRealPath(view)).UTF8String)<0 || fflush(stderr)!=0 || ferror(stderr))
+        return HDFail(HDError(74,@"Exported files were retained, but the status output could not be written."));
+    return 0;
 }
 static int HDMain(int argc,const char *argv[]) {
     // Only mobile and root may use this setuid program. Preserve PATH solely for an unprivileged ipsw lookup.
