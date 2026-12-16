@@ -124,6 +124,9 @@ static NSString *HDProtocolHeader(Protocol *p,HDTypeDecoder *decoder) {
     NSArray *adopt=HDAdoptions(parents,count);free(parents);
     NSMutableString *out=[NSMutableString string];
     for(NSString *parent in adopt)[out appendFormat:@"#import \"%@-Protocol.h\"\n",parent];
+    // Foundation may already define an adopted protocol. Keep the dumped metadata
+    // available for inspection while allowing clients to import its SDK declaration.
+    [out appendString:@"#if defined(__clang__)\n#pragma clang diagnostic push\n#pragma clang diagnostic ignored \"-Wduplicate-protocol\"\n#endif\n"];
     [out appendFormat:@"@protocol %@%@\n",HDString(protocol_getName(p)),HDAdoptString(adopt)];
     for(int required=1;required>=0;required--){
         [out appendString:required?@"@required\n":@"@optional\n"];
@@ -134,7 +137,7 @@ static NSString *HDProtocolHeader(Protocol *p,HDTypeDecoder *decoder) {
             for(unsigned i=0;methods && i<MIN(count,65536u);i++)if(methods[i].name)[out appendString:HDMethod(methods[i].name,methods[i].types,NULL,instance,decoder)];free(methods);
         }
     }
-    [out appendString:@"@end\n"];return out;
+    [out appendString:@"@end\n#if defined(__clang__)\n#pragma clang diagnostic pop\n#endif\n"];return out;
 }
 static NSString *HDClassHeader(Class cls,HDTypeDecoder *decoder,NSMutableDictionary *protocols,NSSet *localClasses) {
     NSString *name=HDString(class_getName(cls));Class superClass=class_getSuperclass(cls);NSString *superName=HDString(class_getName(superClass));

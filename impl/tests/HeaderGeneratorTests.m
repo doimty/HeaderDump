@@ -35,7 +35,7 @@ typedef struct HDGeneratorPoint { double x; double y; } HDGeneratorPoint;
 @end
 @implementation HDGeneratorBase
 @end
-@interface HDGeneratorFixture : HDGeneratorBase <HDGeneratorChild> {
+@interface HDGeneratorFixture : HDGeneratorBase <HDGeneratorChild, NSCopying> {
     HDGeneratorPoint _point;
     unsigned _flags : 3;
     int _values[3];
@@ -49,6 +49,7 @@ typedef struct HDGeneratorPoint { double x; double y; } HDGeneratorPoint;
 @implementation HDGeneratorFixture
 - (NSString *)protocolTitle{return self.title;}
 - (NSInteger)requiredValue{return 7;}
+- (id)copyWithZone:(NSZone *)zone{(void)zone;return self;}
 + (NSInteger)totalCount{return 1;}
 - (HDGeneratorPoint)move:(HDGeneratorPoint)point context:(void *)context{(void)context;return point;}
 + (void)perform:(void (^)(void))completion{if(completion)completion();}
@@ -76,8 +77,11 @@ int main(int argc,const char *argv[]){
         for(NSString *file in files)Check([NSData dataWithContentsOfFile:[root stringByAppendingPathComponent:file]].length>0,@"Manifest references a nonempty file");
         NSString *(^read)(NSString *)=^NSString *(NSString *file){return [NSString stringWithContentsOfFile:[root stringByAppendingPathComponent:file] encoding:NSUTF8StringEncoding error:nil]?:@"";};
         NSString *classHeader=read(@"HDGeneratorFixture.h");
-        Check([classHeader containsString:@"#import \"HDGeneratorBase.h\""] && [classHeader containsString:@" : HDGeneratorBase <HDGeneratorChild>"],@"Superclass and protocol adoption");
+        Check([classHeader containsString:@"#import \"HDGeneratorBase.h\""] && [classHeader containsString:@" : HDGeneratorBase <HDGeneratorChild, NSCopying>"],@"Superclass and protocol adoption");
         Check([classHeader containsString:@"#import \"HDGeneratorChild-Protocol.h\""],@"Adopted protocol file imported");
+        Check([classHeader containsString:@"#import \"NSCopying-Protocol.h\""],@"SDK protocol dependency is retained");
+        NSString *copying=read(@"NSCopying-Protocol.h");
+        Check([copying containsString:@"@protocol NSCopying"] && [copying containsString:@"copyWithZone:"] && [copying containsString:@"#pragma clang diagnostic ignored \"-Wduplicate-protocol\""] && [copying containsString:@"#pragma clang diagnostic pop"],@"Dumped SDK protocol is readable and can coexist with Foundation imports");
         Check([classHeader containsString:@"getter=displayTitle"] && [classHeader containsString:@"setter=renameTitle:"] && [classHeader containsString:@"nonatomic"] && [classHeader containsString:@"copy"],@"Custom property attributes");
         Check([classHeader containsString:@"weak"] && [classHeader containsString:@"@property (class,"] && [classHeader containsString:@"totalCount;"],@"Weak and class property attributes");
         Check([classHeader containsString:@"_point;"] && [classHeader containsString:@"_flags : 3;"] && [classHeader containsString:@"_values[3];"],@"Struct, bitfield and array ivars");
