@@ -1,4 +1,10 @@
 # DEVLOG
+## feat/v0.1 接续（2026-12-16）
+- 已 fetch 并切到 `feat/v0.1`（接续基线 `15f9885`，57 文件），通读现有 app、CLI、runtime、ipsw、打包与 workflow；没有从零重建。后续逐模块提交并 push 此分支，非 force-push；功能闭环且 Codemagic 产出并检查 deb 后才考虑合 main，合前另记证据。补充材料已从 `origin/main:docs/MATERIALS.md` 读取。
+- CLI 目录发现：新增 `hdump list system [--json]`，用可选 dyld cache API 读取完整镜像路径，再合并磁盘与嵌套框架目录；按名称导出也使用同一目录，重名时明确要求完整路径。UIKit 系统页改为消费该 CLI JSON，移除桥内重复枚举。应用发现补上 jbroot `/Applications`，共享缓存路径补上 Cryptex 变体；修正无效顶层 dylib 意外改写前一个镜像宿主的情况。
+- 本模块验证：复核可选 API ABI、JSON 字段和调用链，运行 `git diff --check`；遵守 SPEC，未运行构建或设备代码。仍需 Codemagic 及 iOS 15/16 设备验证 cache 枚举和 RootHide 目录视图。
+- 审阅中的下一项：runtime 类型编码边界与完成状态；UI 按压反馈、选择/任务状态；README 非官方声明及构建/设备验收证据。既有 `--decrypt` 仍为实验性且未经本次设备验证。
+
 ## 0.1.0 (2026-12-15)
 - 初版：hdump CLI（list/dump/version，runtime + ipsw 两种模式，setuid root、输出归 mobile）、libhdumpruntime 头文件生成器、HeaderDump.app（应用/系统框架/已导出/设置）、ipsw iOS 交叉编译脚本、Codemagic 工作流。
 - 代码由 Codex（jarvisai gpt-6.3-astra → gpt-6-astra）编写，Hark 审查；未编译、未上机。

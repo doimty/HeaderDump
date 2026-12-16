@@ -12,6 +12,10 @@
 #import <dirent.h>
 #import <limits.h>
 #import <unistd.h>
+#include <dlfcn.h>
+#include <stdbool.h>
+#include <uuid/uuid.h>
+#import <dispatch/dispatch.h>
 
 @implementation HDumpImage @end
 @implementation HDumpApp @end
@@ -114,7 +118,10 @@ BOOL HDMachOIsEncrypted(NSString *path,uint32_t *cryptID) {
 BOOL HDIsMachO(NSString *path) { return HDInspectMachO(path,NULL,NULL,NULL); }
 
 static NSArray<NSString *> *HDAppRoots(void) {
-    return @[@"/Applications", @"/private/var/containers/Bundle/Application", @"/var/containers/Bundle/Application"];
+    NSMutableOrderedSet *roots=[NSMutableOrderedSet orderedSetWithArray:@[@"/Applications", @"/private/var/containers/Bundle/Application", @"/var/containers/Bundle/Application"]];
+    NSString *jailbreakApps=HDJBPath("/Applications");
+    if(jailbreakApps)[roots addObject:jailbreakApps];
+    return roots.array;
 }
 
 static void HDWalkApps(NSString *directory, NSMutableArray<HDumpApp *> *result, NSUInteger depth) {
@@ -270,57 +277,116 @@ NSArray<HDumpImage *> *HDImagesForApp(HDumpApp *app) {
     NSString *plugins = [app.path stringByAppendingPathComponent:@"PlugIns"];
     HDWalkImages(HDHostPathForRead(plugins), app.executable, images, 0);
     for(NSString *entry in [NSFileManager.defaultManager contentsOfDirectoryAtPath:HDHostPath(app.path) error:nil])
-        if([entry.pathExtension.lowercaseString isEqualToString:@"dylib"]) {HDAddImage(images,HDImageBaseName(entry),[app.path stringByAppendingPathComponent:entry],@"dylib");images.lastObject.hostExecutable=app.executable;}
+        if([entry.pathExtension.lowercaseString isEqualToString:@"dylib"]) {
+            NSUInteger before=images.count;
+            HDAddImage(images,HDImageBaseName(entry),[app.path stringByAppendingPathComponent:entry],@"dylib");
+            if(images.count>before)images.lastObject.hostExecutable=app.executable;
+        }
     return images;
 }
 
 NSString *HDSharedCachePath(void) {
     NSArray *candidates = @[@"/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e",
                              @"/private/preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_arm64e",
+                             @"/private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e",
+                             @"/System/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_arm64e",
                              @"/System/Library/dyld/dyld_shared_cache_arm64e"];
     for (NSString *path in candidates) if ([[NSFileManager defaultManager] fileExistsAtPath:HDHostPathForRead(path)]) return HDCanonicalExistingPath(path);
     return nil;
 }
 
 static BOOL HDMatchesImageName(NSString *path, NSString *name) {
+    if([path isEqualToString:name])return YES;
     NSString *base = path.lastPathComponent;
     if ([base isEqualToString:name] || [[base stringByDeletingPathExtension] isEqualToString:name]) return YES;
     NSString *frameworkName = HDImageNameFromFrameworkPath(path);
     return [frameworkName isEqualToString:name];
 }
 
-static void HDSearchSystemTree(NSString *path, NSString *wanted, NSMutableArray<NSString *> *matches, NSUInteger depth) {
-    if (depth > 8 || matches.count > 4) return;
+// Stable version-1 prefix of dyld_shared_cache_dylib_text_info from Apple's dyld_priv.h.
+// Resolve the optional API dynamically so disk inventory still works when it is unavailable.
+struct HDCacheTextInfo {
+    uint64_t version, loadAddressUnslid, textSegmentSize;
+    uuid_t dylibUuid;
+    const char *path;
+};
+static NSArray<NSString *> *HDSharedCacheImages(void) {
+    static NSArray<NSString *> *paths;static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        typedef bool (*UUIDFn)(uuid_t);
+        typedef int (*IterateFn)(const uuid_t,void (^)(const struct HDCacheTextInfo *));
+        UUIDFn getUUID=(UUIDFn)dlsym(RTLD_DEFAULT,"_dyld_get_shared_cache_uuid");
+        IterateFn iterate=(IterateFn)dlsym(RTLD_DEFAULT,"dyld_shared_cache_iterate_text");
+        NSMutableSet *found=[NSMutableSet set];uuid_t uuid;
+        if(getUUID && iterate && getUUID(uuid)){
+            int status=iterate(uuid,^(const struct HDCacheTextInfo *info){
+                if(!info || info->version<1 || !info->path || info->path[0]!='/')return;
+                NSString *path=[NSString stringWithUTF8String:info->path];
+                if(path && found.count<100000)[found addObject:path];
+            });
+            if(status!=0)[found removeAllObjects];
+        }
+        paths=[found.allObjects sortedArrayUsingSelector:@selector(compare:)];
+    });
+    return paths;
+}
+static void HDAddSystemImage(NSMutableDictionary<NSString *,HDumpImage *> *images,NSString *path,NSString *kind) {
+    if(images[path] || images.count>=100000)return;
+    HDumpImage *image=[HDumpImage new];image.path=path;image.name=HDImageBaseName(path);image.kind=kind;
+    images[path]=image;
+}
+static void HDSearchSystemTree(NSString *path, NSMutableDictionary<NSString *,HDumpImage *> *images, NSUInteger depth) {
+    if (depth > 8 || images.count>=100000) return;
     NSString *view = HDHostPathForRead(path);
     NSFileManager *fm = NSFileManager.defaultManager;
     BOOL dir = NO;
     if (![fm fileExistsAtPath:view isDirectory:&dir] || !dir) return;
     for (NSString *entry in [fm contentsOfDirectoryAtPath:view error:nil]) {
         if ([entry hasPrefix:@"."]) continue;
-        NSString *child = [view stringByAppendingPathComponent:entry]; BOOL childDir = NO;
-        [fm fileExistsAtPath:child isDirectory:&childDir];
+        NSString *child = [view stringByAppendingPathComponent:entry];
+        struct stat st;if(lstat(child.fileSystemRepresentation,&st)!=0 || S_ISLNK(st.st_mode))continue;
+        BOOL childDir=S_ISDIR(st.st_mode);
+        NSString *logical=[path stringByAppendingPathComponent:entry];
         NSString *ext = entry.pathExtension.lowercaseString;
         if (childDir && [ext isEqualToString:@"framework"]) {
-            NSString *binary = [child stringByAppendingPathComponent:HDImageNameFromFrameworkPath(child)];
-            if (HDMatchesImageName(binary, wanted)) [matches addObject:HDCanonicalExistingPath(binary)];
-        } else if (!childDir && [ext isEqualToString:@"dylib"] && HDMatchesImageName(child, wanted)) {
-            [matches addObject:HDCanonicalExistingPath(child)];
-        } else if (childDir) HDSearchSystemTree(child, wanted, matches, depth + 1);
+            NSString *binary = [logical stringByAppendingPathComponent:HDImageNameFromFrameworkPath(child)];
+            HDAddSystemImage(images,binary,@"framework");
+        } else if (S_ISREG(st.st_mode) && [ext isEqualToString:@"dylib"]) {
+            HDAddSystemImage(images,logical,@"dylib");
+        }
+        if(childDir)HDSearchSystemTree(logical,images,depth+1);
     }
 }
 
-NSString *HDResolveSharedCacheImage(NSString *name) {
+NSArray<HDumpImage *> *HDSystemImages(void) {
+    NSMutableDictionary<NSString *,HDumpImage *> *images=[NSMutableDictionary dictionary];
+    for(NSString *path in HDSharedCacheImages())HDAddSystemImage(images,path,@"shared-cache");
+    for(NSString *root in @[@"/System/Library/Frameworks",@"/System/Library/PrivateFrameworks",@"/usr/lib"])
+        HDSearchSystemTree(root,images,0);
+    return [images.allValues sortedArrayUsingComparator:^NSComparisonResult(HDumpImage *a,HDumpImage *b){
+        NSComparisonResult order=[a.name localizedCaseInsensitiveCompare:b.name];
+        return order==NSOrderedSame?[a.path compare:b.path]:order;
+    }];
+}
+NSString *HDResolveSharedCacheImage(NSString *name,NSError **error) {
     if (!name.length) return nil;
+    NSArray<HDumpImage *> *inventory=HDSystemImages();
+    NSMutableOrderedSet<NSString *> *matches=[NSMutableOrderedSet orderedSet];
+    for(HDumpImage *image in inventory){
+        if([image.path isEqualToString:name])return image.path;
+        if(HDMatchesImageName(image.path,name))[matches addObject:image.path];
+    }
     uint32_t count = _dyld_image_count();
     for (uint32_t i = 0; i < count; i++) {
         const char *p = _dyld_get_image_name(i);
-        if (p && HDMatchesImageName(@(p), name)) return @(p);
+        if(p && [@(p) isEqualToString:name])return @(p);
+        if(p && HDMatchesImageName(@(p),name))[matches addObject:@(p)];
     }
-    NSMutableArray *matches = [NSMutableArray array];
-    HDSearchSystemTree(@"/System/Library/Frameworks", name, matches, 0);
-    HDSearchSystemTree(@"/System/Library/PrivateFrameworks", name, matches, 0);
-    HDSearchSystemTree(@"/usr/lib", name, matches, 0);
-    if(matches.count)return matches.firstObject;
+    if(matches.count==1)return matches.firstObject;
+    if(matches.count>1){
+        if(error)*error=HDError(64,[NSString stringWithFormat:@"Image name '%@' is ambiguous. Use a full path from hdump list system --json.",name]);
+        return nil;
+    }
     if([name hasPrefix:@"/System/"] || [name hasPrefix:@"/usr/lib/"])return name;
     if(![name containsString:@"/"] && [name hasSuffix:@".dylib"])return [@"/usr/lib" stringByAppendingPathComponent:name];
     return nil;

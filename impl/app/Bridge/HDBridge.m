@@ -8,8 +8,6 @@
 #include <unistd.h>
 #include <errno.h>
 #include <limits.h>
-#include <dlfcn.h>
-#include <uuid/uuid.h>
 extern char **environ;
 extern const char *jbroot(const char *path) __attribute__((weak_import));
 
@@ -51,37 +49,6 @@ char *hd_copy_tool_path(void) {
     if (host && access(host, X_OK) == 0) return host;
     free(host);
     return strdup(resolved && resolved[0] == '/' ? resolved : fallback);
-}
-
-// Read-only dyld inventory. This does not load images or inspect ObjC classes.
-// ABI from Apple's dyld_priv.h; dlsym keeps the private symbol optional.
-struct HDCacheTextInfo {
-    uint64_t version, loadAddressUnslid, textSegmentSize;
-    uuid_t dylibUuid;
-    const char *path;
-    uint64_t textSegmentOffset;
-};
-char *hd_copy_cache_paths_json(void) {
-    @autoreleasepool {
-        typedef bool (*UUIDFn)(uuid_t);
-        typedef int (*IterateFn)(const uuid_t, void (^)(const struct HDCacheTextInfo *));
-        UUIDFn getUUID = (UUIDFn)dlsym(RTLD_DEFAULT, "_dyld_get_shared_cache_uuid");
-        IterateFn iterate = (IterateFn)dlsym(RTLD_DEFAULT, "dyld_shared_cache_iterate_text");
-        NSMutableArray<NSString *> *paths = [NSMutableArray array];
-        uuid_t uuid;
-        if (getUUID && iterate && getUUID(uuid)) {
-            int result = iterate(uuid, ^(const struct HDCacheTextInfo *info) {
-                if (info && info->version >= 1 && info->path && info->path[0] == '/') {
-                    NSString *path = [NSString stringWithUTF8String:info->path];
-                    if (path) [paths addObject:path];
-                }
-            });
-            if (result != 0) [paths removeAllObjects];
-        }
-        NSData *data = [NSJSONSerialization dataWithJSONObject:paths options:0 error:nil];
-        NSString *json = data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : @"[]";
-        return strdup(json.UTF8String);
-    }
 }
 
 static void HDClose(int *fd) { if (*fd >= 0) { close(*fd); *fd = -1; } }

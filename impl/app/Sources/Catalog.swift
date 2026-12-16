@@ -2,35 +2,12 @@ import UIKit
 
 enum SystemCatalog {
     static func load(completion: @escaping ([DumpImage], String?) -> Void) {
-        DispatchQueue.global(qos: .userInitiated).async {
-            let json = Paths.copy(hd_copy_cache_paths_json())
-            let cached = (try? JSONDecoder().decode([String].self, from: Data(json.utf8))) ?? []
-            var images: [String: DumpImage] = [:]
-            for path in cached {
-                images[path] = DumpImage(name: (path as NSString).lastPathComponent, path: path, kind: "shared-cache", encrypted: false)
+        HDumpClient.shared.systemImages { result in
+            switch result {
+            case .success(let images):
+                completion(images, images.contains { $0.kind == "shared-cache" } ? nil : L("cache_unavailable"))
+            case .failure(let error): completion([], error.localizedDescription)
             }
-            for root in ["/System/Library/Frameworks", "/System/Library/PrivateFrameworks", "/usr/lib"] {
-                let host = Paths.url(root)
-                guard let walker = FileManager.default.enumerator(at: host, includingPropertiesForKeys: [.isSymbolicLinkKey], options: [.skipsHiddenFiles]) else { continue }
-                for case let url as URL in walker {
-                    let relative = String(url.path.dropFirst(host.path.count))
-                    if relative.split(separator: "/").count > 8 { walker.skipDescendants(); continue }
-                    if (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true { walker.skipDescendants(); continue }
-                    if url.pathExtension == "framework" {
-                        let info = NSDictionary(contentsOf: url.appendingPathComponent("Info.plist"))
-                        let name = info?["CFBundleExecutable"] as? String ?? url.deletingPathExtension().lastPathComponent
-                        let real = root + relative + "/" + name
-                        if images[real] == nil { images[real] = DumpImage(name: name, path: real, kind: "framework", encrypted: false) }
-                        // Some public frameworks contain nested frameworks, so retain traversal.
-                    } else if url.pathExtension == "dylib" {
-                        let path = root + relative
-                        if images[path] == nil { images[path] = DumpImage(name: url.lastPathComponent, path: path, kind: "dylib", encrypted: false) }
-                    }
-                }
-            }
-            let sorted = images.values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-            let note = cached.isEmpty ? L("cache_unavailable") : nil
-            DispatchQueue.main.async { completion(sorted, note) }
         }
     }
 }

@@ -20,6 +20,7 @@ extern char **environ;
 static void HDUsage(void) {
     fprintf(stderr,"HeaderDump %s\n"
         "usage: hdump list apps [--json]\n"
+        "       hdump list system [--json]\n"
         "       hdump list images <bundle-id|path> [--json]\n"
         "       hdump dump --mode runtime|ipsw <target> [-o DIR] [--image NAME] [--zip] [--decrypt]\n"
         "       hdump version\n"
@@ -60,8 +61,8 @@ static NSArray<HDumpImage *> *HDTargetImages(NSString *target,BOOL *cache,NSErro
     BOOL disk=HDIsMachO(path);uint32_t type=0;
     if(disk)HDInspectMachO(path,&type,NULL,NULL);
     if(!disk){
-        path=HDResolveSharedCacheImage(target);
-        if(!path){if(error)*error=HDError(66,[NSString stringWithFormat:@"No application, Mach-O, or shared-cache image matches '%@'.",target]);return nil;}
+        path=HDResolveSharedCacheImage(path,error);
+        if(!path){if(error && !*error)*error=HDError(66,[NSString stringWithFormat:@"No application, Mach-O, or shared-cache image matches '%@'.",target]);return nil;}
         *cache=YES;
     }
     HDumpImage *image=[HDumpImage new];image.path=HDRealPath(HDHostPath(path));image.name=HDImageBaseName(path);image.kind=*cache?@"shared-cache":(type==MH_EXECUTE?@"main":@"dylib");
@@ -148,13 +149,14 @@ static int HDMain(int argc,const char *argv[]) {
     if(argc<2){HDUsage();return HDFail(HDError(64,@"A command is required."));}
     NSString *command=@(argv[1]);NSError *error=nil;
     if([command isEqualToString:@"list"]){
-        if(argc<3)return HDFail(HDError(64,@"list requires apps or images."));
+        if(argc<3)return HDFail(HDError(64,@"list requires apps, system, or images."));
         NSString *what=@(argv[2]);NSMutableArray *pos=[NSMutableArray array];BOOL json=NO;
         for(int i=3;i<argc;i++){if(strcmp(argv[i],"--json")==0)json=YES;else if(argv[i][0]=='-')return HDFail(HDError(64,@"Unknown list option."));else [pos addObject:@(argv[i])];}
         NSMutableArray *items=[NSMutableArray array];
         if([what isEqualToString:@"apps"] && !pos.count){NSArray *apps=HDInstalledApps(&error);if(error)return HDFail(error);for(HDumpApp *app in apps)[items addObject:HDAppJSON(app)];}
+        else if([what isEqualToString:@"system"] && !pos.count){for(HDumpImage *image in HDSystemImages())[items addObject:HDImageJSON(image)];}
         else if([what isEqualToString:@"images"] && pos.count==1){BOOL cache=NO;NSArray *images=HDTargetImages(pos[0],&cache,&error);if(!images)return HDFail(error);for(HDumpImage *image in images)[items addObject:HDImageJSON(image)];}
-        else return HDFail(HDError(64,@"Use list apps [--json] or list images <bundle-id|.app> [--json]."));
+        else return HDFail(HDError(64,@"Use list apps|system [--json] or list images <bundle-id|.app> [--json]."));
         if(!HDSetMobileCredentials(&error))return HDFail(error);
         if(json){if(!HDPrintJSON(items,&error))return HDFail(error?:HDError(74,@"Cannot write JSON."));}
         else for(NSDictionary *item in items){if(item[@"bundleID"])printf("%s\t%s\t%s\t%s\t%s\t%s\n",[HDProtocolText(item[@"bundleID"]) UTF8String],[HDProtocolText(item[@"name"]) UTF8String],[HDProtocolText(item[@"version"]) UTF8String],[HDProtocolText(item[@"path"]) UTF8String],[HDProtocolText(item[@"executable"]) UTF8String],[item[@"encrypted"] boolValue]?"encrypted":"clear");else printf("%s\t%s\t%s\t%s\n",[HDProtocolText(item[@"kind"]) UTF8String],[HDProtocolText(item[@"name"]) UTF8String],[HDProtocolText(item[@"path"]) UTF8String],[item[@"encrypted"] boolValue]?"encrypted":"clear");}

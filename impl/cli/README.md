@@ -61,6 +61,9 @@ timeout returns 124. Output directories must be empty and mobile:mobile owned;
 existing archives are never overwritten. Partial output is retained on failure.
 
 Device validation is required for Dopamine/RootHide injection and persona support.
+`hdump list system [--json]` lists shared-cache images and system frameworks/libraries,
+including nested frameworks. Name resolution uses this same inventory and requires a full
+path when several images share a name. App discovery includes jbroot's `/Applications`.
 Runtime loading can invoke target initializers. Metadata cannot recover stripped
 category names, category-only properties, block/function signatures or Swift-only
 classes; unavailable information is recorded as comments/warnings. Generated

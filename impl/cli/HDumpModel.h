@@ -19,6 +19,7 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 NSArray<HDumpApp *> *HDInstalledApps(NSError **error);
+NSArray<HDumpImage *> *HDSystemImages(void);
 HDumpApp *_Nullable HDResolveApp(NSString *target, NSError **error);
 NSArray<HDumpImage *> *HDImagesForApp(HDumpApp *app);
 BOOL HDMachOIsEncrypted(NSString *path, uint32_t *_Nullable cryptID);
@@ -27,7 +28,7 @@ BOOL HDInspectMachO(NSString *path, uint32_t *_Nullable fileType, uint32_t *_Nul
 NSString *_Nullable HDMachOArchitecture(NSString *path, NSError **error);
 NSString *_Nullable HDExecutableForBundle(NSString *path);
 NSString *_Nullable HDSharedCachePath(void);
-NSString *_Nullable HDResolveSharedCacheImage(NSString *name);
+NSString *_Nullable HDResolveSharedCacheImage(NSString *name, NSError **error);
 NSString *_Nullable HDImageBaseName(NSString *path);
 NSString *_Nullable HDImageNameFromFrameworkPath(NSString *path);
 

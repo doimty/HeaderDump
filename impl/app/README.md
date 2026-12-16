@@ -22,8 +22,9 @@ privilege model. No shell is involved in spawning the CLI.
 `jbroot("/usr/bin/hdump")` locates the tool, with `/var/jb/usr/bin/hdump` fallback.
 The bridge translates host filesystem views through `/rootfs` when RootHide exposes it,
 and uses `F_GETPATH` to return real paths to Filza. App and image lists decode the CLI's
-JSON. System image discovery uses read-only dyld shared-cache metadata, plus filesystem
-framework/library enumeration; when the optional cache API is unavailable, the UI says so.
+JSON. `hdump list system --json` discovers system images from read-only dyld shared-cache
+metadata and filesystem framework/library enumeration; the app consumes that same inventory.
+When the optional cache API is unavailable, the UI says so.
 All exports, including system frameworks, invoke `hdump dump` with an argument array.
 
 Every export gets a unique directory and requests `--zip`. Existing exports without ZIPs

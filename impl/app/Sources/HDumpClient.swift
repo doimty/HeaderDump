@@ -164,6 +164,11 @@ final class HDumpClient {
             completion(result.flatMap { value in Result { try JSONDecoder().decode([DumpImage].self, from: value.output) } })
         }
     }
+    func systemImages(completion: @escaping (Result<[DumpImage], Error>) -> Void) {
+        run(["list", "system", "--json"]) { result in
+            completion(result.flatMap { value in Result { try JSONDecoder().decode([DumpImage].self, from: value.output) } })
+        }
+    }
 }
 
 final class ExportJob {
