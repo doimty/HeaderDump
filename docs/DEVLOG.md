@@ -32,6 +32,7 @@
 - FrontBoard 请求权限：将 root 写入的请求从 mobile 可控缓存迁至已安装 `jbroot:/usr/lib/hdump/requests`，统一宏供 supervisor/runtime 使用；deb 带 0755 目录，请求 root:wheel 0644。创建以 root runtime 父目录 fd + mkdirat/openat/no-follow 固定位置；runtime 验证 root/不可写请求，supervisor 清理/写入前验证 state/tweak root 拥有且 group/other 不可写，tweak 兼容链接仍可用。修复 root 在 mobile 目录 chown/write 的边界，临时 tweak/过期规则保留。仅源码/脚本/diff，sandbox 下读取和注入仍待设备验证。
 - ipsw SDK 隔离：上游 `pkg/dyld/split.go` 的 cgo 硬编码 MacOSX SDK include 会绕过 iPhoneOS sysroot，新增 checked patch 移除；wrapper 显式 -fblocks 支持该文件的 C block literal。UPSTREAM/package verifier 同步第三项补丁名。旧 go-keychain 依赖已源码确认有 ios tag 分流，不凭猜测裁剪上游功能。只做临时文本补丁/AST/shell/diff，完整 Go iOS 链路仍待 CI。
 - runtime 畸形指针：`^b3` 原来可生成非法 `unsigned int *name : 3`，现在消费该编码后退回带警告的 void *，嵌套数组保持有效声明。现有 Mac decoder fixture 添加直接/数组中的位域指针，并纳入生成头文件的 clang 检查。仅源码、shell/diff 静态检查，未在本机编译或运行 fixture。
+- ipsw 错误诊断：helper stderr 从丢弃改为私有非阻塞 pipe 持续排空，仅保留前 32 KiB，单轮读取也有界，等待持续检查取消/超时。失败时移除 ANSI 颜色、压成有界单行并附在 hdump ERR 内，成功时忽略，不能伪造独立进度记录。现有 Mac supervisor fixture 补上实际主机 shell 的失败/颜色/多于上限/成功伪 ERR/持续噪声超时；本机只做调用链、shell/diff 静态检查，没有执行 host fixture 或设备程序。
 
 ## feat/v0.1 接续（2026-12-16）
 - 已 fetch 并切到 `feat/v0.1`（接续基线 `15f9885`，57 文件），通读现有 app、CLI、runtime、ipsw、打包与 workflow；没有从零重建。后续逐模块提交并 push 此分支，非 force-push；功能闭环且 Codemagic 产出并检查 deb 后才考虑合 main，合前另记证据。补充材料已从 `origin/main:docs/MATERIALS.md` 读取。

@@ -21,6 +21,7 @@ typedef struct {uint32_t index;unsigned char digest[32];} Request;
 typedef struct {int32_t code;uint32_t flags;char message[1024];} Reply;
 typedef enum {Valid,Missing,Duplicate,BadDigest,Premature,Truncated,Timeout} Scenario;
 static NSUInteger failures;
+static void Check(BOOL ok,NSString *message){if(!ok){fprintf(stderr,"FAIL %s\n",message.UTF8String);failures++;}}
 static BOOL Transfer(int fd,void *bytes,size_t length,BOOL writing){
     uint8_t *cursor=bytes;
     while(length){ssize_t count=writing?write(fd,cursor,length):read(fd,cursor,length);if(count<0 && errno==EINTR)continue;if(count<=0)return NO;cursor+=count;length-=(size_t)count;}
@@ -58,6 +59,20 @@ int main(void){
         Run(Duplicate,77,@"Repeated finalization");Run(BadDigest,77,@"Nonzero finalization digest");
         Run(Premature,77,@"Pending injection jobs");Run(Truncated,71,@"Truncated request");
         Run(Timeout,124,@"Metadata watchdog terminates worker");
+        NSError *error=nil;
+        NSArray *environment=@[@"PATH=/usr/bin:/bin",@"LC_ALL=C"];
+        int code=HDRunTool(@"/bin/sh",@[@"-c",@"printf '\\033[31mparse failed\\033[0m\\nERR forged\\n' >&2; exit 65"],environment,5,&error);
+        Check(code==65 && error.code==65 && [error.localizedDescription containsString:@"parse failed ERR forged"],@"Helper failure retains stderr as diagnostic text");
+        Check([error.localizedDescription rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].location==NSNotFound,@"Helper stderr cannot inject terminal or protocol control characters");
+        error=nil;
+        code=HDRunTool(@"/bin/sh",@[@"-c",@"i=0; while [ $i -lt 8192 ]; do printf '0123456789abcdef0123456789abcdef\\n' >&2; i=$((i+1)); done; exit 65"],environment,5,&error);
+        Check(code==65 && error.localizedDescription.length<=4200 && [error.localizedDescription containsString:@"0123456789abcdef"],@"Drain stderr beyond its retained bound without deadlocking");
+        error=nil;
+        code=HDRunTool(@"/bin/sh",@[@"-c",@"printf 'ERR ignored on success\\n' >&2; exit 0"],environment,5,&error);
+        Check(code==0 && error==nil,@"Successful helper diagnostics cannot forge a failure");
+        error=nil;
+        code=HDRunTool(@"/bin/sh",@[@"-c",@"while :; do printf 'still running\\n' >&2; done"],environment,0.1,&error);
+        Check(code==124 && error.code==124,@"Noisy helper still observes its deadline");
         fprintf(stderr,"Supervisor: %s (%lu failures)\n",failures?"FAILED":"passed",(unsigned long)failures);
         return failures?1:0;
     }

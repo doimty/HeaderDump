@@ -68,10 +68,13 @@ and a retry message; it never cleans another supervisor's active injection files
 The original environment-based injection path remains available for direct spawns.
 
 stdout contains list data or version text. stderr contains PROGRESS d/t item,
-OK directory, ERR message and optionally ARCHIVE path. Child stdout/stderr are
-suppressed so helpers cannot forge these records. Runtime jobs are killed after
-30 seconds; ipsw has a 300-second limit. Cancellation returns 128 + signal;
-timeout returns 124. A supervisor watchdog also limits local system-image runtime
+OK directory, ERR message and optionally ARCHIVE path. Child stdout is suppressed;
+injected targets' stderr is suppressed too. Runtime jobs are killed after
+30 seconds; ipsw has a 300-second limit. Cancellation returns 128 + signal and
+timeout returns 124. ipsw stderr is drained through a private pipe with a 32 KiB retained prefix. On
+failure, a bounded, single-line diagnostic (without ANSI colour escapes) is included
+inside hdump's ERR message; helper output never becomes independent protocol records.
+A supervisor watchdog also limits local system-image runtime
 metadata exports to 30 seconds, including framework initializers that do not return. The
 worker has its own process group; cancellation allows one second for cleanup before
 killing the group. Output directories must be empty and mobile:mobile owned;

@@ -72,20 +72,36 @@ static BOOL HDSocketTransfer(int fd,void *buffer,size_t size,BOOL writing,NSTime
     return YES;
 }
 static void HDKill(pid_t pid){kill(-pid,SIGKILL);kill(pid,SIGKILL);}
-static int HDWait(pid_t pid,NSTimeInterval timeout,NSError **error){
+static void HDDrainDiagnostics(int fd,NSMutableData *diagnostics){
+    // Continue draining after the retained prefix is full, without letting a noisy
+    // child prevent the supervisor from checking its deadline or cancellation.
+    if(fd<0)return;
+    char bytes[4096];size_t drained=0;
+    while(drained<256u*1024u){
+        ssize_t count=read(fd,bytes,sizeof(bytes));
+        if(count<0 && errno==EINTR && !hdSignal)continue;
+        if(count<=0)break;
+        drained+=(size_t)count;
+        NSUInteger remaining=32u*1024u-diagnostics.length;
+        if(remaining)[diagnostics appendBytes:bytes length:MIN((NSUInteger)count,remaining)];
+    }
+}
+static int HDWait(pid_t pid,NSTimeInterval timeout,int diagnosticFD,NSMutableData *diagnostics,NSError **error){
     double end=HDClock()+timeout;int status=0;
     for(;;){
+        HDDrainDiagnostics(diagnosticFD,diagnostics);
         pid_t rc=waitpid(pid,&status,WNOHANG);
         if(rc==pid)break;
         if(rc<0&&errno!=EINTR){if(error)*error=HDError(71,@(strerror(errno)));return 71;}
         if(hdSignal || HDClock()>=end){HDKill(pid);while(waitpid(pid,&status,0)<0&&errno==EINTR){}if(error)*error=HDError(hdSignal?128+hdSignal:124,hdSignal?@"Export interrupted.":@"Child timed out; its process group was killed.");return hdSignal?128+hdSignal:124;}
         struct timespec delay={.tv_sec=0,.tv_nsec=50000000};nanosleep(&delay,NULL);
     }
+    HDDrainDiagnostics(diagnosticFD,diagnostics);
     if(WIFSIGNALED(status)){int code=128+WTERMSIG(status);if(error)*error=HDError(code,[NSString stringWithFormat:@"Child terminated by signal %d.",WTERMSIG(status)]);return code;}
     int code=WIFEXITED(status)?WEXITSTATUS(status):70;
     if(code&&error)*error=HDError(code,[NSString stringWithFormat:@"Child exited with status %d.",code]);return code;
 }
-static int HDSpawn(NSString *tool,NSArray<NSString *> *arguments,NSArray<NSString *> *environment,BOOL injected,pid_t *pid,NSError **error){
+static int HDSpawn(NSString *tool,NSArray<NSString *> *arguments,NSArray<NSString *> *environment,BOOL injected,int diagnosticFD,pid_t *pid,NSError **error){
     char **argv=calloc(arguments.count+2,sizeof(char *)),**env=calloc(environment.count+1,sizeof(char *));
     if(!argv||!env){free(argv);free(env);if(error)*error=HDError(71,@"Out of memory.");return ENOMEM;}
     argv[0]=(char *)tool.fileSystemRepresentation;
@@ -118,9 +134,10 @@ static int HDSpawn(NSString *tool,NSArray<NSString *> *arguments,NSArray<NSStrin
         }
     }
     if(!rc)rc=posix_spawn_file_actions_addopen(&actions,STDIN_FILENO,"/dev/null",O_RDONLY,0);
-    // Children cannot forge hdump's PROGRESS / OK / ERR protocol.
+    // Children cannot forge hdump's PROGRESS / OK / ERR protocol. Static helper
+    // stderr goes to a private pipe and is included only in a sanitized failure.
     if(!rc)rc=posix_spawn_file_actions_addopen(&actions,STDOUT_FILENO,"/dev/null",O_WRONLY,0);
-    if(!rc)rc=posix_spawn_file_actions_addopen(&actions,STDERR_FILENO,"/dev/null",O_WRONLY,0);
+    if(!rc)rc=diagnosticFD>=0?posix_spawn_file_actions_adddup2(&actions,diagnosticFD,STDERR_FILENO):posix_spawn_file_actions_addopen(&actions,STDERR_FILENO,"/dev/null",O_WRONLY,0);
     if(!rc)rc=posix_spawn(pid,tool.fileSystemRepresentation,&actions,&attr,argv,env);
     posix_spawn_file_actions_destroy(&actions);posix_spawnattr_destroy(&attr);
     if(rc==202&&*pid>0){int status;while(waitpid(*pid,&status,0)<0&&errno==EINTR){}*pid=0;} // RootHide hook killed the child after jbdSpawnPatchChild failed
@@ -132,7 +149,30 @@ done:
     free(argv);free(env);if(rc&&error)*error=HDError(71,[NSString stringWithFormat:@"Cannot spawn %@: rc=%d (%@)",tool,rc,rc==202?@"RootHide jbdSpawnPatchChild failed; check jailbreakd log":@(strerror(rc))]);return rc;
 }
 int HDRunTool(NSString *tool,NSArray<NSString *> *arguments,NSArray<NSString *> *environment,NSTimeInterval timeout,NSError **error){
-    pid_t pid=0;if(HDSpawn(tool,arguments,environment,NO,&pid,error))return 71;return HDWait(pid,timeout,error);
+    int channel[2];
+    if(pipe(channel)!=0){if(error)*error=HDError(71,@(strerror(errno)));return 71;}
+    // Keep the pipe above stdio so the child's /dev/null actions cannot overwrite it.
+    for(int i=0;i<2;i++){
+        int high=fcntl(channel[i],F_DUPFD_CLOEXEC,3);
+        if(high<0){int saved=errno;close(channel[0]);close(channel[1]);if(error)*error=HDError(71,@(strerror(saved)));return 71;}
+        close(channel[i]);channel[i]=high;
+    }
+    int flags=fcntl(channel[0],F_GETFL);
+    if(flags<0 || fcntl(channel[0],F_SETFL,flags|O_NONBLOCK)<0){int saved=errno;close(channel[0]);close(channel[1]);if(error)*error=HDError(71,@(strerror(saved)));return 71;}
+    pid_t pid=0;int spawned=HDSpawn(tool,arguments,environment,NO,channel[1],&pid,error);
+    close(channel[1]);
+    if(spawned){close(channel[0]);return 71;}
+    NSMutableData *diagnostics=[NSMutableData data];
+    int code=HDWait(pid,timeout,channel[0],diagnostics,error);close(channel[0]);
+    if(code && error && diagnostics.length){
+        NSString *text=[[NSString alloc] initWithData:diagnostics encoding:NSUTF8StringEncoding]?:[[NSString alloc] initWithData:diagnostics encoding:NSISOLatin1StringEncoding];
+        // Remove terminal colour sequences, then flatten control characters before
+        // including the prefix inside hdump's own single ERR record.
+        text=[text stringByReplacingOccurrencesOfString:@"\033\\[[0-?]*[ -/]*[@-~]" withString:@"" options:NSRegularExpressionSearch range:NSMakeRange(0,text.length)];
+        text=[HDProtocolText(text) stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if(text.length)*error=HDError(code,[NSString stringWithFormat:@"%@: %@ — %@",tool.lastPathComponent,(*error).localizedDescription?:@"Helper failed",text]);
+    }
+    return code;
 }
 static NSString *HDContainerOutput(NSDictionary *job){
     NSString *bundleID=HDAppBundleIDForExecutable(job[@"executable"]);
@@ -466,8 +506,8 @@ int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString 
                 NSArray *env=@[@"PATH=/usr/bin:/bin:/usr/sbin:/sbin",@"HOME=/var/mobile",@"USER=mobile",@"LOGNAME=mobile",@"TMPDIR=/var/mobile/Library/Caches",[NSString stringWithFormat:@"DYLD_INSERT_LIBRARIES=%@",runtime],[NSString stringWithFormat:@"HDUMP_OUT=%@",job[@"session"]],[NSString stringWithFormat:@"HDUMP_IMAGES=%@",json],[NSString stringWithFormat:@"HDUMP_TOKEN=%@",job[@"token"]]];
                 pid_t pid=0;BOOL frontboard=[launcher isEqualToString:@"fbs"];int spawnCode=0;
                 if(!frontboard){
-                    spawnCode=HDSpawn(HDHostPath(job[@"executable"]),@[],env,YES,&pid,&error);
-                    if(!spawnCode)HDWait(pid,30,&error);
+                    spawnCode=HDSpawn(HDHostPath(job[@"executable"]),@[],env,YES,-1,&pid,&error);
+                    if(!spawnCode)HDWait(pid,30,-1,nil,&error);
                     else launchUnavailable=spawnCode==202 || spawnCode==EPERM || spawnCode==EACCES || spawnCode==ENOEXEC || spawnCode==ENOTSUP;
                 }
                 if((frontboard || spawnCode) && ![launcher isEqualToString:@"spawn"]){
