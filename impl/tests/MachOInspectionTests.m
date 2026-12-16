@@ -67,13 +67,26 @@ static void CheckAppImages(NSString *root){
     NSString *extensionFrameworks=Directory(extension,@"Frameworks");
     NSString *extensionLibrary=[extensionFrameworks stringByAppendingPathComponent:@"Support.dylib"];
     Check([Thin(CPU_SUBTYPE_ARM64_ALL,0) writeToFile:extensionLibrary atomically:YES],@"Write extension library fixture");
+    NSString *extensionRootLibrary=[extension stringByAppendingPathComponent:@"RootSupport.dylib"];
+    Check([Thin(CPU_SUBTYPE_ARM64_ALL,0) writeToFile:extensionRootLibrary atomically:YES],@"Write extension-root library fixture");
+    NSString *nestedExtension=Directory(extension,@"PlugIns/Nested.appex");
+    NSString *nestedMain=[nestedExtension stringByAppendingPathComponent:@"Nested"];
+    Check([@{@"CFBundleExecutable":@"Nested"} writeToFile:[nestedExtension stringByAppendingPathComponent:@"Info.plist"] atomically:YES],@"Write nested extension info fixture");
+    Check([Thin(CPU_SUBTYPE_ARM64_ALL,0) writeToFile:nestedMain atomically:YES] && [Thin(CPU_SUBTYPE_ARM64_ALL,0) writeToFile:[nestedExtension stringByAppendingPathComponent:@"NestedSupport.dylib"] atomically:YES],@"Write nested extension images");
+    NSString *linkedLibrary=[extension stringByAppendingPathComponent:@"Linked.dylib"];
+    NSString *outsideLibrary=[root stringByAppendingPathComponent:@"Outside.dylib"];
+    Check([Thin(CPU_SUBTYPE_ARM64_ALL,0) writeToFile:outsideLibrary atomically:YES] && symlink(outsideLibrary.fileSystemRepresentation,linkedLibrary.fileSystemRepresentation)==0,@"Write library link outside the application bundle");
     Check([Thin(CPU_SUBTYPE_ARM64_ALL,0) writeToFile:[app.path stringByAppendingPathComponent:@"Top.dylib"] atomically:YES],@"Write top-level library fixture");
     error=nil;images=HDImagesForApp(app,&error);
-    Check(images.count==5 && error==nil,@"Complete app/framework/extension/dylib inventory");
+    Check(images.count==8 && error==nil,@"Complete app/framework/extension/dylib inventory without linked libraries");
+    BOOL foundRootLibrary=NO;
     for(HDumpImage *image in images){
         BOOL extensionImage=[image.path hasPrefix:[extension stringByAppendingString:@"/"]];
-        Check([image.hostExecutable isEqualToString:(extensionImage?extensionMain:app.executable)],@"Each image keeps the correct application or extension host");
+        BOOL nestedImage=[image.path hasPrefix:[nestedExtension stringByAppendingString:@"/"]];
+        Check([image.hostExecutable isEqualToString:(nestedImage?nestedMain:(extensionImage?extensionMain:app.executable))],@"Each image keeps the nearest application or extension host");
+        if([image.path isEqualToString:extensionRootLibrary])foundRootLibrary=[image.kind isEqualToString:@"dylib"];
     }
+    Check(foundRootLibrary,@"Extension-root dylib is included under the extension host");
     Check([fm removeItemAtPath:frameworks error:nil],@"Remove framework fixture");
     Check([@"not a directory" writeToFile:frameworks atomically:YES encoding:NSUTF8StringEncoding error:nil],@"Replace optional framework directory with a file");
     error=nil;Check(HDImagesForApp(app,&error)==nil && error.code==74,@"Directory failures cannot return a successful partial list");

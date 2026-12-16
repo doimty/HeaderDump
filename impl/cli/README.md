@@ -115,6 +115,8 @@ Application image enumeration reports unreadable/changed directories and depth/i
 limits as errors, so an incomplete inventory cannot become a successful export plan.
 Absent optional Frameworks/PlugIns directories are allowed; a missing/invalid main
 executable is rejected before collecting dependent images.
+Extension bundles include their root-level dylibs and nested Frameworks/PlugIns;
+each image keeps its nearest extension executable as the runtime injection host.
 Runtime summaries include each requested path and a generated-header manifest.
 After injection the worker checks image order/identity, header counts, unique safe
 filenames and the presence/ownership of every nonempty .h before accepting success.

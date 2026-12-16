@@ -44,6 +44,7 @@
 - 协议 optional 属性事实：阅读 Apple objc4 的 protocol_copyPropertyList2，明确 isRequiredProperty=NO 时不提供属性表；已有生成器仍从 optional method descriptions 保留 accessor，但不能还原 copy/weak 等属性修饰符。README/CLI 文档说明边界，generator fixture 新增 optionalCount 的 getter/setter 检查及 clang 入口，未把不可能从公开 API 获取的描述符记为已恢复。仅源码/diff 静态检查，实际主机/设备结果待验收。
 - Foundation opaque 指针：NSCopying 的 copyWithZone: 使用 SDK typedef struct _NSZone NSZone，若一律改为 HD_ tag 会与已导入协议的参数类型冲突。指针解码针对 {_NSZone}/{_NSZone=} 两种已核对的编码保留 NSZone 身份，其余聚合仍按 HD_ 处理；decoder fixture 覆盖两种编码和双指针，generator 检查实际 copyWithZone: 输出。依据 SDK NSZone.h 与 Clang 编码/override 检查源码，未运行 Apple 编译，仅 shell/diff/调用链静态检查。
 - CLI 信号继承：安装清理 handler 后显式解除 SIGINT/SIGTERM 屏蔽；re-exec worker 的 spawn 设置空 mask 和默认 SIGINT/SIGTERM/SIGPIPE，避免继承调用线程屏蔽导致终端中断或停止导出无法进入清理。现有 Mac supervisor fixture 模拟继承屏蔽、检查 mask，并向自身发送 SIGTERM 验证 production handler。仅调用链/shell/diff 静态检查，未执行 fixture/设备代码。
+- CLI 扩展内映像：`.appex` 原先仅扫描 Frameworks，漏掉扩展根目录的 dylib；现在与主 app 共用有界根目录库枚举，并检查扩展的可选 PlugIns，将每个映像保留在最近扩展宿主的注入组。根目录库只接受普通文件，资源目录不递归进入。现有 Mac inspector fixture 加入根目录 dylib、嵌套扩展最近宿主及忽略链接库断言；仅源码/调用链、shell/diff 静态检查，未执行 fixture。另重新取得固定 ipsw commit 及依赖文本，三项 checked patch 仅修改预期三份文件；上游已有 iOS 构建入口，但完整 iOS cgo 链仍未验证，不据此裁剪功能或标记通过。
 
 ## feat/v0.1 接续（2026-12-16）
 - 已 fetch 并切到 `feat/v0.1`（接续基线 `15f9885`，57 文件），通读现有 app、CLI、runtime、ipsw、打包与 workflow；没有从零重建。后续逐模块提交并 push 此分支，非 force-push；功能闭环且 Codemagic 产出并检查 deb 后才考虑合 main，合前另记证据。补充材料已从 `origin/main:docs/MATERIALS.md` 读取。

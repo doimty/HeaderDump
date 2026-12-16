@@ -265,6 +265,20 @@ static NSArray<NSString *> *HDImageDirectoryEntries(NSString *path,BOOL optional
     if(!entries){if(error)*error=HDError(74,[NSString stringWithFormat:@"Cannot enumerate application image directory %@: %@",path,failure.localizedDescription?:@"Read failed"]);return nil;}
     return [entries sortedArrayUsingSelector:@selector(compare:)];
 }
+static BOOL HDAddBundleDylibs(NSString *bundle,NSString *host,NSMutableArray<HDumpImage *> *images,NSError **error) {
+    NSString *view=HDHostPathForRead(bundle);
+    NSArray *entries=HDImageDirectoryEntries(view,NO,error);if(!entries)return NO;
+    for(NSString *entry in entries){
+        if(![entry.pathExtension.lowercaseString isEqualToString:@"dylib"])continue;
+        NSString *path=[view stringByAppendingPathComponent:entry];struct stat st;
+        if(lstat(path.fileSystemRepresentation,&st)!=0){if(error)*error=HDError(74,[@"Application library changed or is inaccessible: " stringByAppendingString:path]);return NO;}
+        if(!S_ISREG(st.st_mode))continue;
+        NSUInteger before=images.count;
+        if(!HDAddImage(images,HDImageBaseName(entry),path,@"dylib",error))return NO;
+        if(images.count>before)images.lastObject.hostExecutable=HDCanonicalExistingPath(host);
+    }
+    return YES;
+}
 static BOOL HDWalkImages(NSString *root, NSString *host, NSMutableArray<HDumpImage *> *images, NSUInteger depth, BOOL optional, NSError **error) {
     if(!host.length){if(error)*error=HDError(65,@"Application image has no valid executable host.");return NO;}
     if(depth>10){if(error)*error=HDError(65,@"Application image directories exceed 10 nested levels; refusing an incomplete image list.");return NO;}
@@ -288,8 +302,13 @@ static BOOL HDWalkImages(NSString *root, NSString *host, NSMutableArray<HDumpIma
             NSString *binary = exe ? [path stringByAppendingPathComponent:exe] : nil;
             if(!HDAddImage(images, exe ?: entry.stringByDeletingPathExtension, binary, @"appex",error))return NO;
             if(images.count>before)images.lastObject.hostExecutable=HDCanonicalExistingPath(binary);
-            // Invalid extension bundles cannot provide a host for their frameworks.
-            if(binary.length && HDIsMachO(binary) && !HDWalkImages([path stringByAppendingPathComponent:@"Frameworks"],binary,images,depth+1,YES,error))return NO;
+            // An extension's root dylibs and nested bundles need its own host.
+            // Keep resource directories outside the executable image inventory.
+            if(binary.length && HDIsMachO(binary)){
+                if(!HDWalkImages([path stringByAppendingPathComponent:@"Frameworks"],binary,images,depth+1,YES,error) ||
+                   !HDWalkImages([path stringByAppendingPathComponent:@"PlugIns"],binary,images,depth+1,YES,error) ||
+                   !HDAddBundleDylibs(path,binary,images,error))return NO;
+            }
         } else if (isDir) {
             if(!HDWalkImages(path,host,images,depth+1,NO,error))return NO;
         } else if ([ext isEqualToString:@"dylib"]) {
@@ -310,13 +329,7 @@ NSArray<HDumpImage *> *HDImagesForApp(HDumpApp *app,NSError **error) {
     if(!HDWalkImages(HDHostPathForRead(frameworks),app.executable,images,0,YES,error))return nil;
     NSString *plugins = [app.path stringByAppendingPathComponent:@"PlugIns"];
     if(!HDWalkImages(HDHostPathForRead(plugins),app.executable,images,0,YES,error))return nil;
-    NSArray *entries=HDImageDirectoryEntries(HDHostPath(app.path),NO,error);if(!entries)return nil;
-    for(NSString *entry in entries)
-        if([entry.pathExtension.lowercaseString isEqualToString:@"dylib"]) {
-            NSUInteger before=images.count;
-            if(!HDAddImage(images,HDImageBaseName(entry),[app.path stringByAppendingPathComponent:entry],@"dylib",error))return nil;
-            if(images.count>before)images.lastObject.hostExecutable=app.executable;
-        }
+    if(!HDAddBundleDylibs(app.path,app.executable,images,error))return nil;
     return images;
 }
 
