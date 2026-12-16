@@ -87,6 +87,10 @@ After all metadata jobs complete, the worker requests a checked finalization tra
 Summary/ZIP writing then has its own 300-second supervisor deadline, so time spent
 archiving headers cannot consume the 30-second metadata window. The supervisor rejects
 early, repeated or expired transitions and a zero exit without finalization.
+Injected summaries have a separate 64 MiB bound; progress/request JSON keeps its
+smaller 8 MiB bound and done markers 1 MiB. Oversized manifests produce a clear error
+suggesting --image, and headers remain in the output. JSON reads reject growth or
+truncation while reading, final symlinks and special files without blocking.
 The UIKit bridge optionally supplies a socket on stdin with `HDUMP_CANCEL_STDIN=1`.
 Only the supervisor monitors it; a byte or disconnection requests the same cleanup as
 SIGTERM. Terminal invocations keep their existing stdin/signal behavior.

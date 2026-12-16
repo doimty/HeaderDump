@@ -97,8 +97,10 @@ static NSArray<NSDictionary *> *HDJobs(NSArray<HDumpImage *> *images,NSString *o
 }
 static BOOL HDInjectedResults(NSDictionary *job,NSMutableArray *results,NSError **error) {
     NSString *session=HDHostPath(job[@"session"]);
-    id marker=HDReadJSON([session stringByAppendingPathComponent:@"done.json"]);
-    id summary=HDReadJSON([session stringByAppendingPathComponent:@"summary.json"]);
+    id marker=HDReadJSONWithLimit([session stringByAppendingPathComponent:@"done.json"],1024u*1024u,error);
+    if(!marker)return NO;
+    id summary=HDReadJSONWithLimit([session stringByAppendingPathComponent:@"summary.json"],HD_JSON_SUMMARY_LIMIT,error);
+    if(!summary)return NO;
     if(![marker isKindOfClass:NSDictionary.class] || ![summary isKindOfClass:NSDictionary.class] || ![marker[@"token"] isEqual:job[@"token"]] || ![summary[@"token"] isEqual:job[@"token"]]){
         if(error)*error=HDError(70,@"Injected runtime exited without a valid completion marker. Check Dopamine's injection hook and library signature.");return NO;
     }
@@ -124,6 +126,14 @@ static BOOL HDInjectedResults(NSDictionary *job,NSMutableArray *results,NSError 
         if(!valid){if(error)*error=HDError(74,@"Runtime header manifest references a missing, empty, unsafe, or incorrectly owned file.");return NO;}
     }
     [results addObjectsFromArray:summary[@"images"]];return YES;
+}
+static NSError *HDInjectedFailureDetails(NSDictionary *job){
+    NSString *session=HDHostPath(job[@"session"]);
+    id marker=HDReadJSONWithLimit([session stringByAppendingPathComponent:@"done.json"],1024u*1024u,NULL);
+    if(![marker isKindOfClass:NSDictionary.class] || ![marker[@"token"] isEqual:job[@"token"]] || ![marker[@"ok"] isKindOfClass:NSNumber.class] || [marker[@"ok"] boolValue])return nil;
+    id summary=HDReadJSONWithLimit([session stringByAppendingPathComponent:@"summary.json"],HD_JSON_SUMMARY_LIMIT,NULL);
+    if(![summary isKindOfClass:NSDictionary.class] || ![summary[@"token"] isEqual:job[@"token"]] || ![summary[@"ok"] isKindOfClass:NSNumber.class] || [summary[@"ok"] boolValue] || ![summary[@"error"] isKindOfClass:NSString.class] || ![summary[@"error"] length])return nil;
+    return HDError(70,summary[@"error"]);
 }
 static void HDReportRuntimeWarnings(NSArray *results){
     NSUInteger count=0;
@@ -158,6 +168,9 @@ static int HDDumpWorker(NSString *mode,NSString *target,NSString *output,NSMutab
             BOOL collected=HDCollectContainerOutput(job,&collectionError);
             if(!collected)return HDFail(collectionError?:HDError(74,@"Cannot collect injected output."));
             if(!launched){
+                // A constructor can atomically write a detailed failure before exit(70).
+                // Read it as mobile so direct spawn retains the same diagnostics as FBS.
+                if(error.code==70)error=HDInjectedFailureDetails(job)?:error;
                 // Only explicit platform launch refusal is partial success. Plan/IPC,
                 // filesystem, runtime and manifest failures must remain fatal.
                 if(!HDInjectionFailureMaySkipExtension(error) || [job[@"executable"] rangeOfString:@".appex/"].location==NSNotFound)return HDFail(error);

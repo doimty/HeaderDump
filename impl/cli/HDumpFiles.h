@@ -5,6 +5,7 @@ NS_ASSUME_NONNULL_BEGIN
 #define HD_VERSION "0.1.0"
 #define HD_MOBILE_UID 501
 #define HD_MOBILE_GID 501
+#define HD_JSON_SUMMARY_LIMIT (64u * 1024u * 1024u)
 NSError *HDError(NSInteger code, NSString *message);
 NSString *HDHostPath(NSString *logicalPath);
 NSString *HDRealPath(NSString *viewPath);
@@ -15,6 +16,7 @@ BOOL HDPrepareOutputDirectory(NSString *path, NSError **error);
 BOOL HDSetMobileCredentials(NSError **error);
 BOOL HDWriteJSON(id object, NSString *path, NSError **error);
 id _Nullable HDReadJSON(NSString *path);
+id _Nullable HDReadJSONWithLimit(NSString *path, NSUInteger limit, NSError **error);
 typedef BOOL (^HDArchiveCancellation)(void);
 BOOL HDWriteZipForDirectory(NSString *directory, NSString *_Nullable *_Nullable zipPath, HDArchiveCancellation _Nullable cancelled, NSError **error);
 NSString *HDProtocolText(NSString *text);

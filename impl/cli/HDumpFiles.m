@@ -98,10 +98,15 @@ BOOL HDWriteJSON(id object,NSString *path,NSError **error) {
     return data && [data writeToFile:path options:NSDataWritingAtomic error:error];
 }
 id HDReadJSON(NSString *path) {
+    return HDReadJSONWithLimit(path,8u*1024u*1024u,NULL);
+}
+id HDReadJSONWithLimit(NSString *path,NSUInteger limit,NSError **error) {
+    if(!limit || limit>HD_JSON_SUMMARY_LIMIT){if(error)*error=HDError(65,@"Invalid JSON size limit.");return nil;}
     int fd=open(path.fileSystemRepresentation,O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK);
-    if(fd<0)return nil;
+    if(fd<0){if(error)*error=HDError(74,[NSString stringWithFormat:@"Cannot open JSON %@: %s",path.lastPathComponent,strerror(errno)]);return nil;}
     struct stat st;
-    if(fstat(fd,&st)!=0 || !S_ISREG(st.st_mode) || st.st_size<0 || st.st_size>8*1024*1024){close(fd);return nil;}
+    if(fstat(fd,&st)!=0 || !S_ISREG(st.st_mode) || st.st_size<0){close(fd);if(error)*error=HDError(74,@"JSON input is not a readable regular file.");return nil;}
+    if((uint64_t)st.st_size>limit){close(fd);if(error)*error=HDError(65,[NSString stringWithFormat:@"JSON %@ exceeds its %lu MiB limit.",path.lastPathComponent,(unsigned long)(limit/(1024u*1024u))]);return nil;}
     NSMutableData *data=[NSMutableData dataWithLength:(NSUInteger)st.st_size];
     NSUInteger offset=0;BOOL ok=YES;
     while(offset<data.length){
@@ -109,8 +114,13 @@ id HDReadJSON(NSString *path) {
         if(n<0 && errno==EINTR)continue;
         if(n<=0){ok=NO;break;}offset+=(NSUInteger)n;
     }
+    if(ok){
+        char extra;ssize_t count;do{count=read(fd,&extra,1);}while(count<0 && errno==EINTR);
+        if(count!=0)ok=NO;
+    }
     close(fd);
-    return ok?[NSJSONSerialization JSONObjectWithData:data options:0 error:nil]:nil;
+    if(!ok){if(error)*error=HDError(74,@"JSON input changed or could not be completely read.");return nil;}
+    return [NSJSONSerialization JSONObjectWithData:data options:0 error:error];
 }
 NSString *HDProtocolText(NSString *text) {
     NSMutableString *line=[NSMutableString string];

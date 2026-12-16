@@ -25,6 +25,7 @@
 - ipsw fat 架构：上游 `--arch arm64` 使用 Contains，可误选先出现的 arm64e；增加 checked 精确匹配补丁，与原有 iOS ApplePushService 平坦路径补丁共同记录 UPSTREAM。tag 同时核对固定 commit，package verifier 核对 commit/补丁声明。CPU_SUBTYPE_ARM64_V8 使用 go-macho v1.1.245 实际名称 v8，补上 inspector CI fixture。允许本机只对临时上游文本应用补丁和 Python/shell 静态检查，不编译/运行 helper；PATH 版所需兼容性已说明。
 - 头文件预览：以 O_NOFOLLOW/O_NONBLOCK 的 fd 打开后 fstat 普通文件，避免检查后被替换为 FIFO 导致阻塞，继续限制读取 8 MiB + 1。正则/富文本构建移到串行可取消后台 queue，主题/字号切换丢弃旧 revision，应用时保留选择/滚动；轻量着色限前 1 MiB/50,000 runs，完整已接受文本可读可选可分享。仅 API/源码/diff 检查，未执行 UI。
 - runtime 计时范围：本地 metadata 的 30 秒 watchdog 不再包含 summary/ZIP。worker 完成所有任务后通过受检的 finalization IPC 握手进入独立 300 秒收尾窗口；supervisor 拒绝过早/重复/过期转换和未 finalizing 的成功退出，仍按一秒宽限终止取消任务。应用注入每 job 30 秒、ipsw 每镜像 300 秒行为保留。Mac CI 增加 production supervisor 的 Unix socket/子进程 fixture，覆盖成功/漏握手/重复/错误 digest/待启动 job/截断请求/metadata watchdog；仅调用链、脚本/diff 静态检查，未执行 fixture，实际时序待设备。
+- 注入 JSON 边界：summary 独立允许 64 MiB，进度/请求保留 8 MiB、done marker 1 MiB；读取失败保留具体错误，读取中增长/截断拒绝，仍用非阻塞/no-follow 普通文件。runtime summary 超限时写入小型失败结果并提示 --image，保留头文件，不再表现成无原因的完成标记失败。Mac CI production reader 增加小 JSON、9 MiB summary、稀疏超限、截断解析、symlink/FIFO、非法上限 fixture；仅脚本/源码/diff 静态检查，回归与实际大应用仍待 CI/设备。
 
 ## feat/v0.1 接续（2026-12-16）
 - 已 fetch 并切到 `feat/v0.1`（接续基线 `15f9885`，57 文件），通读现有 app、CLI、runtime、ipsw、打包与 workflow；没有从零重建。后续逐模块提交并 push 此分支，非 force-push；功能闭环且 Codemagic 产出并检查 deb 后才考虑合 main，合前另记证据。补充材料已从 `origin/main:docs/MATERIALS.md` 读取。
