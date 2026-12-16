@@ -107,9 +107,12 @@ NSString *HDDemangle(NSString *name) {
             else t.base=[@"id" stringByAppendingString:adopt];
             break;
         }
-        case '^':
+        case '^': {
             if(*cursor>=end){[self warn:@"Pointer encoding has no pointee; represented as void *. "];break;}
-            t.kind=@"pointer";t.child=[self parse:cursor end:end depth:depth+1];break;
+            HDType *pointee=[self parse:cursor end:end depth:depth+1];
+            if([pointee.kind isEqualToString:@"bitfield"]){[self warn:@"Pointer encoding refers to a bitfield; represented as void *. "];break;}
+            t.kind=@"pointer";t.child=pointee;break;
+        }
         case '[': {
             BOOL overflow=NO;const char *digits=*cursor;
             NSUInteger count=[self number:cursor end:end limit:1048576 overflow:&overflow];

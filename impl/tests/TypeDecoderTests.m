@@ -63,13 +63,17 @@ int main(int argc,const char *argv[]) {
         HDCheck([header containsString:@"HD_Pair *next_3;"],@"Pointer recursion retains its original declaration");
 
         // These used to emit unterminated/invalid arrays or fabricated pointer layers.
-        for(NSString *encoding in @[@"",@"^",@"r",@"[3i",@"[0i]",@"[i]",@"[999999999999999999999999999999i]",@"[4v]",@"[4b3]",@"{Broken=i",@"b999999999999999999999999999",@"!"]){
+        for(NSString *encoding in @[@"",@"^",@"^b3",@"r",@"[3i",@"[0i]",@"[i]",@"[999999999999999999999999999999i]",@"[4v]",@"[4b3]",@"{Broken=i",@"b999999999999999999999999999",@"!"]){
             HDTypeDecoder *odd=[HDTypeDecoder new];
             HDType *type=[odd decode:encoding.UTF8String];
             HDCheck(odd.warnings.count>0,[NSString stringWithFormat:@"Malformed encoding must warn: %@",encoding]);
             HDCheck(![type.kind isEqualToString:@"array"],[NSString stringWithFormat:@"Malformed array survived: %@",encoding]);
         }
         HDCheck([[[[HDTypeDecoder new] decode:"^"] declaration:@"p"] isEqualToString:@"void * /* unknown */ p"],@"Truncated pointer falls back to one void pointer");
+        HDType *bitfieldPointer=[decoder decode:"^b3"];
+        HDCheck([[bitfieldPointer declaration:@"bitfieldPointer"] isEqualToString:@"void * /* unknown */ bitfieldPointer"],@"Pointer to bitfield cannot become an illegal pointer bitfield declaration");
+        HDType *pointerArray=[decoder decode:"[2^b3]"];
+        HDCheck([[pointerArray declaration:@"pointerArray"] isEqualToString:@"void * /* unknown */ pointerArray[2]"],@"Nested invalid bitfield pointer keeps a valid array declaration");
         NSMutableString *deep=[NSMutableString string];for(int i=0;i<1024;i++)[deep appendString:@"^"];[deep appendString:@"i"];
         HDTypeDecoder *bounded=[HDTypeDecoder new];[bounded decode:deep.UTF8String];
         HDCheck(bounded.warnings.count>0,@"Deep pointer recursion is bounded");
@@ -89,7 +93,7 @@ int main(int argc,const char *argv[]) {
         }
         if(argc==2){
             NSString *output=@(argv[1]);
-            NSString *source=[decoder.structureHeader stringByAppendingFormat:@"\n%@;\n%@;\n",[pair declaration:@"pair"],[[decoder decode:"^[3i]"] declaration:@"arrayPointer"]];
+            NSString *source=[decoder.structureHeader stringByAppendingFormat:@"\n%@;\n%@;\n%@;\n%@;\n",[pair declaration:@"pair"],[[decoder decode:"^[3i]"] declaration:@"arrayPointer"],[bitfieldPointer declaration:@"bitfieldPointer"],[pointerArray declaration:@"pointerArray"]];
             NSError *error=nil;
             HDCheck([source writeToFile:output atomically:YES encoding:NSUTF8StringEncoding error:&error],error.localizedDescription?:@"Write generated fixture");
         }
