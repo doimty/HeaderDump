@@ -116,6 +116,9 @@ early, repeated or expired transitions and a zero exit without finalization.
 A clean IPC EOF is accepted while the worker returns its exit status; an incomplete
 message still fails. If the worker remains alive for one second after closing IPC,
 the supervisor kills its process group and reports code 71 instead of waiting indefinitely.
+If a Foundation/private-service exception escapes a job, the supervisor terminates
+and reaps its output worker, closes IPC and returns 70. FrontBoard's inner finally
+still removes its injection state before that outer cleanup.
 Injected summaries have a separate 64 MiB bound; progress/request JSON keeps its
 smaller 8 MiB bound and done markers 1 MiB. Oversized manifests produce a clear error
 suggesting --image, and headers remain in the output. JSON reads reject growth or

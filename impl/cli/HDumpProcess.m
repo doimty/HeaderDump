@@ -480,14 +480,14 @@ int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString 
             close(channel);fprintf(stderr,"ERR Cannot restrict supervisor supplementary groups.\n");return 77;
         }
     }
-    for(;;){
+    @try{for(;;){
         double now=HDClock();
         if(deadline && now>=deadline)timedOut=YES;
         if(hdSignal || timedOut){
             if(!interruptedAt)interruptedAt=now;
             if(now-interruptedAt>1)HDKill(worker);else kill(worker,SIGTERM);
         }
-        pid_t done=waitpid(worker,&status,WNOHANG);if(done==worker)break;if(done<0&&errno!=EINTR){close(channel);fprintf(stderr,"ERR Cannot wait for output worker.\n");return 71;}
+        pid_t done=waitpid(worker,&status,WNOHANG);if(done==worker)break;if(done<0&&errno!=EINTR){fprintf(stderr,"ERR Cannot wait for output worker.\n");return 71;}
         // close(3) precedes the worker's normal return. Give that return a short
         // grace period, but do not wait forever on a disconnected app/ipsw worker.
         if(channelClosedAt && now-channelClosedAt>=1){disconnectedStalled=YES;HDKill(worker);}
@@ -559,8 +559,13 @@ int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString 
             protocolFailed=YES;HDKill(worker);
             while(waitpid(worker,&status,0)<0 && errno==EINTR){}break;
         }
-    }
-    close(channel);
+    }}@catch(NSException *exception){
+        // FrontBoard's own finally cleans injection state, but the output worker
+        // still belongs to this supervisor and may be waiting for an IPC reply.
+        HDKill(worker);while(waitpid(worker,&status,0)<0 && errno==EINTR){}
+        fprintf(stderr,"ERR Supervisor failed: %s\n",HDProtocolText(exception.reason?:@"Unexpected exception.").UTF8String);
+        return 70;
+    }@finally{close(channel);}
     if(timedOut){fprintf(stderr,"ERR %s exceeded %.0f seconds; its worker was terminated.\n",finalizing?"Export finalization":"Runtime image export",finalizing?300.0:workerTimeout);return 124;}
     if(hdSignal){fprintf(stderr,"ERR Export interrupted.\n");return 128+hdSignal;}
     if(disconnectedStalled){fprintf(stderr,"ERR Output worker did not exit after closing its IPC channel.\n");return 71;}

@@ -4,6 +4,7 @@
 #import "HDumpLaunch.h"
 #include <CommonCrypto/CommonDigest.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -30,6 +31,12 @@ static BOOL Transfer(int fd,void *bytes,size_t length,BOOL writing){
     while(length){ssize_t count=writing?write(fd,cursor,length):read(fd,cursor,length);if(count<0 && errno==EINTR)continue;if(count<=0)return NO;cursor+=count;length-=(size_t)count;}
     return YES;
 }
+@interface HDThrowingPlan : NSObject
+- (NSUInteger)count;
+@end
+@implementation HDThrowingPlan
+- (NSUInteger)count{@throw [NSException exceptionWithName:@"HDPlanFixture" reason:@"Fixture plan exception" userInfo:nil];}
+@end
 static int Transition(int fd,BOOL bad){
     Request request={.index=UINT32_MAX};Reply reply={0};if(bad)request.digest[0]=1;
     if(!Transfer(fd,&request,sizeof(request),YES) || !Transfer(fd,&reply,sizeof(reply),NO))return 91;
@@ -86,6 +93,29 @@ static void LongErrorReply(void){
     NSString *message=[[NSString alloc] initWithBytes:reply.message length:strlen(reply.message) encoding:NSUTF8StringEncoding];
     Check(message!=nil && [message hasPrefix:@"Cannot spawn /missing/汉"] && message.length>100,@"Truncated Chinese diagnostic remains valid UTF-8 and retains its useful prefix");
 }
+static void ExceptionCleanup(void){
+    int channel[2];if(socketpair(AF_UNIX,SOCK_STREAM,0,channel)!=0){failures++;return;}
+    id plan=[HDThrowingPlan new];
+    fflush(NULL);pid_t child=fork();
+    if(child==0){
+        close(channel[0]);if(setpgid(0,0)!=0)_exit(93);
+        _exit(Transition(channel[1],NO));
+    }
+    close(channel[1]);if(child<0){close(channel[0]);failures++;return;}
+    BOOL caught=NO;int result=-1;
+    @try{result=HDSupervise(child,channel[0],plan,@"",@"spawn",5);}
+    @catch(NSException *exception){
+        (void)exception;caught=YES;
+        // Keep a regression from leaving its child behind in the CI host.
+        kill(-child,SIGKILL);kill(child,SIGKILL);
+        while(waitpid(child,NULL,0)<0 && errno==EINTR){}
+        close(channel[0]);
+    }
+    Check(!caught && result==70,@"Supervisor converts Foundation exceptions to an explicit failure");
+    int status=0;errno=0;pid_t waited=waitpid(child,&status,WNOHANG);
+    Check(waited<0 && errno==ECHILD,@"Exception cleanup reaps the output worker");
+    Check(fcntl(channel[0],F_GETFD)<0 && errno==EBADF,@"Exception cleanup closes the IPC descriptor");
+}
 int main(void){
     @autoreleasepool {
         HDInstallSignalHandlers();
@@ -97,6 +127,7 @@ int main(void){
         Run(ClosedWithoutExit,71,@"Disconnected worker cannot wait forever");
         Run(Timeout,124,@"Metadata watchdog terminates worker");
         LongErrorReply();
+        ExceptionCleanup();
         NSError *error=nil;
         NSArray *environment=@[@"PATH=/usr/bin:/bin",@"LC_ALL=C"];
         int code=HDRunTool(@"/bin/sh",@[@"-c",@"printf '\\033[31mparse failed\\033[0m\\nERR forged\\n' >&2; exit 65"],environment,5,&error);
