@@ -27,9 +27,10 @@ root 在 `.hdump-decrypted/.stage-<随机值>/<原 BundleDirName>/` 中创建新
 命令仍注册 `--headers` 和 `--output`，然后编译 `./cmd/ipsw`。构建产物为
 `impl/third_party/ipsw/build/ipsw`；同目录保存上游 LICENSE、标签和实际 commit，
 打包时一起保存在 `/usr/share/doc/com.doimty.headerdump/`。
-`patch-source.py` 应用两处显式补丁并在 UPSTREAM 记录：`class-dump --arch` 改为
+`patch-source.py` 应用三处显式补丁并在 UPSTREAM 记录：`class-dump --arch` 改为
 精确匹配，防止 `arm64` 子串先命中 `arm64e`；ApplePushService 的 load path 改为
-iOS 平坦 framework。上下文不匹配则构建失败，不能静默漏补丁。
+iOS 平坦 framework；dyld split 的 cgo CFLAGS 移除硬编码 macOS SDK include，统一使用
+wrapper 指定的 iPhoneOS sysroot。上下文不匹配则构建失败，不能静默漏补丁。
 
 在带 iPhoneOS SDK 的 macOS/Xcode 环境中执行（CI 使用 Xcode 16.4）：
 
@@ -59,7 +60,8 @@ ipsw 的关键构建参数：
 - `GOOS=ios GOARCH=arm64 CGO_ENABLED=1`：真正的 iOS 设备可执行文件；Go 没有
   `arm64e` 架构，此 helper 只带 arm64，可由 arm64e 设备运行。
 - `CC` 默认来自 `xcrun --sdk iphoneos -f clang`；临时 wrapper 给 cgo 和外部
-  链接器统一传 `-target arm64-apple-ios15.0 -isysroot "$SDK"`，并设置 `SDKROOT`。
+  链接器统一传 `-target arm64-apple-ios15.0 -isysroot "$SDK" -fblocks`，并设置 `SDKROOT`。
+  `-fblocks` 覆盖上游 dyld cgo 中的 C block literal，不混入 Mac SDK 头文件。
 - `-trimpath -buildmode=exe -ldflags='-s -w -linkmode=external'`：移除构建路径、
   Go 符号/调试信息，并使用 iOS cgo 所需的外部链接器。`GOOS=ios` 自动启用
   ios/darwin 约束，不添加未经确认的功能标签。

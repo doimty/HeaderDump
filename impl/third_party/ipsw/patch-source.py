@@ -19,4 +19,11 @@ after = "ApplePushService.framework/ApplePushService"
 if source.count(before) != 1:
     raise SystemExit("ipsw: pinned ApplePushService install name changed; review the patch")
 tbd.write_text(source.replace(before, after))
-print("ipsw: applied exact-class-dump-arch and ios-flat-applepushservice patches", file=sys.stderr)
+
+split = root / "pkg/dyld/split.go"
+source = split.read_text()
+before = "#cgo CFLAGS: -I/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include\n"
+if source.count(before) != 1:
+    raise SystemExit("ipsw: pinned dyld macOS SDK include changed; review the patch")
+split.write_text(source.replace(before, ""))
+print("ipsw: applied exact-class-dump-arch, ios-flat-applepushservice and ios-sdk-dyld-split patches", file=sys.stderr)
