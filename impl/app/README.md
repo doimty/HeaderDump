@@ -31,6 +31,9 @@ When the optional cache API is unavailable, the UI says so.
 Nonempty catalog searches run on a cancellable serial background queue, and only
 the latest query/inventory revision can update rows. Clearing search restores the
 current inventory immediately; large system inventories are not compared on the UI thread.
+An app-list refresh failure stays in the footer beside the previous inventory until
+the next refresh, including when the callback arrives while another page is visible.
+Empty failures keep their retry action; an offscreen alert is not required to see the error.
 All exports, including system frameworks, invoke `hdump dump` with an argument array.
 App icons first use UIKit's optional application-icon lookup so asset-catalog-only
 apps can show their native icon; unavailable APIs or lookup exceptions fall back to

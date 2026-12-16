@@ -143,13 +143,17 @@ final class CatalogController: HouseTableController, UISearchResultsUpdating {
         let empty = system ? filteredImages.isEmpty : filteredApps.isEmpty
         if empty { showEmpty(problem ?? L(loading ? "loading" : "no_results"), action: loading ? nil : { [weak self] in self?.reload() }) }
         else { showEmpty(nil) }
-        if let problem = problem, !empty { showError(HDError(problem)); self.problem = nil }
     }
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { system ? filteredImages.count : filteredApps.count }
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
         LF("item_count", system ? filteredImages.count : filteredApps.count)
     }
-    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? { system ? note : L("apps_footer") }
+    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+        // Refresh may finish while another tab/detail is visible. Retain the
+        // failure alongside the last app list instead of losing an offscreen alert.
+        let messages: [String?] = system ? [note] : [problem, L("apps_footer")]
+        return messages.compactMap { $0 }.joined(separator: "\n\n")
+    }
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         if system {
             let image = filteredImages[indexPath.row]
