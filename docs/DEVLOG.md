@@ -1,5 +1,7 @@
 # DEVLOG
 ## 接续检查点（2026-12-17 CST，继续模块静态审计，构建/设备验收待补）
+- 最新批次已逐模块非 force 推送：`38dc04a` ^@ 对象存储 ownership 回退、`8a99741` 警告完成文案、`f83d7ce` helper/persona/FrontBoard 启动取消边界、`8970f4a` warning 计数前去重、`06c08c7` 浏览目录消失错误、`011b206` 大目录后台搜索、`563e4f8` Class 返回 init 家族属性回退。恢复后没有重建已有项目，没有本地编译或运行 Mac/设备二进制；新增用例均接入原有 Mac 入口但未执行。代码和 UI 新边界的具体变化见下方模块记录。
+- 在 `563e4f8` 再次完成全量静态检查：4 Python AST、4 shell/postinst、2 Python heredoc、4 plist/entitlements、6 workflow shell/指定 Xcode/机型/3 artifacts、76 个双语键/格式/字面量 lookup、UIKit/字体约束、Markdown 编码/README 本地链接以及从 `734c75a` 起 diff 均通过。功能分支与 origin 0/0、工作树干净（本检查点提交前），main 双方仍为 `9e51db2`。下一轮继续既有生成器/decoder、supervisor 与四页状态的有据审计；收到 CI/设备日志后优先处理实际失败。完整目标和合 main 门槛不变，goal active，不重复登记已知外部入口条件。
 - 本轮换机恢复起点 `734c75a`，工作树干净；使用 deploy key fetch 后本地与 origin/feat/v0.1 为 0/0，main 本地/远端仍为 `9e51db2`。继续已有 `^@` 对象存储 ARC 审计，无未提交修改需要恢复；goal 已由用户恢复 active，继续模块修复，不重复外部入口记录。
 - 分支为 `feat/v0.1`，原有实现基线 `15f9885`；最新功能提交 `166adab` 已使用 deploy key 非 force 推送，工作区在本检查点之前干净。`main`/`origin/main` 保持 `9e51db2`，未合并；不得因原 goal 文本写 push main 而忽略 Yahel 后续更正。换机后已 fetch 核对本地/远端无领先落后。watch 23:17 提到的五份取消处理修改完整保存在 `bc173fb`；01:07 提到的 README、DEVLOG、CLI README、HeaderGeneratorTests 四份修改保存在 `490023a`，两者均为远端分支祖先，没有丢弃。
 - 本轮恢复时 6 份未提交 atomic 修改完整核对后收进 `1df43ac`，补齐原子/数组构造的完整布局依赖（含指针包裹）与异常方法回退；随后 `33832a4` 保证协议 UTF-16/emoji 边界输出有效 UTF-8，`7a97f1e` 系统镜像扫描错误/超限贯通 list 和短名称解析，`166adab` 中文输出名称按 UTF-8 字节预算并预留临时 ZIP 后缀。前两项依据 Clang ASTContext/Sema 类型规则和 Unicode scalar 边界，现有 Mac fixture 增补但未编译/执行。此前 `98d0448` 已导出逐项扫描错误隔离、`c9419e1` 应用发现错误贯通同样已推送。

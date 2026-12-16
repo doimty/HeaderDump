@@ -18,7 +18,7 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 | runtime 系统镜像、本地动态库 | `HDDumpImages` + dlopen | UIKitCore、磁盘 dylib 的 .h、Structs.h 与 summary | 待设备 |
 | runtime 加密应用与扩展 | 挂起启动、注入、FrontBoard 临时 tweak 回退，三个 spawn 入口均回收 rc=202 的已创建子进程 | App Store 样本主程序/框架成功；扩展成功或启动受限 WARN/skipped；计划/IPC/清单错误必须 fatal；反复 rc=202 后无僵尸子进程 | 待设备；历史直接 spawn rc=202 |
 | FrontBoard 请求与输出收集 | `jbroot:/usr/lib/hdump/requests` root:wheel 0755/请求 0644、跨进程锁、mobile collector、Mac production launcher 假服务 fixture | Mac 成功/服务错误/提交异常/取消/PID 查询异常的 PID 交接及 Mach send right 释放回归通过；deb 带请求目录，sandbox 内能读取新路径、并发任务互斥、超时/取消/服务错误后已观察到的新 PID、请求及 tweak 清理，输出归 mobile；复制中 inode/大小变化或提前 EOF/增长报错，不无限跟随新增字节 | 用例/源码已接入；待 CI/设备 |
-| 头文件语义 | Mac CI production generator fixture + 类/协议/category/ivar/property/method/type decoder，含 combine:: 空标签、动态注册异常签名/缺失属性类型/非法 accessor、对象存储指针 ARC ownership 回退 | Mac 样本生成头文件 clang 检查通过；与设备元数据/参考输出核对 required/optional、setter/getter、struct/block/pointer/bitfield、空参数标签，属性及不可恢复的对象存储 ownership 回退携带具体 warnings | 用例已写，待 CI/设备样本 |
+| 头文件语义 | Mac CI production generator fixture + 类/协议/category/ivar/property/method/type decoder，含 combine:: 空标签、动态注册异常签名/缺失属性类型/非法 accessor、对象存储指针 ARC ownership 回退、Class 返回的 init-family none 回退 | Mac 样本生成头文件 clang 检查通过；与设备元数据/参考输出核对 required/optional、setter/getter、struct/block/pointer/bitfield、空参数标签，属性及不可恢复的 ownership/method family 回退携带具体 warnings，重复诊断不耗尽独立 warning 名额 | 用例已写，待 CI/设备样本 |
 | 防御性解析/Swift 跳过/非法编码 | Mac 主机 `impl/tests/check-type-decoder.sh`，含函数指针/双指针/const 数组指针、struct/union/匿名名称碰撞、零宽 b0 位域对齐屏障、t/T 128 位整数、C11 atomic 值/依赖、j 整数复数、非法方法数组返回/void 参数、qualified void 值/属性、真实 callback ivar/方法 | 正常/畸形/深度/超长回归、指针层级/聚合身份与生成 fixture clang 检查通过，设备不崩溃 | 用例已写，未运行 |
 | JSON 标记与大清单 | Mac CI production JSON reader fixture、8 MiB 请求/进度、1 MiB done、64 MiB summary | 正常/9 MiB summary、超限/截断/链接/FIFO 回归通过；设备大应用 summary 验证及具体错误 | 用例已写，待 CI/设备 |
 | 静态 Mach-O、共享缓存 | `HDumpStatic.m` + 固定 ipsw flags | 未加密文件、fat slice、缓存镜像生成有效 .h | 待设备 |
@@ -26,9 +26,9 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 | 实验性 FairPlay staging | `HDumpDecrypt.m` | 运行中拒绝、最近 bundle/SC_Info 缺失/链接拒绝、全新 vnode、清理、mobile 0644/cryptid=0 | 历史 panic；缓解未验证 |
 | 权限、输出真实路径/归属 | mobile worker、root supervisor、host path/jbroot | mobile/root 调用、501:501 输出、不在 jbroot、空目录/ZIP 防覆盖 | 待设备 |
 | ZIP 归档格式和取消清理 | Mac CI production writer fixture + Python zipfile | 中文/嵌套/空/多块输入 CRC/字节、拒绝链接/FIFO、防覆盖、持续增长输入及时失败、不跟随新增字节，取消不发布归档且保留头文件 | 用例已写，未运行 |
-| PROGRESS/OK/ERR、超时/信号/取消 | CLI 协议、30s metadata/300s 收尾等待、有界 helper 诊断、Mac supervisor/files fixture、UI socket | host 握手/正常 EOF/报错关闭/断连停滞/截断协议/watchdog/噪声 pipe/长中文 IPC 与 32 KiB helper 截断/emoji 边界/孤立 surrogate/异常后 reap 与 fd 关闭/SIGINT=130/SIGTERM=143 回归；设备直接启动/FBS/ipsw 进度、stdout 写失败或 dump/help 状态通道关闭后返回 74、FBS 超时且容器不完整仍返回 124、预检与解密的实际信号码、具体错误、超时/停止清理和非零退出 | 用例已写，待 CI/设备 |
-| 原生中文 UI、四个 Tab、浅/深、Dynamic Type、44pt、对比度 | UIKit、Theme、zh-Hans/en，无 SwiftUI/等宽字体，输出子目录名按 UTF-8 字节预算 | iPhone14,3 iOS15.1.1 截图/操作、VoiceOver、大字体、按压反馈/对齐、长中文应用名仍能创建独立导出目录 | 待设备；文案键静态一致 |
-| 已导出预览/ZIP 分享/Filza/删除/设置 | UIKit controllers，扫描中刷新合并/部分读取失败 footer、逐项属性读取错误隔离、目录分享新快照/重复请求合并 | .h 比例字体高亮、分享有效 ZIP、删除子文件后分享父目录不含旧文件、快速连点仅一份归档、归档中切页/弹窗后不展示且临时快照清理、Filza 真路径、活动目录/最终 ZIP/同级 ZIP.UUID.tmp 均不能分享或删除、自定义中文/空格路径有效且内部控制字符被拒绝；扫描时切换输出根/导出完成后新结果可见，消失项不丢后续 sibling，历史根错误可见 | 待设备 |
+| PROGRESS/OK/ERR、超时/信号/取消 | CLI 协议、30s metadata/300s 收尾等待、有界 helper 诊断、Mac supervisor/files fixture、UI socket | host 握手/正常 EOF/报错关闭/断连停滞/截断协议/watchdog/噪声 pipe/长中文 IPC 与 32 KiB helper 截断/emoji 边界/孤立 surrogate/异常后 reap 与 fd 关闭/SIGINT=130/SIGTERM=143/预先取消不启动 helper 回归；设备直接启动/FBS/ipsw 进度、取消后不再 persona 重试或 FrontBoard 回退、stdout 写失败或 dump/help 状态通道关闭后返回 74、FBS 超时且容器不完整仍返回 124、预检与解密的实际信号码、具体错误、超时/停止清理和非零退出 | 用例已写，待 CI/设备 |
+| 原生中文 UI、四个 Tab、浅/深、Dynamic Type、44pt、对比度 | UIKit、Theme、zh-Hans/en，无 SwiftUI/等宽字体，输出子目录名按 UTF-8 字节预算，大目录搜索用可取消后台队列/结果 revision | iPhone14,3 iOS15.1.1 截图/操作、VoiceOver、大字体、按压反馈/对齐、长中文应用名仍能创建独立导出目录；连续输入/清空/刷新期间只应用最新查询，含元数据 warning 的成功结果不误报跳过映像 | 待设备；文案键静态一致 |
+| 已导出预览/ZIP 分享/Filza/删除/设置 | UIKit controllers，扫描中刷新合并/部分读取失败 footer、逐项属性读取错误隔离、目录分享新快照/重复请求合并 | .h 比例字体高亮、分享有效 ZIP、删除子文件后分享父目录不含旧文件、快速连点仅一份归档、归档中切页/弹窗后不展示且临时快照清理、Filza 真路径、活动目录/最终 ZIP/同级 ZIP.UUID.tmp 均不能分享或删除、自定义中文/空格路径有效且内部控制字符被拒绝；扫描时切换输出根/导出完成后新结果可见，消失项不丢后续 sibling，历史根错误可见，已浏览目录被外部删除后刷新显示读取错误 | 待设备 |
 | 中文开源说明与非官方声明 | README、MIT LICENSE、模块文档 | 文档与实际行为一致、上游许可随包 | 源码已补；随包证据待 CI |
 
 ## 构建证据（待录入）
