@@ -145,6 +145,8 @@ Available optional getter/setter method descriptions are emitted under @optional
 property attributes cannot be reconstructed from those method signatures alone.
 Zero-width `b0` bitfields remain unnamed alignment barriers in aggregate layouts;
 runtime encodings do not preserve the original bitfield signedness/storage type.
+Clang's `t`/`T` scalar encodings retain signed/unsigned `__int128` values in ivars,
+aggregates and method signatures rather than degrading to pointer-sized placeholders.
 
 Device validation is required for Dopamine/RootHide injection and persona support.
 `hdump list system [--json]` lists shared-cache images and system frameworks/libraries,

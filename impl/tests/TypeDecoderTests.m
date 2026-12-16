@@ -16,6 +16,9 @@ static void HDExpect(const char *encoding,NSString *declaration) {
 int main(int argc,const char *argv[]) {
     @autoreleasepool {
         HDExpect("i",@"int value");
+        HDExpect("t",@"__int128 value");
+        HDExpect("T",@"unsigned __int128 value");
+        HDExpect("^T",@"unsigned __int128 *value");
         HDExpect("r^i",@"const int *value");
         HDExpect("^rv",@"const void *value");
         HDExpect("[3^i]",@"int *value[3]");
@@ -56,6 +59,8 @@ int main(int argc,const char *argv[]) {
         NSRange point=[header rangeOfString:@"struct HD_Point {"],outer=[header rangeOfString:@"struct HD_Pair {"];
         HDCheck(point.location!=NSNotFound && outer.location!=NSNotFound && point.location<outer.location,@"Nested value structs are defined before their owner");
         HDCheck([header containsString:@"HD_Pair *next_3;"],@"Recursive pointers use a forward declaration");
+        [decoder decode:"{WideIntegers=tT[2T]}"];
+        HDCheck([decoder.structureHeader containsString:@"__int128 field0;"] && [decoder.structureHeader containsString:@"unsigned __int128 field2[2];"],@"128-bit integers keep their scalar width in aggregate fields and arrays");
         [decoder decode:"{Aligned=cb0i}"];
         HDCheck([decoder.structureHeader containsString:@"unsigned int : 0;"],@"Zero-width bitfield remains an unnamed alignment barrier");
         HDCheck(![decoder.structureHeader containsString:@"unsigned int field1 : 0;"],@"Zero-width bitfield cannot use an invented field name");

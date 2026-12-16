@@ -92,6 +92,7 @@ NSString *HDDemangle(NSString *name) {
         case 'i':t.base=@"int";break;case 'I':t.base=@"unsigned int";break;
         case 'l':t.base=@"long";break;case 'L':t.base=@"unsigned long";break;
         case 'q':t.base=@"long long";break;case 'Q':t.base=@"unsigned long long";break;
+        case 't':t.base=@"__int128";break;case 'T':t.base=@"unsigned __int128";break;
         case 'f':t.base=@"float";break;case 'd':t.base=@"double";break;case 'D':t.base=@"long double";break;
         case 'B':t.base=@"BOOL";break;case '#':t.base=@"Class";t.objectType=YES;break;case ':':t.base=@"SEL";break;
         case '*':t.base=@"char *";break;

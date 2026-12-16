@@ -13,6 +13,7 @@
 - 上一批已复核 static/ipsw 与 native/Go 构建入口，没有由猜测裁剪上游命令。上游 `.goreleaser.yml` 有 iOS 构建入口，SQLite/libc 有 Darwin arm64 源码，Go 1.24.2 源码允许 ios/arm64 exe/external linking；这些只说明源码路径存在，不证明完整依赖可编译。Mac fixture 编译/语义、ipsw iOS cgo、新请求位置在 sandbox 中的读取、可选 UIKit 图标 API 和注入行为仍待 CI/设备。保持 UIKit/中文/无 SwiftUI/无等宽字体，保留历史 PMAP_CS 风险事实。
 
 ## 持续完善（2026-12-16）
+- runtime 128 位整数：对照 Clang ASTContext 的 primitive 编码表确认 t/T 分别为 __int128/unsigned __int128；原先当作未知类型输出 void *，把正常 16 字节值误写成指针。decoder 补齐两类标量，指针/数组/方法沿用声明树；现有 Mac decoder fixture 加标量/指针/聚合数组，generator fixture 加真实 128 位 ivar、返回值和参数并纳入生成头文件 clang。仅上游源码、声明路径、shell/diff 静态检查，未编译或执行 fixture。
 - CLI ZIP 增长边界：writer 虽在打开时核对 inode/大小，读取却继续到 EOF，持续增长的输入会被跟随到 ZIP32/收尾超时才失败。现在仅复制初始大小，提前 EOF/额外字节/最终大小变化报 I/O 错误，沿用失败删除临时归档和保留头文件。现有 Mac ZIP fixture 用 callback 在复制期间持续追加（带取消上限防回归挂住），要求增长错误先于取消且不发布 ZIP；独立 Python 格式/CRC 检查入口保持。仅源码/边界路径、shell/diff 静态检查，fixture 未编译/执行。
 - runtime 零宽位域：Clang ASTContext 的 EncodeBitField 保留 b0，合法结构体以其作为后续字段对齐屏障；原先 bits>0 条件把它换成普通整数并改变布局。现在接受明确的零宽数字并输出不带名字的 unsigned int : 0，缺失/超限宽度仍 warning 回退；数组/指针/属性的位域拒绝保持。现有 decoder fixture 覆盖 b0/缺数字与聚合声明，generator fixture 加入编译器生成的零宽位域 ivar；这些声明沿用 Mac clang 入口。仅上游源码与本地调用链、shell/diff 静态检查，未编译/执行，原始位域 signedness/storage type 仍无法从编码恢复。
 - UIKit 活动 ZIP 保护：CLI 的归档临时文件为同级 `<output>.zip.<UUID>.tmp`，原先已导出页能列出它，而 canDelete 只保护目录/子项/最终 .zip，允许分享半成品或删除导致 CLI 发布失败。现在同级匹配前缀/后缀的临时归档也受活动任务保护，沿用分享/删除各入口的操作前检查。仅 Swift/CLI 路径对应及 diff 静态检查，没有执行 UI；需设备验证归档期间的列表、context menu 和 swipe 行为。
