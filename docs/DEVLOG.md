@@ -22,6 +22,7 @@
 - 上一批已复核 static/ipsw 与 native/Go 构建入口，没有由猜测裁剪上游命令。上游 `.goreleaser.yml` 有 iOS 构建入口，SQLite/libc 有 Darwin arm64 源码，Go 1.24.2 源码允许 ios/arm64 exe/external linking；这些只说明源码路径存在，不证明完整依赖可编译。Mac fixture 编译/语义、ipsw iOS cgo、新请求位置在 sandbox 中的读取、可选 UIKit 图标 API 和注入行为仍待 CI/设备。保持 UIKit/中文/无 SwiftUI/无等宽字体，保留历史 PMAP_CS 风险事实。
 
 ## 持续完善（2026-12-16）
+- CLI/UI 加密未知状态：原 HDMachOIsEncrypted 把读取失败与 cryptid=0 合并，列表把消失/无效磁盘程序或只有 install name 的系统框架误标 clear。现应用模型保留 nullable NSNumber，映像按 HDInspectMachO 成功与否输出 bool/null 和 cryptid/null；文本输出 unknown，UI 中文/英文显示“加密状态未知”。无独立文件的框架/缓存条目继续可浏览，未知指磁盘 cryptid 无法取得，不依据可能只是启发式的 kind 推断。未知不会启用 --decrypt，实际导出仍检查输入。现有 Mac inspector fixture 加入同一应用的加密/明文/缺失/无效程序边界；README/CLI/验收同步。仅调用链、双语键与格式（78 键）、shell/diff 静态检查，未编译或执行 fixture/UI。
 - UIKit 图标回退优先级：旧实现把 Info.plist 图标与通用 AppIcon/Icon/icon 候选合并后整体 reversed，可能用普通 icon.png 资源覆盖正式图标；去扩展名还丢掉显式非 PNG 文件候选。现只反转声明数组，再追加旧式单文件与通用候选，并保留完整原文件名。可选 UIKit 系统图标优先及后台 44pt 缓存保持；仅候选顺序/路径与 diff 静态检查，无低影响镜像实现测试，实际图标仍待设备。
 - runtime 遍历截断诊断：成员/协议采用关系 65536、全局类/协议及映像类 1000000 等边界原先 MIN 截断后可返回没有 warning 的 summary，协议收集深度/总量也静默返回。现在各上限出口记录具体范围和省略事实，协议 collection 传入同一 decoder；先检查已处理对象避免协议环误报深度，缺失必需 import 仍由原检查返回 fatal。仅调用签名/上限覆盖/循环边界、shell/diff 静态检查；没有为诊断小改构造数百万 metadata 的测试，未编译或执行。
 - runtime selector 省略诊断：runtime 可注册源语言无法声明的名称、没有结尾冒号的参数选择子或超过 256 参数的名称；旧生成器直接返回空串，summary 没有原因。现在分别记录具体 selector/省略原因，继续拒绝无效声明，合法 combine:: 空标签不受影响。现有 production generator fixture 用 class_addMethod 注册三类元数据（不调用 IMP），检查 warning 与无无效声明，沿既有 clang 入口。仅源码/选择子边界与 shell/diff 静态检查，未编译/执行 fixture。

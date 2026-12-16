@@ -203,6 +203,11 @@ path when several images share a name. System directory/read/change and depth/co
 errors fail explicitly instead of returning a successful partial inventory; short-name
 resolution preserves those errors, while an explicit system install path can still resolve.
 Missing optional roots and unavailable optional cache APIs retain the disk-inventory fallback.
+Encryption inspection failure is distinct from a clear executable: list JSON uses
+`encrypted: null` (and `cryptid: null` for image entries), text uses `unknown`, and
+UIKit shows an unknown badge/detail. Framework install names remain discoverable
+without standalone files, including cache images whose on-disk cryptid is unavailable.
+Export preflight still validates actual input and never infers a decrypt opt-in.
 App discovery includes jbroot's `/Applications`.
 Missing optional app roots are allowed; directory/read/change and discovery-limit
 errors return a failure instead of a successful empty or truncated installed-app list.

@@ -17,6 +17,7 @@
 "item_count" = "%ld items";
 "version" = "Version";
 "encrypted" = "Encrypted";
+"encryption_unknown" = "Encryption Unknown";
 "cache_badge" = "Cache";
 "apps_footer" = "Choose an app to inspect its images and export headers with hdump.";
 "cache_unavailable" = "Shared-cache metadata is unavailable. Showing frameworks and libraries found on disk.";

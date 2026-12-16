@@ -72,7 +72,7 @@ final class ExportController: HouseTableController {
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         if indexPath.section == 0 {
             return row(title: app?.name ?? systemImage?.name ?? "", detail: app.map { "\($0.bundleID)\n\($0.path)" } ?? systemImage?.path,
-                       symbol: app == nil ? "shippingbox" : "app", badge: app?.encrypted == true ? L("encrypted") : nil, disclosure: false)
+                       symbol: app == nil ? "shippingbox" : "app", badge: app.flatMap { encryptionBadge($0.encrypted) }, disclosure: false)
         }
         if indexPath.section == 1 {
             let choice = DumpMode.allCases[indexPath.row]
@@ -89,7 +89,7 @@ final class ExportController: HouseTableController {
         let offset = app == nil ? 0 : 1
         if images.isEmpty { return row(title: L(loading ? "loading" : "retry"), detail: loadError ?? L("no_images"), symbol: "arrow.clockwise", disclosure: false) }
         let i = indexPath.row - offset; let image = images[i]
-        let status = [image.roleTitle, image.encrypted == true ? L("encrypted") : nil].compactMap { $0 }.joined(separator: " · ")
+        let status = [image.roleTitle, encryptionBadge(image.encrypted)].compactMap { $0 }.joined(separator: " · ")
         let cell = row(title: image.name, detail: "\(status)\n\(image.path)", symbol: "doc.text", disclosure: false)
         markSelected(selected == i || app == nil, on: cell)
         return cell

@@ -25,7 +25,11 @@ struct InstalledApp: Decodable {
     let version: String
     let path: String
     let executable: String
-    let encrypted: Bool
+    let encrypted: Bool?
+}
+func encryptionBadge(_ encrypted: Bool?) -> String? {
+    guard let encrypted = encrypted else { return L("encryption_unknown") }
+    return encrypted ? L("encrypted") : nil
 }
 struct DumpImage: Decodable {
     let name: String

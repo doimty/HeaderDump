@@ -15,7 +15,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, copy) NSString *version;
 @property(nonatomic, copy) NSString *path;
 @property(nonatomic, copy) NSString *executable;
-@property(nonatomic) BOOL encrypted;
+// nil means the executable could not be inspected, not that it is clear.
+@property(nonatomic, copy, nullable) NSNumber *encrypted;
 @end
 
 NSArray<HDumpApp *> *_Nullable HDInstalledApps(NSError **error);

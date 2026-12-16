@@ -92,8 +92,18 @@ static void CheckAppDiscovery(NSString *root){
     Check([@{@"CFBundleIdentifier":@"com.example.headerdump.discovery",@"CFBundleExecutable":@"Fixture",@"CFBundleDisplayName":@"发现样本",@"CFBundleShortVersionString":@"1.2"} writeToFile:[bundle stringByAppendingPathComponent:@"Info.plist"] atomically:YES],@"Write discovery metadata");
     Check([Thin(CPU_SUBTYPE_ARM64_ALL,1) writeToFile:[bundle stringByAppendingPathComponent:@"Fixture"] atomically:YES],@"Write discovery executable");
     NSError *error=nil;NSArray<HDumpApp *> *apps=HDInstalledApps(&error);BOOL found=NO;
-    for(HDumpApp *app in apps)if([app.bundleID isEqualToString:@"com.example.headerdump.discovery"]){found=app.encrypted && [app.name isEqualToString:@"发现样本"] && [app.version isEqualToString:@"1.2"];}
+    for(HDumpApp *app in apps)if([app.bundleID isEqualToString:@"com.example.headerdump.discovery"]){found=app.encrypted.boolValue && [app.name isEqualToString:@"发现样本"] && [app.version isEqualToString:@"1.2"];}
     Check(found && error==nil,@"Discover app metadata and encrypted state through the RootHide application root");
+    NSString *executable=[bundle stringByAppendingPathComponent:@"Fixture"];
+    Check([Thin(CPU_SUBTYPE_ARM64_ALL,0) writeToFile:executable atomically:YES],@"Replace executable with a clear image");
+    HDumpApp *resolved=HDResolveApp(@"com.example.headerdump.discovery",&error);
+    Check(resolved.encrypted!=nil && !resolved.encrypted.boolValue && error==nil,@"A successfully inspected clear image has a known false state");
+    Check([fm removeItemAtPath:executable error:nil],@"Remove executable while preserving application metadata");
+    resolved=HDResolveApp(@"com.example.headerdump.discovery",&error);
+    Check(resolved!=nil && resolved.encrypted==nil && error==nil,@"A missing executable remains visible with unknown encryption, not false");
+    Check([@"invalid Mach-O" writeToFile:executable atomically:YES encoding:NSUTF8StringEncoding error:nil],@"Write an unreadable Mach-O sample");
+    resolved=HDResolveApp(@"com.example.headerdump.discovery",&error);
+    Check(resolved!=nil && resolved.encrypted==nil && error==nil,@"Invalid Mach-O metadata also yields an unknown encryption state");
     Check([fm removeItemAtPath:applicationRoot error:nil],@"Remove discovery root");
     error=nil;Check(HDInstalledApps(&error)!=nil && error==nil,@"A missing optional application root remains valid");
     Check([@"not a directory" writeToFile:applicationRoot atomically:YES encoding:NSUTF8StringEncoding error:nil],@"Replace application root with a file");

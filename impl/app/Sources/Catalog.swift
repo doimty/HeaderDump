@@ -156,7 +156,7 @@ final class CatalogController: HouseTableController, UISearchResultsUpdating {
             return row(title: image.name, detail: image.path, symbol: "shippingbox", badge: image.kind == "shared-cache" ? L("cache_badge") : nil)
         }
         let app = filteredApps[indexPath.row]
-        let cell = row(title: app.name, detail: "\(app.bundleID)\n\(L("version")) \(app.version)", symbol: "app", badge: app.encrypted ? L("encrypted") : nil)
+        let cell = row(title: app.name, detail: "\(app.bundleID)\n\(L("version")) \(app.version)", symbol: "app", badge: encryptionBadge(app.encrypted))
         let identity = "\(app.bundleID)\n\(app.path)\n\(app.version)"; (cell as? HouseCell)?.representedIdentifier = identity
         AppIcons.shared.load(app) { [weak cell] image in
             guard let cell = cell as? HouseCell, cell.representedIdentifier == identity,

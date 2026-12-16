@@ -173,7 +173,8 @@ static BOOL HDWalkApps(NSString *directory, NSMutableArray<HDumpApp *> *result, 
                 app.version = HDReadString(info[@"CFBundleShortVersionString"], HDReadString(info[@"CFBundleVersion"], @"?"));
                 app.path = HDCanonicalExistingPath(candidate);
                 app.executable = HDCanonicalExistingPath([candidate stringByAppendingPathComponent:exeName]);
-                app.encrypted = HDMachOIsEncrypted(app.executable, NULL);
+                uint32_t crypt=0;
+                app.encrypted = HDInspectMachO(app.executable,NULL,&crypt,NULL)?@(crypt!=0):nil;
                 [result addObject:app];
             }
             continue;
@@ -212,7 +213,8 @@ HDumpApp *HDResolveApp(NSString *target, NSError **error) {
             app.version = HDReadString(info[@"CFBundleShortVersionString"], @"?");
             app.path = HDCanonicalExistingPath(view);
             app.executable = HDCanonicalExistingPath([view stringByAppendingPathComponent:exeName]);
-            app.encrypted = HDMachOIsEncrypted(app.executable, NULL);
+            uint32_t crypt=0;
+            app.encrypted = HDInspectMachO(app.executable,NULL,&crypt,NULL)?@(crypt!=0):nil;
             return app;
         }
     }

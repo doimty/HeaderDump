@@ -17,6 +17,7 @@
 "item_count" = "共 %ld 项";
 "version" = "版本";
 "encrypted" = "加密";
+"encryption_unknown" = "加密状态未知";
 "cache_badge" = "缓存";
 "apps_footer" = "选择应用，查看其映像并通过 hdump 导出头文件。";
 "cache_unavailable" = "无法读取共享缓存元数据，当前显示磁盘上的框架与动态库。";

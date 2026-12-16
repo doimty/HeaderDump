@@ -48,6 +48,8 @@ hdump version
 
 `target` 可为 bundle ID、`.app` 路径、Mach-O 路径、framework 路径或共享缓存镜像名称。`--image` 接受唯一镜像名或完整路径；重名请使用 `list` 返回的完整路径。
 
+列表无法读取或验证某个磁盘可执行文件时，加密状态显示为“加密状态未知”（文本列为 `unknown`，JSON 的 `encrypted` 及映像 `cryptid` 为 `null`），不会标成未加密；只有 install name 的系统框架和缓存映像仍保留在目录中，此时未知指磁盘文件的 cryptid 无法取得。实际导出仍重新检查输入，未知状态不会启用实验性解密。
+
 ```sh
 # 列出安装应用、系统镜像与应用内映像
 hdump list apps --json

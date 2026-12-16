@@ -39,11 +39,17 @@ static BOOL HDPrintJSON(id object,NSError **error) {
     if(!ok && error)*error=HDError(74,@"Cannot write JSON output.");return ok;
 }
 static NSDictionary *HDAppJSON(HDumpApp *app) {
-    return @{@"bundleID":app.bundleID,@"name":app.name,@"version":app.version,@"path":app.path,@"executable":app.executable,@"encrypted":@(app.encrypted)};
+    return @{@"bundleID":app.bundleID,@"name":app.name,@"version":app.version,@"path":app.path,@"executable":app.executable,@"encrypted":app.encrypted?:NSNull.null};
 }
 static NSDictionary *HDImageJSON(HDumpImage *image) {
-    uint32_t crypt=0;HDMachOIsEncrypted(image.path,&crypt);
-    return @{@"name":image.name,@"path":image.path,@"kind":image.kind,@"executable":image.hostExecutable?:image.path,@"encrypted":(crypt!=0?@YES:@NO),@"cryptid":@(crypt)};
+    // A cache/install name need not have a standalone file. A missing/changed
+    // disk image or an install name alone cannot establish that cryptid is zero.
+    uint32_t crypt=0;
+    BOOL known=HDInspectMachO(image.path,NULL,&crypt,NULL);
+    return @{@"name":image.name,@"path":image.path,@"kind":image.kind,@"executable":image.hostExecutable?:image.path,@"encrypted":known?@(crypt!=0):NSNull.null,@"cryptid":known?@(crypt):NSNull.null};
+}
+static const char *HDEncryptionLabel(id encrypted) {
+    return [encrypted isKindOfClass:NSNumber.class]?([encrypted boolValue]?"encrypted":"clear"):"unknown";
 }
 static NSString *HDEnclosingApp(NSString *path) {
     NSString *p=path;while(p.length>1){if([p.pathExtension.lowercaseString isEqualToString:@"app"])return p;p=p.stringByDeletingLastPathComponent;}return nil;
@@ -232,7 +238,7 @@ static int HDMain(int argc,const char *argv[]) {
         else return HDFail(HDError(64,@"Use list apps|system [--json] or list images <bundle-id|.app> [--json]."));
         if(!HDSetMobileCredentials(&error))return HDFail(error);
         if(json){if(!HDPrintJSON(items,&error))return HDFail(error?:HDError(74,@"Cannot write JSON."));}
-        else for(NSDictionary *item in items){if(item[@"bundleID"])printf("%s\t%s\t%s\t%s\t%s\t%s\n",[HDProtocolText(item[@"bundleID"]) UTF8String],[HDProtocolText(item[@"name"]) UTF8String],[HDProtocolText(item[@"version"]) UTF8String],[HDProtocolText(item[@"path"]) UTF8String],[HDProtocolText(item[@"executable"]) UTF8String],[item[@"encrypted"] boolValue]?"encrypted":"clear");else printf("%s\t%s\t%s\t%s\n",[HDProtocolText(item[@"kind"]) UTF8String],[HDProtocolText(item[@"name"]) UTF8String],[HDProtocolText(item[@"path"]) UTF8String],[item[@"encrypted"] boolValue]?"encrypted":"clear");}
+        else for(NSDictionary *item in items){if(item[@"bundleID"])printf("%s\t%s\t%s\t%s\t%s\t%s\n",[HDProtocolText(item[@"bundleID"]) UTF8String],[HDProtocolText(item[@"name"]) UTF8String],[HDProtocolText(item[@"version"]) UTF8String],[HDProtocolText(item[@"path"]) UTF8String],[HDProtocolText(item[@"executable"]) UTF8String],HDEncryptionLabel(item[@"encrypted"]));else printf("%s\t%s\t%s\t%s\n",[HDProtocolText(item[@"kind"]) UTF8String],[HDProtocolText(item[@"name"]) UTF8String],[HDProtocolText(item[@"path"]) UTF8String],HDEncryptionLabel(item[@"encrypted"]));}
         if(fflush(stdout)!=0 || ferror(stdout))return HDFail(HDError(74,@"Cannot write list output."));
         return 0;
     }
