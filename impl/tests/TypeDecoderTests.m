@@ -74,6 +74,14 @@ int main(int argc,const char *argv[]) {
         HDCheck([[bitfieldPointer declaration:@"bitfieldPointer"] isEqualToString:@"void * /* unknown */ bitfieldPointer"],@"Pointer to bitfield cannot become an illegal pointer bitfield declaration");
         HDType *pointerArray=[decoder decode:"[2^b3]"];
         HDCheck([[pointerArray declaration:@"pointerArray"] isEqualToString:@"void * /* unknown */ pointerArray[2]"],@"Nested invalid bitfield pointer keeps a valid array declaration");
+        HDType *opaque=[decoder decode:"{Missing}"];
+        HDCheck([[opaque declaration:@"opaqueValue"] isEqualToString:@"void * /* opaque aggregate HD_Missing */ opaqueValue"],@"Opaque aggregate cannot become an incomplete value ivar or property");
+        HDType *opaqueArray=[decoder decode:"[2{Missing}]"];
+        HDCheck([[opaqueArray declaration:@"opaqueArray"] isEqualToString:@"void * /* opaque aggregate HD_Missing */ opaqueArray"],@"Array of opaque values cannot claim an unknown element size");
+        HDType *opaquePointer=[decoder decode:"^{Missing}"];
+        HDCheck([[opaquePointer declaration:@"opaquePointer"] isEqualToString:@"HD_Missing *opaquePointer"],@"Pointer to an opaque aggregate remains representable");
+        [decoder decode:"{Known=i}"];
+        HDCheck([[[decoder decode:"{Known}"] declaration:@"knownValue"] isEqualToString:@"HD_Known knownValue"],@"Previously discovered complete layout can be used by value");
         NSMutableString *deep=[NSMutableString string];for(int i=0;i<1024;i++)[deep appendString:@"^"];[deep appendString:@"i"];
         HDTypeDecoder *bounded=[HDTypeDecoder new];[bounded decode:deep.UTF8String];
         HDCheck(bounded.warnings.count>0,@"Deep pointer recursion is bounded");
@@ -93,7 +101,7 @@ int main(int argc,const char *argv[]) {
         }
         if(argc==2){
             NSString *output=@(argv[1]);
-            NSString *source=[decoder.structureHeader stringByAppendingFormat:@"\n%@;\n%@;\n%@;\n%@;\n",[pair declaration:@"pair"],[[decoder decode:"^[3i]"] declaration:@"arrayPointer"],[bitfieldPointer declaration:@"bitfieldPointer"],[pointerArray declaration:@"pointerArray"]];
+            NSString *source=[decoder.structureHeader stringByAppendingFormat:@"\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n",[pair declaration:@"pair"],[[decoder decode:"^[3i]"] declaration:@"arrayPointer"],[bitfieldPointer declaration:@"bitfieldPointer"],[pointerArray declaration:@"pointerArray"],[opaque declaration:@"opaqueValue"],[opaqueArray declaration:@"opaqueArray"],[opaquePointer declaration:@"opaquePointer"]];
             NSError *error=nil;
             HDCheck([source writeToFile:output atomically:YES encoding:NSUTF8StringEncoding error:&error],error.localizedDescription?:@"Write generated fixture");
         }

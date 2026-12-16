@@ -184,6 +184,13 @@ NSString *HDDemangle(NSString *name) {
     if(n==65536){[self warn:@"Type encoding exceeds 64 KiB."];return [HDType new];}
     const char *p=encoding;HDType *type=[self parse:&p end:encoding+n depth:0];
     if(p!=encoding+n)[self warn:@"Trailing bytes after a type encoding were ignored."];
+    // Runtime ivars/properties need complete value layouts. Pointer references to
+    // opaque aggregates are legal, while a direct/array value cannot be declared.
+    NSString *dependency=[self valueDependency:type];
+    if(dependency && !self.definitions[dependency]){
+        [self warn:[NSString stringWithFormat:@"Opaque aggregate %@ used by value; represented as void *.",dependency]];
+        type=[HDType new];type.base=[NSString stringWithFormat:@"void * /* opaque aggregate %@ */",dependency];
+    }
     return type;
 }
 - (NSArray<HDType *> *)decodeMethod:(const char *)encoding {
