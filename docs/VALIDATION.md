@@ -1,6 +1,6 @@
 # v0.1 验收记录
 
-接续基线为 `feat/v0.1` 的 `15f9885`。以下是合并 main 的证据要求；截至 2026-12-16，
+接续基线为 `feat/v0.1` 的 `15f9885`。以下是合并 main 的证据要求；截至 2026-12-17 CST，
 本次工作仅做源码审查及不涉及构建/设备执行的静态检查。**还没有本次提交对应的 Codemagic
 build ID、deb SHA-256、设备结果或 UI 截图，功能闭环未证明，不合 main。**
 
@@ -19,16 +19,16 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 | runtime 加密应用与扩展 | 挂起启动、注入、FrontBoard 临时 tweak 回退 | App Store 样本主程序/框架成功；扩展成功或启动受限 WARN/skipped；计划/IPC/清单错误必须 fatal | 待设备；历史直接 spawn rc=202 |
 | FrontBoard 请求与输出收集 | `jbroot:/usr/lib/hdump/requests` root:wheel 0755/请求 0644、跨进程锁、mobile collector | deb 带请求目录，sandbox 内能读取新路径、并发任务互斥、超时/取消后请求及 tweak 清理、输出归 mobile | 源码已接入；待 CI/设备 |
 | 头文件语义 | Mac CI production generator fixture + 类/协议/category/ivar/property/method/type decoder | Mac 样本生成头文件 clang 检查通过；与设备元数据/参考输出核对 required/optional、setter/getter、struct/block/pointer/bitfield | 用例已写，待 CI/设备样本 |
-| 防御性解析/Swift 跳过/非法编码 | Mac 主机 `impl/tests/check-type-decoder.sh` | 正常/畸形/深度/超长回归、生成 fixture clang 检查通过，设备不崩溃 | 用例已写，未运行 |
+| 防御性解析/Swift 跳过/非法编码 | Mac 主机 `impl/tests/check-type-decoder.sh`，含函数指针/双指针/数组、真实 callback ivar/方法 | 正常/畸形/深度/超长回归、指针层级与生成 fixture clang 检查通过，设备不崩溃 | 用例已写，未运行 |
 | JSON 标记与大清单 | Mac CI production JSON reader fixture、8 MiB 请求/进度、1 MiB done、64 MiB summary | 正常/9 MiB summary、超限/截断/链接/FIFO 回归通过；设备大应用 summary 验证及具体错误 | 用例已写，待 CI/设备 |
 | 静态 Mach-O、共享缓存 | `HDumpStatic.m` + 固定 ipsw flags | 未加密文件、fat slice、缓存镜像生成有效 .h | 待设备 |
 | 加密默认拒绝 | supervisor 与 re-exec worker 都解析 `--decrypt` | 不带 flag 得到指定 ERR 且不解密；UI 提示改用运行时 | 待设备 |
 | 实验性 FairPlay staging | `HDumpDecrypt.m` | 运行中拒绝、最近 bundle/SC_Info 缺失/链接拒绝、全新 vnode、清理、mobile 0644/cryptid=0 | 历史 panic；缓解未验证 |
 | 权限、输出真实路径/归属 | mobile worker、root supervisor、host path/jbroot | mobile/root 调用、501:501 输出、不在 jbroot、空目录/ZIP 防覆盖 | 待设备 |
 | ZIP 归档格式和取消清理 | Mac CI production writer fixture + Python zipfile | 中文/嵌套/空/多块输入 CRC/字节、拒绝链接/FIFO、防覆盖、取消不发布归档且保留头文件 | 用例已写，未运行 |
-| PROGRESS/OK/ERR、超时/信号/取消 | CLI 协议、30s metadata/300s 收尾等待、有界 helper 诊断、Mac supervisor fixture、UI socket | host 握手/异常协议/watchdog/噪声 pipe 回归；设备直接启动/FBS/ipsw 进度，错误具体原因，超时 kill，停止后无临时 tweak/请求，非零退出 | 用例已写，待 CI/设备 |
+| PROGRESS/OK/ERR、超时/信号/取消 | CLI 协议、30s metadata/300s 收尾等待、有界 helper 诊断、Mac supervisor fixture、UI socket | host 握手/正常 EOF/报错关闭/断连停滞/截断协议/watchdog/噪声 pipe 回归；设备直接启动/FBS/ipsw 进度、stdout 写失败返回 74、具体错误、超时/停止清理和非零退出 | 用例已写，待 CI/设备 |
 | 原生中文 UI、四个 Tab、浅/深、Dynamic Type、44pt、对比度 | UIKit、Theme、zh-Hans/en，无 SwiftUI/等宽字体 | iPhone14,3 iOS15.1.1 截图/操作、VoiceOver、大字体、按压反馈/对齐 | 待设备；文案键静态一致 |
-| 已导出预览/ZIP 分享/Filza/删除/设置 | UIKit controllers | .h 比例字体高亮、分享有效 ZIP、Filza 真路径、活动任务保护、自定义路径 | 待设备 |
+| 已导出预览/ZIP 分享/Filza/删除/设置 | UIKit controllers，扫描中刷新合并/部分读取失败 footer | .h 比例字体高亮、分享有效 ZIP、Filza 真路径、活动任务保护、自定义路径；扫描时切换输出根/导出完成后新结果可见，历史根错误可见 | 待设备 |
 | 中文开源说明与非官方声明 | README、MIT LICENSE、模块文档 | 文档与实际行为一致、上游许可随包 | 源码已补；随包证据待 CI |
 
 ## 构建证据（待录入）
