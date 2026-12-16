@@ -12,3 +12,7 @@ env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
 "$work/check-decoder" "$work/generated.h"
 env -u SDKROOT "$compiler" -isysroot "$sdk" -x objective-c-header -fobjc-arc -fsyntax-only \
   -Werror "$work/generated.h"
+env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
+  -I"$impl/cli" "$impl/tests/MachOInspectionTests.m" "$impl/cli/HDumpModel.m" \
+  -framework Foundation -o "$work/check-inspector"
+"$work/check-inspector"

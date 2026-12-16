@@ -39,17 +39,20 @@ static NSString *HDCanonicalExistingPath(NSString *path) {
 // Bound every read to its slice, including load commands in fat files. Fail closed.
 static BOOL HDInspectMachOSlice(NSString *path,uint32_t *fileType,uint32_t *cryptID,NSString **architecture,NSError **error) {
     if(fileType)*fileType=0;if(cryptID)*cryptID=0;
-    int fd=open(HDHostPath(path).fileSystemRepresentation,O_RDONLY|O_CLOEXEC);
-    struct stat st;BOOL ok=NO;uint64_t base=0,size=0;uint32_t magic=0;
-    if(fd<0 || fstat(fd,&st)!=0 || st.st_size<28)goto finish;
+    int fd=open(HDHostPath(path).fileSystemRepresentation,O_RDONLY|O_CLOEXEC|O_NONBLOCK);
+    struct stat st;BOOL ok=NO;uint64_t base=0,size=0;uint32_t magic=0,selectedSubtype=0;BOOL fat=NO;
+    if(fd<0 || fstat(fd,&st)!=0 || !S_ISREG(st.st_mode) || st.st_size<(off_t)sizeof(struct mach_header_64))goto finish;
     size=(uint64_t)st.st_size;
     if(pread(fd,&magic,4,0)!=4)goto finish;
     if(magic==FAT_MAGIC || magic==FAT_CIGAM || magic==FAT_MAGIC_64 || magic==FAT_CIGAM_64) {
+        fat=YES;
         BOOL swap=magic==FAT_CIGAM || magic==FAT_CIGAM_64;
         BOOL wide=magic==FAT_MAGIC_64 || magic==FAT_CIGAM_64;
         uint32_t count=0;if(pread(fd,&count,4,4)!=4)goto finish;
         if(swap)count=OSSwapInt32(count);
         if(count==0 || count>64)goto finish;
+        uint64_t table=sizeof(struct fat_header)+(uint64_t)count*(wide?sizeof(struct fat_arch_64):sizeof(struct fat_arch));
+        if(table>(uint64_t)st.st_size)goto finish;
         BOOL found=NO;int best=-1;
         for(uint32_t i=0;i<count;i++) {
             struct fat_arch_64 a={0};struct fat_arch b={0};
@@ -64,8 +67,12 @@ static BOOL HDInspectMachOSlice(NSString *path,uint32_t *fileType,uint32_t *cryp
                 cpu=swap?OSSwapInt32(b.cputype):b.cputype;sub=swap?OSSwapInt32(b.cpusubtype):b.cpusubtype;
                 slice=swap?OSSwapInt32(b.offset):b.offset;n=swap?OSSwapInt32(b.size):b.size;
             }
+            if(slice<table || slice>(uint64_t)st.st_size || !n || n>(uint64_t)st.st_size-slice)goto finish;
             int rank=HDArm64SliceRank((uint32_t)sub);
-            if(cpu==CPU_TYPE_ARM64 && rank>0 && rank>best) {if(slice>(uint64_t)st.st_size || n>(uint64_t)st.st_size-slice || n<28)goto finish;base=slice;size=n;best=rank;found=YES;}
+            if(cpu==CPU_TYPE_ARM64 && rank>0 && rank>best) {
+                if(n<sizeof(struct mach_header_64))goto finish;
+                base=slice;size=n;selectedSubtype=(uint32_t)sub;best=rank;found=YES;
+            }
         }
         if(!found || pread(fd,&magic,4,(off_t)base)!=4)goto finish;
     }
@@ -73,31 +80,34 @@ static BOOL HDInspectMachOSlice(NSString *path,uint32_t *fileType,uint32_t *cryp
         BOOL wide=magic==MH_MAGIC_64 || magic==MH_CIGAM_64;
         BOOL swap=magic==MH_CIGAM || magic==MH_CIGAM_64;
         if(!wide && magic!=MH_MAGIC && magic!=MH_CIGAM)goto finish;
-        struct mach_header h;
+        struct mach_header_64 h;
+        if(!wide || size<sizeof(h))goto finish;
         if(pread(fd,&h,sizeof(h),(off_t)base)!=sizeof(h))goto finish;
-        if(!wide || (swap?OSSwapInt32(h.cputype):(uint32_t)h.cputype)!=CPU_TYPE_ARM64)goto finish;
+        uint32_t subtype=swap?OSSwapInt32(h.cpusubtype):(uint32_t)h.cpusubtype;
+        if((swap?OSSwapInt32(h.cputype):(uint32_t)h.cputype)!=CPU_TYPE_ARM64 || !HDArm64SliceRank(subtype) || (fat && subtype!=selectedSubtype))goto finish;
         uint32_t count=swap?OSSwapInt32(h.ncmds):h.ncmds;
         uint32_t bytes=swap?OSSwapInt32(h.sizeofcmds):h.sizeofcmds;
         uint64_t cursor=wide?32:28;
         if(cursor>size || bytes>size-cursor || count>65536 || count>bytes/8)goto finish;
-        uint64_t limit=cursor+bytes;uint32_t encrypted=0;
+        uint64_t limit=cursor+bytes;uint32_t encrypted=0;BOOL foundEncryption=NO;
         for(uint32_t i=0;i<count;i++) {
             struct load_command lc;
             if(cursor+sizeof(lc)>limit || pread(fd,&lc,sizeof(lc),(off_t)(base+cursor))!=sizeof(lc))goto finish;
             uint32_t cmd=swap?OSSwapInt32(lc.cmd):lc.cmd,len=swap?OSSwapInt32(lc.cmdsize):lc.cmdsize;
             if(len<8 || len>limit-cursor || len%(wide?8u:4u))goto finish;
             if(cmd==LC_ENCRYPTION_INFO || cmd==LC_ENCRYPTION_INFO_64) {
+                if(foundEncryption || cmd!=LC_ENCRYPTION_INFO_64)goto finish;foundEncryption=YES;
                 struct encryption_info_command ec;
                 if(len<(cmd==LC_ENCRYPTION_INFO_64?24u:20u) || pread(fd,&ec,sizeof(ec),(off_t)(base+cursor))!=sizeof(ec))goto finish;
                 uint64_t cryptoff=swap?OSSwapInt32(ec.cryptoff):ec.cryptoff;
                 uint64_t cryptsize=swap?OSSwapInt32(ec.cryptsize):ec.cryptsize;
-                if(cryptoff>size || cryptsize>size-cryptoff)goto finish;
-                encrypted|=swap?OSSwapInt32(ec.cryptid):ec.cryptid;
+                encrypted=swap?OSSwapInt32(ec.cryptid):ec.cryptid;
+                if(cryptoff>size || cryptsize>size-cryptoff || (encrypted && (!cryptsize || cryptoff<limit)))goto finish;
             }
             cursor+=len;
         }
         if(cursor!=limit)goto finish;
-        if(architecture){uint32_t sub=swap?OSSwapInt32(h.cpusubtype):(uint32_t)h.cpusubtype;*architecture=(sub & ~CPU_SUBTYPE_MASK)==CPU_SUBTYPE_ARM64E?@"arm64e":@"arm64";}
+        if(architecture)*architecture=(subtype & ~CPU_SUBTYPE_MASK)==CPU_SUBTYPE_ARM64E?@"arm64e":@"arm64";
         if(fileType)*fileType=swap?OSSwapInt32(h.filetype):h.filetype;
         if(cryptID)*cryptID=encrypted;ok=YES;
     }

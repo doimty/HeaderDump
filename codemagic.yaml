@@ -35,7 +35,7 @@ workflows:
           git -C /tmp/rhl fetch -q --depth 1 https://github.com/roothide/lib.git 85e9b5b8aff11bbefc59525c64c8f55149926e56
           git -C /tmp/rhl checkout -q FETCH_HEAD
           test "$(git -C /tmp/rhl rev-parse HEAD)" = 85e9b5b8aff11bbefc59525c64c8f55149926e56
-      - name: Runtime type decoder regressions (Mac host only)
+      - name: Type decoder and Mach-O regressions (Mac host only)
         script: |
           set -euo pipefail
           bash impl/tests/check-type-decoder.sh
