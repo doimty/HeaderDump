@@ -34,6 +34,7 @@
 - runtime 畸形指针：`^b3` 原来可生成非法 `unsigned int *name : 3`，现在消费该编码后退回带警告的 void *，嵌套数组保持有效声明。现有 Mac decoder fixture 添加直接/数组中的位域指针，并纳入生成头文件的 clang 检查。仅源码、shell/diff 静态检查，未在本机编译或运行 fixture。
 - ipsw 错误诊断：helper stderr 从丢弃改为私有非阻塞 pipe 持续排空，仅保留前 32 KiB，单轮读取也有界，等待持续检查取消/超时。失败时移除 ANSI 颜色、压成有界单行并附在 hdump ERR 内，成功时忽略，不能伪造独立进度记录。现有 Mac supervisor fixture 补上实际主机 shell 的失败/颜色/多于上限/成功伪 ERR/持续噪声超时；本机只做调用链、shell/diff 静态检查，没有执行 host fixture 或设备程序。
 - CI 回归取证：workflow 用 pipefail + tee 归档 `out/host-checks.txt`，含 commit、Mac clang 版本与六类回归输出，失败仍有日志；README/验收表同步。只读查询 `1318115` 的 GitHub check-runs 为 0，status pending 但 statuses 为空，分支 Actions runs 为 0；这些不代表 Codemagic 构建状态。工具检索仍无该服务/Vault 连接，尚无 build ID/deb，不合 main。仅 YAML/内嵌 shell/diff 静态检查。
+- UIKit 映像详情：将 main/framework/appex/dylib/shared-cache 类型映射为中文名称和英文回退，未知类型显示通用映像名称。加密状态移入副文本，选择勾选后仍可见且被 VoiceOver 读出，修复徽标被勾选替换后状态消失。76 个中英文键一致、diff/源码检查通过；未运行 UI，真机对齐/大字体仍待验收。
 
 ## feat/v0.1 接续（2026-12-16）
 - 已 fetch 并切到 `feat/v0.1`（接续基线 `15f9885`，57 文件），通读现有 app、CLI、runtime、ipsw、打包与 workflow；没有从零重建。后续逐模块提交并 push 此分支，非 force-push；功能闭环且 Codemagic 产出并检查 deb 后才考虑合 main，合前另记证据。补充材料已从 `origin/main:docs/MATERIALS.md` 读取。

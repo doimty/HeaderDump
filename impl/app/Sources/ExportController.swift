@@ -89,8 +89,9 @@ final class ExportController: HouseTableController {
         let offset = app == nil ? 0 : 1
         if images.isEmpty { return row(title: L(loading ? "loading" : "retry"), detail: loadError ?? L("no_images"), symbol: "arrow.clockwise", disclosure: false) }
         let i = indexPath.row - offset; let image = images[i]
-        let cell = row(title: image.name, detail: "\(image.kind)\n\(image.path)", symbol: "doc.text", badge: image.encrypted == true ? L("encrypted") : nil, disclosure: false)
-        if selected == i || app == nil { cell.accessoryView = nil; markSelected(true, on: cell) }
+        let status = [image.roleTitle, image.encrypted == true ? L("encrypted") : nil].compactMap { $0 }.joined(separator: " · ")
+        let cell = row(title: image.name, detail: "\(status)\n\(image.path)", symbol: "doc.text", disclosure: false)
+        markSelected(selected == i || app == nil, on: cell)
         return cell
     }
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {

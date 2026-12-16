@@ -43,6 +43,11 @@
 "target" = "Target";
 "export_mode" = "Export Mode";
 "images" = "Images";
+"image_main" = "Main Executable";
+"image_framework" = "Framework";
+"image_extension" = "App Extension";
+"image_library" = "Dynamic Library";
+"image_shared_cache" = "Shared Cache";
 "all_images" = "All Images";
 "no_images" = "No readable images were returned. Tap to retry.";
 "encrypted_static" = "This selection contains an encrypted image. Choose Runtime classdump instead.";

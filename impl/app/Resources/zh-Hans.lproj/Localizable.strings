@@ -43,6 +43,11 @@
 "target" = "目标";
 "export_mode" = "导出模式";
 "images" = "映像";
+"image_main" = "主程序";
+"image_framework" = "框架";
+"image_extension" = "应用扩展";
+"image_library" = "动态库";
+"image_shared_cache" = "共享缓存";
 "all_images" = "全部映像";
 "no_images" = "没有返回可读取的映像，轻点重试。";
 "encrypted_static" = "所选映像包含加密二进制，请选择运行时 classdump。";

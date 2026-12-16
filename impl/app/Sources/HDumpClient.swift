@@ -32,6 +32,16 @@ struct DumpImage: Decodable {
     let path: String
     let kind: String
     let encrypted: Bool?
+    var roleTitle: String {
+        switch kind {
+        case "main": return L("image_main")
+        case "framework": return L("image_framework")
+        case "appex": return L("image_extension")
+        case "dylib": return L("image_library")
+        case "shared-cache": return L("image_shared_cache")
+        default: return L("images")
+        }
+    }
 }
 enum DumpMode: String, CaseIterable {
     case runtime, ipsw
