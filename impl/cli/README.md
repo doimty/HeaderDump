@@ -161,6 +161,9 @@ Clang's `t`/`T` scalar encodings retain signed/unsigned `__int128` values in iva
 aggregates and method signatures rather than degrading to pointer-sized placeholders.
 Read-only qualifiers propagate through pointer/array layers to their leaf, including
 the `r^[3i]` encoding for a pointer to an array of const int.
+The `A` encoding retains C11 `_Atomic(...)` values and complete aggregate layout
+dependencies, including a pointer to an atomic aggregate (which still needs its layout);
+invalid atomic combinations are annotated and warned rather than emitted as invalid types.
 
 Device validation is required for Dopamine/RootHide injection and persona support.
 `hdump list system [--json]` lists shared-cache images and system frameworks/libraries,

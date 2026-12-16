@@ -29,6 +29,12 @@ int main(int argc,const char *argv[]) {
         HDExpect("b7",@"unsigned int value : 7");
         HDExpect("b0",@"unsigned int : 0");
         HDExpect("jd",@"double _Complex value");
+        HDExpect("Ai",@"_Atomic(int) value");
+        HDExpect("^Ai",@"_Atomic(int) *value");
+        HDExpect("A^i",@"_Atomic(int *) value");
+        HDExpect("rAi",@"const _Atomic(int) value");
+        HDExpect("Ar*",@"_Atomic(const char *) value");
+        HDExpect("A@",@"_Atomic(id) value");
         HDExpect("@?",@"id /* block; runtime encoding omits its signature */ value");
         HDExpect("^?",@"void * /* function pointer; runtime encoding omits its signature */ value");
         HDExpect("^^?",@"void * /* function pointer; runtime encoding omits its signature */ *value");
@@ -54,6 +60,8 @@ int main(int argc,const char *argv[]) {
         HDCheck(invalidVoid.count==4 && [invalidVoid[3].abstractType isEqualToString:@"void * /* invalid void argument type */"] && invalidMethod.warnings.count==2,@"Void method argument retains its slot with an explicit warning");
         NSArray<HDType *> *invalidConstVoid=[invalidMethod decodeMethod:"v@:rv"];
         HDCheck(invalidConstVoid.count==4 && [invalidConstVoid[3].abstractType isEqualToString:@"void * /* invalid void argument type */"],@"Qualified void remains an invalid argument");
+        NSArray<HDType *> *invalidAtomicMethod=[invalidMethod decodeMethod:"^A{Missing}@:A{Missing}"];
+        HDCheck(invalidAtomicMethod.count==4 && [invalidAtomicMethod[0].abstractType isEqualToString:@"void * /* incomplete constructed method type */"] && [invalidAtomicMethod[3].abstractType isEqualToString:@"void * /* incomplete constructed method type */"],@"Method prototypes cannot construct atomic types around an incomplete aggregate");
 
         NSString *aggregate=@"{Pair=\"origin\"{Point=dd}\"samples\"[3f]\"flags\"b3\"next\"^{Pair}}";
         HDType *pair=[decoder decode:aggregate.UTF8String];
@@ -67,6 +75,23 @@ int main(int argc,const char *argv[]) {
         [decoder decode:"{Aligned=cb0i}"];
         HDCheck([decoder.structureHeader containsString:@"unsigned int : 0;"],@"Zero-width bitfield remains an unnamed alignment barrier");
         HDCheck(![decoder.structureHeader containsString:@"unsigned int field1 : 0;"],@"Zero-width bitfield cannot use an invented field name");
+        [decoder decode:"{AtomicOwner=A{AtomicValue}}"];
+        [decoder decode:"{AtomicValue=ii}"];
+        header=decoder.structureHeader;
+        NSRange atomicValue=[header rangeOfString:@"struct HD_AtomicValue {"],atomicOwner=[header rangeOfString:@"struct HD_AtomicOwner {"];
+        HDCheck(atomicValue.location!=NSNotFound && atomicOwner.location!=NSNotFound && atomicValue.location<atomicOwner.location && [header containsString:@"_Atomic(HD_AtomicValue) field0;"],@"Atomic aggregate requires its complete value layout before its owner");
+        [decoder decode:"{AtomicPointerOwner=^A{AtomicPointerValue}}"];
+        [decoder decode:"{AtomicPointerValue=ii}"];
+        header=decoder.structureHeader;
+        NSRange atomicPointerValue=[header rangeOfString:@"struct HD_AtomicPointerValue {"],atomicPointerOwner=[header rangeOfString:@"struct HD_AtomicPointerOwner {"];
+        HDCheck(atomicPointerValue.location!=NSNotFound && atomicPointerOwner.location!=NSNotFound && atomicPointerValue.location<atomicPointerOwner.location && [header containsString:@"_Atomic(HD_AtomicPointerValue) *field0;"],@"Pointer to an atomic aggregate still requires a complete atomic value layout");
+        [decoder decode:"{ArrayPointerOwner=^[2{ArrayPointerValue}]}"];
+        [decoder decode:"{ArrayPointerValue=i}"];
+        header=decoder.structureHeader;
+        NSRange arrayPointerValue=[header rangeOfString:@"struct HD_ArrayPointerValue {"],arrayPointerOwner=[header rangeOfString:@"struct HD_ArrayPointerOwner {"];
+        HDCheck(arrayPointerValue.location!=NSNotFound && arrayPointerOwner.location!=NSNotFound && arrayPointerValue.location<arrayPointerOwner.location && [header containsString:@"HD_ArrayPointerValue (*field0)[2];"],@"Pointer to an array also requires its complete element layout");
+        [decoder decode:"{AtomicPointerCycle=^A{AtomicPointerCycle}}"];
+        HDCheck([decoder.structureHeader containsString:@"void * field0; /* aggregate has a recursive value dependency: HD_AtomicPointerCycle"],@"Atomic pointer cannot conceal an impossible recursive value layout");
         HDType *anonymous=[decoder decode:"{?=i^v}"];
         HDCheck([anonymous.base hasPrefix:@"HDAnonymous_"],@"Anonymous aggregate name");
         HDCheck([anonymous.base isEqualToString:[decoder decode:"{?=i^v}"].base],@"Anonymous aggregate naming is stable");
@@ -96,7 +121,7 @@ int main(int argc,const char *argv[]) {
         HDCheck([header containsString:@"HD_Pair *next_3;"],@"Pointer recursion retains its original declaration");
 
         // These used to emit unterminated/invalid arrays or fabricated pointer layers.
-        for(NSString *encoding in @[@"",@"^",@"^b3",@"r",@"[3i",@"[0i]",@"[i]",@"[999999999999999999999999999999i]",@"[4v]",@"[4rv]",@"[4b3]",@"{Broken=i",@"b",@"b999999999999999999999999999",@"!"]){
+        for(NSString *encoding in @[@"",@"^",@"^b3",@"r",@"[3i",@"[0i]",@"[i]",@"[999999999999999999999999999999i]",@"[4v]",@"[4rv]",@"[4b3]",@"{Broken=i",@"b",@"b999999999999999999999999999",@"A",@"Av",@"A[3i]",@"AAi",@"Ari",@"!"]){
             HDTypeDecoder *odd=[HDTypeDecoder new];
             HDType *type=[odd decode:encoding.UTF8String];
             HDCheck(odd.warnings.count>0,[NSString stringWithFormat:@"Malformed encoding must warn: %@",encoding]);
@@ -113,6 +138,10 @@ int main(int argc,const char *argv[]) {
         HDCheck([[opaqueArray declaration:@"opaqueArray"] isEqualToString:@"void * /* opaque aggregate HD_Missing */ opaqueArray"],@"Array of opaque values cannot claim an unknown element size");
         HDType *opaquePointer=[decoder decode:"^{Missing}"];
         HDCheck([[opaquePointer declaration:@"opaquePointer"] isEqualToString:@"HD_Missing *opaquePointer"],@"Pointer to an opaque aggregate remains representable");
+        HDType *opaqueAtomicPointer=[decoder decode:"^A{Missing}"];
+        HDCheck([[opaqueAtomicPointer declaration:@"opaqueAtomicPointer"] isEqualToString:@"void * /* opaque aggregate HD_Missing */ opaqueAtomicPointer"],@"Pointer to an atomic opaque aggregate cannot construct an incomplete atomic value type");
+        HDType *atomicOpaquePointer=[decoder decode:"A^{Missing}"];
+        HDCheck([[atomicOpaquePointer declaration:@"atomicOpaquePointer"] isEqualToString:@"_Atomic(HD_Missing *) atomicOpaquePointer"],@"Atomic pointer to an opaque aggregate only needs the ordinary pointer's forward declaration");
         [decoder decode:"{Known=i}"];
         HDCheck([[[decoder decode:"{Known}"] declaration:@"knownValue"] isEqualToString:@"HD_Known knownValue"],@"Previously discovered complete layout can be used by value");
         [decoder decode:"{QualifiedVoid=\"item\"rv}"];
@@ -137,6 +166,7 @@ int main(int argc,const char *argv[]) {
         if(argc==2){
             NSString *output=@(argv[1]);
             NSString *source=[decoder.structureHeader stringByAppendingFormat:@"\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n",[pair declaration:@"pair"],[[decoder decode:"^[3i]"] declaration:@"arrayPointer"],[bitfieldPointer declaration:@"bitfieldPointer"],[pointerArray declaration:@"pointerArray"],[opaque declaration:@"opaqueValue"],[opaqueArray declaration:@"opaqueArray"],[opaquePointer declaration:@"opaquePointer"],[[decoder decode:"^?"] declaration:@"callback"],[[decoder decode:"^^?"] declaration:@"callbackPointer"],[[decoder decode:"[2^?]"] declaration:@"callbacks"]];
+            source=[source stringByAppendingFormat:@"\n%@;\n%@;\n",[opaqueAtomicPointer declaration:@"opaqueAtomicPointer"],[atomicOpaquePointer declaration:@"atomicOpaquePointer"]];
             NSError *error=nil;
             HDCheck([source writeToFile:output atomically:YES encoding:NSUTF8StringEncoding error:&error],error.localizedDescription?:@"Write generated fixture");
         }

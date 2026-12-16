@@ -82,7 +82,7 @@ NSString *HDDemangle(NSString *name) {
     HDType *t=[HDType new];
     if(depth>64 || *cursor>=end){[self warn:@"Truncated encoding or recursion limit; represented as void *. "];return t;}
     BOOL isConst=NO,isComplex=NO;
-    while(*cursor<end && **cursor && strchr("rnNoORVAj",**cursor)) {if(**cursor=='r')isConst=YES;if(**cursor=='j')isComplex=YES;(*cursor)++;}
+    while(*cursor<end && **cursor && strchr("rnNoORVj",**cursor)) {if(**cursor=='r')isConst=YES;if(**cursor=='j')isComplex=YES;(*cursor)++;}
     if(*cursor>=end){[self warn:@"Type qualifiers have no underlying type; represented as void *. "];return t;}
     char c=*(*cursor)++;
     switch(c) {
@@ -129,6 +129,18 @@ NSString *HDDemangle(NSString *name) {
                 pointee.base=@"NSZone";pointee.aggregateTag=nil;
             }
             t.kind=@"pointer";t.child=pointee;break;
+        }
+        case 'A': {
+            HDType *value=[self parse:cursor end:end depth:depth+1];
+            // C11 atomic values cannot contain arrays, void, another atomic
+            // or a top-level qualified type. Preserve a declarable fallback for
+            // such metadata instead of silently removing its atomic identity.
+            // 'r*' denotes a pointer to const char, rather than a const pointer.
+            BOOL qualifiedValue=[value.base hasPrefix:@"const "] && ![value.base containsString:@"*"];
+            if(value.isVoid || [value.kind isEqualToString:@"array"] || [value.kind isEqualToString:@"bitfield"] || [value.kind isEqualToString:@"atomic"] || qualifiedValue){
+                [self warn:@"Invalid atomic value type; represented as void *. "];break;
+            }
+            t.kind=@"atomic";t.child=value;t.base=[NSString stringWithFormat:@"_Atomic(%@)",value.abstractType];break;
         }
         case '[': {
             BOOL overflow=NO;const char *digits=*cursor;
@@ -195,7 +207,7 @@ NSString *HDDemangle(NSString *name) {
         // An array stores that qualifier on its element; preserve both cases.
         HDType *leaf=t;
         while([leaf.kind isEqualToString:@"pointer"] || [leaf.kind isEqualToString:@"array"])leaf=leaf.child;
-        if([leaf.kind isEqualToString:@"scalar"] && ![leaf.base hasPrefix:@"const "])leaf.base=[@"const " stringByAppendingString:leaf.base];
+        if(([leaf.kind isEqualToString:@"scalar"] || [leaf.kind isEqualToString:@"atomic"]) && ![leaf.base hasPrefix:@"const "])leaf.base=[@"const " stringByAppendingString:leaf.base];
     }
     return t;
 }
@@ -230,8 +242,12 @@ NSString *HDDemangle(NSString *name) {
     for(NSUInteger i=0;i<types.count;i++){
         HDType *type=types[i];BOOL arrayReturn=i==0 && [type.kind isEqualToString:@"array"];
         BOOL voidArgument=i>=3 && type.isVoid;
-        if(arrayReturn || voidArgument){
-            NSString *reason=arrayReturn?@"invalid array return type":@"invalid void argument type";
+        // Prototypes may name an incomplete aggregate, but constructing an
+        // atomic or array type still requires a complete underlying layout.
+        NSString *dependency=[self valueDependency:type requireComplete:NO];
+        BOOL incomplete=dependency && !self.definitions[dependency];
+        if(arrayReturn || voidArgument || incomplete){
+            NSString *reason=arrayReturn?@"invalid array return type":(voidArgument?@"invalid void argument type":@"incomplete constructed method type");
             HDType *fallback=[HDType new];fallback.base=[NSString stringWithFormat:@"void * /* %@ */",reason];types[i]=fallback;
             [self warn:[NSString stringWithFormat:@"Method has an %@; represented as void *.",reason]];
         }
@@ -248,11 +264,15 @@ NSString *HDDemangle(NSString *name) {
     for(NSString *tag in self.order)[self emitAggregate:tag output:out visiting:visiting emitted:emitted depth:0];
     return out;
 }
-// Pointer fields only need forward declarations. Arrays retain their element's value dependency.
+// A pointer's immediate pointee may be opaque, but constructing an array or an
+// atomic type requires a complete element/value even behind that pointer.
+- (NSString *)valueDependency:(HDType *)type requireComplete:(BOOL)complete {
+    if([type.kind isEqualToString:@"pointer"])return [self valueDependency:type.child requireComplete:NO];
+    if([type.kind isEqualToString:@"array"] || [type.kind isEqualToString:@"atomic"])return [self valueDependency:type.child requireComplete:YES];
+    return complete?type.aggregateTag:nil;
+}
 - (NSString *)valueDependency:(HDType *)type {
-    if([type.kind isEqualToString:@"pointer"])return nil;
-    if([type.kind isEqualToString:@"array"])return [self valueDependency:type.child];
-    return type.aggregateTag;
+    return [self valueDependency:type requireComplete:YES];
 }
 - (void)emitAggregate:(NSString *)tag output:(NSMutableString *)out visiting:(NSMutableSet *)visiting emitted:(NSMutableSet *)emitted depth:(NSUInteger)depth {
     if([emitted containsObject:tag] || !self.definitions[tag])return;
