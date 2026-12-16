@@ -22,10 +22,14 @@ root 在 `.hdump-decrypted/.stage-<随机值>/<原 BundleDirName>/` 中创建新
 ## 固定版本与编译
 
 源码固定为 `https://github.com/blacktop/ipsw.git` 的发布标签 **v3.1.600**，不跟随
-默认分支。`impl/third_party/ipsw/build-ipsw.sh` 浅克隆该标签，检查 `class-dump`
+默认分支，同时核对 commit `e05f48de3c182ac51c37c738d63c195f949aafaf`。
+`impl/third_party/ipsw/build-ipsw.sh` 浅克隆该标签，检查 `class-dump`
 命令仍注册 `--headers` 和 `--output`，然后编译 `./cmd/ipsw`。构建产物为
 `impl/third_party/ipsw/build/ipsw`；同目录保存上游 LICENSE、标签和实际 commit，
 打包时一起保存在 `/usr/share/doc/com.doimty.headerdump/`。
+`patch-source.py` 应用两处显式补丁并在 UPSTREAM 记录：`class-dump --arch` 改为
+精确匹配，防止 `arm64` 子串先命中 `arm64e`；ApplePushService 的 load path 改为
+iOS 平坦 framework。上下文不匹配则构建失败，不能静默漏补丁。
 
 在带 iPhoneOS SDK 的 macOS/Xcode 环境中执行（CI 使用 Xcode 16.4）：
 
@@ -74,7 +78,7 @@ ipsw 的关键构建参数：
 ipsw class-dump /path/to/MachO --headers --output /var/mobile/Documents/HeaderDump/MachO-ipsw
 ```
 
-即 `ipsw class-dump <macho> --headers --output DIR`。CLI 还传入 `--arch arm64e|arm64`，
+即 `ipsw class-dump <macho> --headers --output DIR`。CLI 还传入 `--arch arm64e|arm64|v8`，
 确保 fat/universal 文件使用与解密一致的设备兼容 slice。共享缓存形式增加第二个
 位置参数（镜像名称）：
 
@@ -96,6 +100,8 @@ ipsw class-dump /System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e /
 默认 helper 安装在 `jbroot:/usr/libexec/hdump/ipsw`。现有 CLI 优先使用它；
 缺失或不可执行时，在调用者的 `PATH` 中寻找可执行的 `ipsw`，忽略相对路径。
 这一步和静态导出在降权到 mobile 后进行。没有找到时会返回明确错误。
+PATH helper 也应提供等价的精确架构匹配；原版 v3.1.600 的 `arm64` 子串匹配不能
+保证在混合 fat 文件中选择正确 slice，建议使用本项目构建的 helper。
 
 cgo/iOS 构建仍依赖上游及其依赖项对 iOS 的支持；缺少 Apple SDK、依赖只支持
 macOS 或链接 iOS 不提供的系统库都会使交叉编译失败。本次只编写打包文件，

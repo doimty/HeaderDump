@@ -107,7 +107,10 @@ static BOOL HDInspectMachOSlice(NSString *path,uint32_t *fileType,uint32_t *cryp
             cursor+=len;
         }
         if(cursor!=limit)goto finish;
-        if(architecture)*architecture=(subtype & ~CPU_SUBTYPE_MASK)==CPU_SUBTYPE_ARM64E?@"arm64e":@"arm64";
+        if(architecture){
+            uint32_t value=subtype & ~CPU_SUBTYPE_MASK;
+            *architecture=value==CPU_SUBTYPE_ARM64E?@"arm64e":(value==CPU_SUBTYPE_ARM64_V8?@"v8":@"arm64");
+        }
         if(fileType)*fileType=swap?OSSwapInt32(h.filetype):h.filetype;
         if(cryptID)*cryptID=encrypted;ok=YES;
     }

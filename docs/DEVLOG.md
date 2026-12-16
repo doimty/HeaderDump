@@ -15,6 +15,7 @@
 - UIKit 列表：共享可复用 HouseCell，重置 accessory/禁用/辅助状态并用图标请求身份避免复用串图；图标加载合并同项进行中的请求，按版本缓存并限制图片内存，缺失结果缓存。badge 高度按文本自适应，辅助功能大字体改为详情内换行；动态字号变化刷新行配置，模式/镜像选中带 VoiceOver selected trait。仅 Swift/UIKit API 源码与 diff 检查，滚动/大字体/VoiceOver 待真机。
 - runtime 协议依赖：需要的协议生成异常或遍历超限明确返回 ERR，发布前核对每个 parent import 有文件，避免原先警告后仍成功产出缺失引用。协议总数加上限。新增 Mac CI production generator fixture：真实 ObjC 类/继承/协议/required/optional/属性/ivar/方法/外部 category，核对 manifest 后用 clang 检查生成头文件；Mac fixture 替换 UID/GID 查询与输出目录边界 helper，deb 无旁路，元数据和头文件生成使用原实现。仅源码与脚本静态检查，回归未执行。复核后确认类名不含连字符，不存在与 `<image>-Structs.h` 的名称碰撞。
 - ipsw 路由/结果：读取固定 v3.1.600 源码（tag 当前指向 `e05f48de3c182ac51c37c738d63c195f949aafaf`），确认 `File.Image` 支持完整 install path，CLI 不再截 basename，避免重名后进入交互式选择。退出 0 后完整遍历 mobile 输出，拒绝 symlink/特殊文件/归属错误/枚举错误，逐个 .h 以非阻塞 O_NOFOLLOW 打开核对 inode/非空，至少一个头文件才成功；逐镜像/扫描时响应取消。仅源码/diff，未执行构建或 helper。
+- ipsw fat 架构：上游 `--arch arm64` 使用 Contains，可误选先出现的 arm64e；增加 checked 精确匹配补丁，与原有 iOS ApplePushService 平坦路径补丁共同记录 UPSTREAM。tag 同时核对固定 commit，package verifier 核对 commit/补丁声明。CPU_SUBTYPE_ARM64_V8 使用 go-macho v1.1.245 实际名称 v8，补上 inspector CI fixture。允许本机只对临时上游文本应用补丁和 Python/shell 静态检查，不编译/运行 helper；PATH 版所需兼容性已说明。
 
 ## feat/v0.1 接续（2026-12-16）
 - 已 fetch 并切到 `feat/v0.1`（接续基线 `15f9885`，57 文件），通读现有 app、CLI、runtime、ipsw、打包与 workflow；没有从零重建。后续逐模块提交并 push 此分支，非 force-push；功能闭环且 Codemagic 产出并检查 deb 后才考虑合 main，合前另记证据。补充材料已从 `origin/main:docs/MATERIALS.md` 读取。

@@ -119,7 +119,9 @@ def main() -> None:
         require((docs / "ipsw.LICENSE").stat().st_size > 0, "Missing upstream license")
         upstream = (docs / "ipsw.UPSTREAM").read_text()
         require("Tag: v3.1.600\n" in upstream, "Wrong ipsw tag")
-        require(re.search(r"^Commit: [0-9a-f]{40}$", upstream, re.M) is not None, "Missing ipsw source commit")
+        require("Commit: e05f48de3c182ac51c37c738d63c195f949aafaf\n" in upstream, "Wrong ipsw source commit")
+        require("Patches: exact-class-dump-arch, ios-flat-applepushservice\n" in upstream,
+                "Missing ipsw compatibility patch provenance")
         postinst = control / "postinst"
         require(bool(postinst.stat().st_mode & stat.S_IXUSR), "postinst is not executable")
         script = postinst.read_text()

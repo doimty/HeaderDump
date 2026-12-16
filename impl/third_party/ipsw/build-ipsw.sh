@@ -3,6 +3,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 readonly IPSW_TAG=v3.1.600
+readonly IPSW_COMMIT=e05f48de3c182ac51c37c738d63c195f949aafaf
 readonly IPSW_REPO=https://github.com/blacktop/ipsw.git
 : "${CC:=$(xcrun --sdk iphoneos -f clang)}"
 : "${SDK:=$(xcrun --sdk iphoneos --show-sdk-path)}"
@@ -18,6 +19,7 @@ trap 'rm -rf "$work"' EXIT
 
 git clone --quiet --depth 1 --single-branch --branch "$IPSW_TAG" "$IPSW_REPO" "$work/src" >&2
 [ "$(git -C "$work/src" describe --tags --exact-match HEAD)" = "$IPSW_TAG" ]
+[ "$(git -C "$work/src" rev-parse HEAD)" = "$IPSW_COMMIT" ] || { echo 'ipsw: pinned tag commit changed' >&2; exit 1; }
 # Check the CLI contract in the pinned source without running the iOS executable.
 python3 - "$work/src" <<'CHECK_FLAGS'
 from pathlib import Path
@@ -35,14 +37,9 @@ for flag, kind in [('headers', 'Bool'), ('output', 'String'), ('arch', 'String')
 print('ipsw: checked class-dump --headers --output --arch in ' + str(commands[0]), file=sys.stderr)
 CHECK_FLAGS
 
-# Upstream's apsd stub names the macOS framework layout (Versions/A), which does not exist on iOS
-# and makes dyld abort at launch. Point it at the flat iOS framework binary.
-tbd="$work/src/internal/apsd/ApplePushService.tbd"
-if [ -f "$tbd" ]; then
-  sed -i.bak "s#ApplePushService.framework/Versions/A/ApplePushService#ApplePushService.framework/ApplePushService#" "$tbd"
-  rm -f "$tbd.bak"
-  ! grep -q 'Versions/A' "$tbd"
-fi
+# Exact subtype matching prevents --arch arm64 from choosing an earlier arm64e slice.
+# The apsd stub must also use iOS's flat framework layout, not macOS Versions/A.
+python3 "$here/patch-source.py" "$work/src"
 
 # A wrapper keeps SDK paths with spaces intact and also covers Go's external linker.
 cat > "$work/ios-clang" <<'CLANG'
@@ -71,5 +68,6 @@ install -m 0644 "$work/src/LICENSE" "$here/build/LICENSE"
 {
   printf 'Repository: %s\nTag: %s\nCommit: ' "$IPSW_REPO" "$IPSW_TAG"
   git -C "$work/src" rev-parse HEAD
+  printf 'Patches: exact-class-dump-arch, ios-flat-applepushservice\n'
 } > "$here/build/UPSTREAM"
 printf '%s\n' "$here/build/ipsw"

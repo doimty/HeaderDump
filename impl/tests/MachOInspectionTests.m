@@ -56,6 +56,8 @@ int main(void) {
             Check([Thin(CPU_SUBTYPE_ARM64_ALL,0) writeToFile:path atomically:YES],@"Write thin fixture");
             Check(HDInspectMachO(path,&type,&crypt,NULL) && type==MH_EXECUTE && crypt==0,@"Thin clear image");
             Check([HDMachOArchitecture(path,NULL) isEqualToString:@"arm64"],@"Thin architecture");
+            Check([Thin(CPU_SUBTYPE_ARM64_V8,0) writeToFile:path atomically:YES],@"Write v8 fixture");
+            Check([HDMachOArchitecture(path,NULL) isEqualToString:@"v8"],@"Use pinned ipsw's exact v8 subtype spelling");
             Check([Thin(CPU_SUBTYPE_ARM64E,1) writeToFile:path atomically:YES],@"Write encrypted fixture");
             Check(HDMachOIsEncrypted(path,&crypt) && crypt==1,@"Thin encrypted image");
             arm64eDevice=NO;Check(!HDInspectMachO(path,NULL,NULL,NULL),@"Reject incompatible thin arm64e");arm64eDevice=YES;
