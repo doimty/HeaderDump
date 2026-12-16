@@ -18,6 +18,9 @@ Output: `impl/app/build/HeaderDump.app`. `ARCHS="arm64 arm64e"` uses `LIPO`.
 The arm64e bridge and Swift importer both use `-fno-ptrauth-objc-class-ro` for iOS 15.
 The app is signed with `HeaderDump.entitlements`; the installed CLI retains its own
 privilege model. No shell is involved in spawning the CLI.
+Both output pipes distinguish interrupted reads, EOF and other read failures.
+A failed read requests cancellation and produces an error even if the child exits
+with zero, so an incomplete output stream cannot become a successful UI result.
 
 `jbroot("/usr/bin/hdump")` locates the tool, with `/var/jb/usr/bin/hdump` fallback.
 The bridge translates host filesystem views through `/rootfs` when RootHide exposes it,

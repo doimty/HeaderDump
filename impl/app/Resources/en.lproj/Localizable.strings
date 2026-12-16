@@ -23,6 +23,7 @@
 "missing_cli" = "hdump is missing or not executable at %@. Reinstall the HeaderDump package.";
 "exit_status" = "hdump exited with status %d.";
 "output_too_large" = "The hdump listing exceeded the 32 MB limit.";
+"read_output_failed" = "hdump output could not be read completely. Cancellation was requested: %@";
 "runtime" = "Runtime classdump";
 "ipsw" = "ipsw Static";
 "runtime_help" = "Reads live Objective-C metadata. Supports encrypted apps.";

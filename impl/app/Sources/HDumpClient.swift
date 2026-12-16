@@ -152,14 +152,23 @@ final class HDumpClient {
                 handle.attach(child.cancel_fd); defer { handle.finish() }
                 let outputFD = child.stdout_fd, errorFD = child.stderr_fd
                 let group = DispatchGroup(); let lock = NSLock()
-                var output = Data(); var overflow = false; var commandError: String?; var directory: String?
+                var output = Data(); var overflow = false; var commandError: String?; var directory: String?; var readError: String?
+                func failedRead(_ code: Int32) {
+                    let message = LF("read_output_failed", String(cString: strerror(code)))
+                    lock.lock(); if readError == nil { readError = message }; lock.unlock()
+                    handle.cancel()
+                }
                 group.enter()
                 DispatchQueue.global(qos: .userInitiated).async {
                     defer { close(outputFD); group.leave() }
                     var buffer = [UInt8](repeating: 0, count: 16384)
                     while true {
                         let count = read(outputFD, &buffer, buffer.count)
-                        if count < 0 && errno == EINTR { continue }; if count <= 0 { break }
+                        if count < 0 {
+                            let code = errno; if code == EINTR { continue }
+                            failedRead(code); break
+                        }
+                        if count == 0 { break }
                         lock.lock()
                         if output.count + count <= 32 * 1024 * 1024 { output.append(contentsOf: buffer.prefix(count)) } else { overflow = true }
                         lock.unlock()
@@ -181,7 +190,11 @@ final class HDumpClient {
                     }
                     while true {
                         let count = read(errorFD, &buffer, buffer.count)
-                        if count < 0 && errno == EINTR { continue }; if count <= 0 { break }
+                        if count < 0 {
+                            let code = errno; if code == EINTR { continue }
+                            failedRead(code); break
+                        }
+                        if count == 0 { break }
                         pending.append(contentsOf: buffer.prefix(count))
                         while let newline = pending.firstIndex(of: 10) {
                             emit(Data(pending[..<newline])); pending.removeSubrange(...newline)
@@ -191,7 +204,8 @@ final class HDumpClient {
                     if !pending.isEmpty { emit(pending) }
                 }
                 let status = hd_wait(child.pid); group.wait()
-                lock.lock(); let result = CommandResult(output: output, status: status, error: commandError, directory: directory); let tooLarge = overflow; lock.unlock()
+                lock.lock(); let result = CommandResult(output: output, status: status, error: commandError, directory: directory); let tooLarge = overflow; let readFailure = readError; lock.unlock()
+                if let failure = readFailure { throw HDError(failure) }
                 if tooLarge { throw HDError(L("output_too_large")) }
                 if status != 0 || result.error != nil { throw HDError(result.error ?? LF("exit_status", status)) }
                 DispatchQueue.main.async { completion(.success(result)) }

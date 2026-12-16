@@ -23,6 +23,7 @@
 "missing_cli" = "找不到 hdump 或无法执行：%@。请重新安装 HeaderDump 软件包。";
 "exit_status" = "hdump 已退出，状态码 %d。";
 "output_too_large" = "hdump 列表超过 32 MB 限制。";
+"read_output_failed" = "未能完整读取 hdump 的输出，已请求停止任务：%@";
 "runtime" = "运行时 classdump";
 "ipsw" = "ipsw 静态";
 "runtime_help" = "从运行中的进程读取 Objective-C 元数据，支持加密应用。";
