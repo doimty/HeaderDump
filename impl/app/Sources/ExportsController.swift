@@ -75,8 +75,14 @@ final class ExportsController: HouseTableController, UISearchResultsUpdating {
     private var loading = false; private var reloadPending = false; private var errorMessage: String?
     private var lastRunning: Bool?
     private var archiving = false
+    private var filterRevision = 0
+    private let filterQueue: OperationQueue = {
+        let queue = OperationQueue(); queue.maxConcurrentOperationCount = 1
+        queue.qualityOfService = .userInitiated; return queue
+    }()
     init(directory: URL? = nil) { self.directory = directory; super.init() }
     required init?(coder: NSCoder) { fatalError("Use init(directory:)") }
+    deinit { filterQueue.cancelAllOperations() }
     override func viewDidLoad() {
         super.viewDidLoad(); title = directory?.lastPathComponent ?? L("tab_exports")
         navigationItem.largeTitleDisplayMode = directory == nil ? .always : .never
@@ -144,7 +150,27 @@ final class ExportsController: HouseTableController, UISearchResultsUpdating {
     func updateSearchResults(for searchController: UISearchController) { filter() }
     private func filter() {
         let query = search.searchBar.text ?? ""
-        filtered = items.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
+        filterRevision += 1; let revision = filterRevision
+        filterQueue.cancelAllOperations()
+        guard !query.isEmpty else { filtered = items; displayResults(); return }
+        let items = self.items
+        let operation = BlockOperation()
+        operation.addExecutionBlock { [weak self, weak operation] in
+            guard let operation = operation, !operation.isCancelled else { return }
+            var matches: [ExportItem] = []
+            for item in items {
+                if operation.isCancelled { return }
+                if item.name.localizedCaseInsensitiveContains(query) { matches.append(item) }
+            }
+            guard !operation.isCancelled else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self, self.filterRevision == revision else { return }
+                self.filtered = matches; self.displayResults()
+            }
+        }
+        filterQueue.addOperation(operation)
+    }
+    private func displayResults() {
         tableView.reloadData(); showEmpty(filtered.isEmpty ? (errorMessage ?? L(items.isEmpty ? "no_exports" : "no_results")) : nil)
     }
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { filtered.count }

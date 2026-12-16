@@ -59,6 +59,10 @@ Export scans continue past an entry that disappears or becomes unreadable, so cl
 of a temporary ZIP cannot hide later siblings. Other read failures remain in the footer.
 An opened directory that is removed externally reports its read error when refreshed;
 only overview roots that have not been created yet are treated as absent normally.
+Export-folder searches use the same cancellable background filtering and revision
+checks as app/system catalogs. A large header directory is not compared on the UI
+thread; clearing a query restores the current scan immediately, and results from
+an older query or scan cannot replace it.
 Header previews pin a nonblocking regular-file descriptor without following a final
 symlink, read exactly its initial size (at most 8 MiB) in bounded chunks, and check
 for extra bytes or a changed final size. Early EOF/growth produces a visible error
