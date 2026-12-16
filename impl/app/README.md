@@ -30,8 +30,10 @@ App icons first use UIKit's optional application-icon lookup so asset-catalog-on
 apps can show their native icon; unavailable APIs or lookup exceptions fall back to
 bundle PNG discovery. Cached 44 pt thumbnails never change header-export behaviour.
 
-Every export gets a unique directory and requests `--zip`. Existing exports without ZIPs
-can be shared using Foundation's coordinated `.forUploading` directory archive. The
+Every export gets a unique directory and requests `--zip`. Sharing a directory creates
+a fresh Foundation coordinated `.forUploading` archive so later edits/deletions are
+reflected; a sibling ZIP is never assumed to still match the directory. A ZIP row
+shares that saved snapshot directly. The
 Exported tab remembers earlier output locations. Active output cannot be deleted or
 shared until its job finishes. A failed export leaves its files available for inspection.
 Header previews pin a nonblocking regular-file descriptor without following a final

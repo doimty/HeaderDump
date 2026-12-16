@@ -11,6 +11,7 @@
 - 上一批已复核 static/ipsw 与 native/Go 构建入口，没有由猜测裁剪上游命令。上游 `.goreleaser.yml` 有 iOS 构建入口，SQLite/libc 有 Darwin arm64 源码，Go 1.24.2 源码允许 ios/arm64 exe/external linking；这些只说明源码路径存在，不证明完整依赖可编译。Mac fixture 编译/语义、ipsw iOS cgo、新请求位置在 sandbox 中的读取、可选 UIKit 图标 API 和注入行为仍待 CI/设备。保持 UIKit/中文/无 SwiftUI/无等宽字体，保留历史 PMAP_CS 风险事实。
 
 ## 持续完善（2026-12-16）
+- UIKit 目录分享：原先无条件复用同名 sibling ZIP，应用中删除子头文件或外部编辑之后，分享父目录仍会携带旧归档内容。现在目录分享始终以 Foundation `.forUploading` 在后台创建当前目录的临时快照，沿用活动任务保护及分享完成/失败的临时目录清理；直接点 ZIP 文件仍分享该保存的快照。仅 Swift/Foundation 调用链和 diff 静态检查，未运行 UI；设备验收需覆盖“删除子文件后分享父目录”。
 - CLI 输出退出码：version 原先忽略 printf/退出时 flush 失败，文本 list 仅检查末尾 fflush，可能漏掉前面已记录而当前无缓冲数据的写错误。现在 version 检查 printf、flush 与 ferror，list 补查流的 sticky error，stdout 写失败统一 ERR/74。按 libc 的缓冲输出错误语义复核 JSON/文本/version 三条路径并通过 diff 静态检查；本机没有构建或运行 CLI，退出码实际行为待 CI/设备，不为两处可逆输出检查新增镜像实现测试。
 - UIKit 已导出状态：异步目录扫描期间原先丢弃 settingsChanged/exportsChanged 与再次刷新，可能长期展示旧输出根或缺失刚完成的文件。现在合并为待刷新标记，旧扫描返回后先以最新根目录重新扫描，再结束刷新控件并展示结果；多次通知只补一次。历史根读取失败也写入列表 footer，避免其他根有文件时把错误完全隐藏。复核四页通知/主线程调用链与中英文键，diff 静态检查通过；不为可逆的 UI 调度小改新增镜像实现测试，Apple 编译/实际交互仍待 CI/设备。
 - runtime 函数指针：Clang 的 `^?` 编码原先在 unknown 的 void * 外再次套指针，错误生成 void **。现在将该完整编码表示为带“运行时没有签名”注释的单层 void *，`^^?` 与数组仍保留真正的外层指针/数组关系。现有 decoder fixture 加入三种声明及生成头文件 clang 入口，production generator fixture 增加真实 C callback ivar/方法；不编造参数/返回签名。仅源码/声明展开、shell 语法和 diff 静态检查，未编译/运行 Mac fixture。

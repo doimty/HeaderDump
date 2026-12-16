@@ -35,11 +35,8 @@ enum ExportFiles {
                     throw HDError(L("unsupported_export_file"))
                 }
                 if values.isDirectory != true { DispatchQueue.main.async { completion(.success(item)) }; return }
-                let sibling = URL(fileURLWithPath: item.path + ".zip")
-                if let archive = try? sibling.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
-                   archive.isRegularFile == true, archive.isSymbolicLink != true {
-                    DispatchQueue.main.async { completion(.success(sibling)) }; return
-                }
+                // A sibling ZIP is a snapshot from export time. The user may
+                // have deleted/edited headers since then; share the current tree.
                 let cache = fm.temporaryDirectory.appendingPathComponent("HeaderDump-Share-" + UUID().uuidString, isDirectory: true)
                 temporary = cache
                 try fm.createDirectory(at: cache, withIntermediateDirectories: true)
