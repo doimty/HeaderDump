@@ -66,7 +66,10 @@ ipsw 的关键构建参数：
   Go 符号/调试信息，并使用 iOS cgo 所需的外部链接器。`GOOS=ios` 自动启用
   ios/darwin 约束，不添加未经确认的功能标签。
 - Apple `strip -S -x` 在签名前执行；随后 `ldid -Sipsw.entitlements` 写入
-  platform-application、no-sandbox 和 container-required=false。
+  platform-application、no-sandbox、container-required=false，以及 RootHide 读取
+  应用文件所需的 AppBundles/AppDataContainers 存储权限，与 app/CLI/runtime 一致。
+  四个组件的存储权限均由 Check package 逐 slice 检查。权限要求来源为
+  [RootHide 开发文档](https://github.com/roothide/Developer/blob/main/entitlements.md)。
 
 打包默认要求成功构建 helper，不会把 macOS 的 Homebrew ipsw 放进 deb，也不会
 执行交叉编译产物。完整 deb 输出到仓库根目录 `out/`；脚本 stdout 只有 deb

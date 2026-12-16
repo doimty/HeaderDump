@@ -97,7 +97,9 @@ def main() -> None:
                         f"{name}/{arch} requires an iOS version newer than 15.0")
                 require("LC_VERSION_MIN_MACOSX" not in commands, f"{name}/{arch} targets macOS")
                 entitlements = signed_entitlements(thin)
-                for key in ("platform-application", "com.apple.private.security.no-sandbox"):
+                for key in ("platform-application", "com.apple.private.security.no-sandbox",
+                            "com.apple.private.security.storage.AppBundles",
+                            "com.apple.private.security.storage.AppDataContainers"):
                     require(entitlements.get(key) is True, f"{name}/{arch} missing {key}")
                 require(entitlements.get("com.apple.private.security.container-required") is False,
                         f"{name}/{arch} requires an app container")
