@@ -19,6 +19,7 @@
 #include <time.h>
 #include <unistd.h>
 #import <dispatch/dispatch.h>
+#include <CommonCrypto/CommonDigest.h>
 
 extern int posix_spawnattr_set_persona_np(const posix_spawnattr_t *,uid_t,uint32_t) __attribute__((weak_import));
 extern int posix_spawnattr_set_persona_uid_np(const posix_spawnattr_t *,uid_t) __attribute__((weak_import));
@@ -323,8 +324,15 @@ static BOOL HDRunFrontBoardJob(NSString *bundleID,NSDictionary *job,NSString *ru
     return ok;
 }
 typedef struct {int32_t code;char message[1024];} HDReply;
+typedef struct {uint32_t index;unsigned char digest[CC_SHA256_DIGEST_LENGTH];} HDJobRequest;
+static BOOL HDJobDigest(NSDictionary *job,unsigned char digest[CC_SHA256_DIGEST_LENGTH],NSError **error){
+    NSData *data=[NSJSONSerialization dataWithJSONObject:job options:NSJSONWritingSortedKeys error:error];
+    if(!data || data.length>UINT32_MAX){if(error && !*error)*error=HDError(65,@"Injection plan exceeds the digest limit.");return NO;}
+    CC_SHA256(data.bytes,(CC_LONG)data.length,digest);return YES;
+}
 BOOL HDRequestInjectedJob(int channel,NSUInteger index,NSDictionary *job,NSError **error){
-    uint32_t request=(uint32_t)index;HDReply reply={0};
+    HDJobRequest request={.index=(uint32_t)index};HDReply reply={0};
+    if(!HDJobDigest(job,request.digest,error))return NO;
     if(!HDSocketTransfer(channel,&request,sizeof request,YES,1)){if(error)*error=HDError(hdSignal?128+hdSignal:71,@"Root supervisor request interrupted or disconnected.");return NO;}
     // FrontBoard may spend 25 s launching before the runtime's 30 s completion window.
     NSUInteger previous=NSUIntegerMax;double deadline=HDClock()+65;
@@ -377,14 +385,21 @@ int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString 
             if(p.revents&(POLLHUP|POLLERR|POLLNVAL))channelOpen=NO;
             continue;
         }
-        uint32_t index=0;
-        if(!HDSocketTransfer(channel,&index,sizeof index,NO,1)){
+        HDJobRequest request={0};
+        if(!HDSocketTransfer(channel,&request,sizeof request,NO,1)){
             protocolFailed=YES;HDKill(worker);
             while(waitpid(worker,&status,0)<0 && errno==EINTR){}break;
         }
         NSError *error=nil;HDReply reply={0};
+        uint32_t index=request.index;
         if(index!=nextJob || index>=jobs.count)error=HDError(77,@"Invalid injection job index.");
         else {
+            NSDictionary *job=jobs[index];unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+            if(!HDJobDigest(job,digest,&error) || memcmp(digest,request.digest,sizeof(digest))!=0){
+                if(!error)error=HDError(65,@"Application images changed between supervisor and worker. Retry the export.");
+            }
+        }
+        if(!error){
             nextJob++;NSDictionary *job=jobs[index];
             NSData *data=[NSJSONSerialization dataWithJSONObject:job[@"requests"] options:0 error:&error];
             NSString *json=data?[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]:nil;

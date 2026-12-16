@@ -142,6 +142,7 @@ static void HDWalkApps(NSString *directory, NSMutableArray<HDumpApp *> *result, 
     if (![fm fileExistsAtPath:view isDirectory:&isDir] || !isDir) return;
     NSArray<NSString *> *entries = [[fm contentsOfDirectoryAtPath:view error:nil] sortedArrayUsingSelector:@selector(compare:)];
     for (NSString *entry in entries) {
+        if(result.count>=10000)break;
         if ([entry hasPrefix:@"."]) continue;
         NSString *candidate = [view stringByAppendingPathComponent:entry];
         BOOL childDir = NO;
@@ -228,7 +229,7 @@ NSString *HDImageNameFromFrameworkPath(NSString *path) {
 }
 
 static void HDAddImage(NSMutableArray<HDumpImage *> *images, NSString *name, NSString *path, NSString *kind) {
-    if (!path.length || !HDIsMachO(path)) return;
+    if (images.count>=4096 || !path.length || !HDIsMachO(path)) return;
     NSString *canonical = HDCanonicalExistingPath(path);
     for (HDumpImage *image in images) if ([image.path isEqualToString:canonical]) return;
     HDumpImage *image = [HDumpImage new]; image.name = name.length ? name : HDImageBaseName(path); image.path = canonical; image.kind = kind;
@@ -251,6 +252,7 @@ static void HDWalkImages(NSString *root, NSString *host, NSMutableArray<HDumpIma
     NSFileManager *fm = NSFileManager.defaultManager;
     NSArray<NSString *> *entries = [[fm contentsOfDirectoryAtPath:root error:nil] sortedArrayUsingSelector:@selector(compare:)];
     for (NSString *entry in entries) {
+        if(images.count>=4096)break;
         if ([entry hasPrefix:@"."]) continue;
         NSString *path = [root stringByAppendingPathComponent:entry];
         BOOL isDir = NO;
@@ -286,7 +288,7 @@ NSArray<HDumpImage *> *HDImagesForApp(HDumpApp *app) {
     HDWalkImages(HDHostPathForRead(frameworks), app.executable, images, 0);
     NSString *plugins = [app.path stringByAppendingPathComponent:@"PlugIns"];
     HDWalkImages(HDHostPathForRead(plugins), app.executable, images, 0);
-    for(NSString *entry in [NSFileManager.defaultManager contentsOfDirectoryAtPath:HDHostPath(app.path) error:nil])
+    for(NSString *entry in [[NSFileManager.defaultManager contentsOfDirectoryAtPath:HDHostPath(app.path) error:nil] sortedArrayUsingSelector:@selector(compare:)])
         if([entry.pathExtension.lowercaseString isEqualToString:@"dylib"]) {
             NSUInteger before=images.count;
             HDAddImage(images,HDImageBaseName(entry),[app.path stringByAppendingPathComponent:entry],@"dylib");

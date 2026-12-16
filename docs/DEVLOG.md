@@ -8,6 +8,7 @@
 - CLI IPC：poll 后的消息收发改为有超时的非阻塞传输，防止部分请求/响应无限等待；验证 worker fd=3、已连接 Unix stream 与 UUID seed。worker 设置 CLOEXEC，supervisor 将 socket 源 fd 移到 4 以上再 dup2，避免 stdio 关闭导致 fd 冲突；内存分配失败明确退出并关闭通道。源码/调用链复核与 diff 通过；未运行构建或设备代码。
 - FrontBoard 并发：在 root 拥有的已安装 runtime 目录以 0600 普通文件 + flock 排他锁保护共享请求/tweak，第二个回退直接返回 75 和重试提示，不清理他人的任务。锁 inode 保留，进程退出自动释放；清理只处理指定 dylib/plist 与请求 JSON，RootHide 路径不可解析时明确报错。源码复核/diff 通过，跨终端并发仍需设备验证。
 - Mach-O 校验：读取仅接受普通文件且非阻塞，完整 64-bit header 限在 slice 内；fat table/offset/大小与 header subtype 一致，薄文件也验证设备兼容性；拒绝重复/32-bit encryption command、加密范围越界或重叠 load commands。Mac CI 加入实际 production inspector + 合成磁盘文件回归，覆盖 arm64e/arm64 选择、cryptid、截断、table 重叠、重复命令、FIFO 等。本机检查脚本/YAML 与源码，不运行编译或用例。
+- 注入计划一致性：顶层 dylib 与递归目录排序，实际循环和添加入口均约束数量；worker 的每条注入请求带 canonical job JSON 的 SHA-256，supervisor 与启动前预计算计划比较后才执行。应用更新/枚举变化时明确报错，不会对错误索引启动目标。源码/diff 检查完成，CommonCrypto 与实际 re-exec 协议仍待 CI/设备验证。
 
 ## feat/v0.1 接续（2026-12-16）
 - 已 fetch 并切到 `feat/v0.1`（接续基线 `15f9885`，57 文件），通读现有 app、CLI、runtime、ipsw、打包与 workflow；没有从零重建。后续逐模块提交并 push 此分支，非 force-push；功能闭环且 Codemagic 产出并检查 deb 后才考虑合 main，合前另记证据。补充材料已从 `origin/main:docs/MATERIALS.md` 读取。
