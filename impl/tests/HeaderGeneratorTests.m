@@ -94,6 +94,10 @@ int main(int argc,const char *argv[]){
         Check(class_addMethod(HDGeneratorFixture.class,sel_registerName("hd_invalidArgument:"),(IMP)HDInvalidArgument,"v@:v"),@"Register an invalid void argument encoding");
         objc_property_attribute_t invalidProperty[]={{"T","rv"},{"N",""}};
         Check(class_addProperty(HDGeneratorFixture.class,"hd_invalidVoidProperty",invalidProperty,2),@"Register an invalid qualified void property encoding");
+        objc_property_attribute_t missingType[]={{"N",""}};
+        Check(class_addProperty(HDGeneratorFixture.class,"hd_missingType",missingType,1),@"Register a property without type metadata");
+        objc_property_attribute_t invalidAccessors[]={{"T","i"},{"N",""},{"G","bad:getter"},{"S","bad:setter:"}};
+        Check(class_addProperty(HDGeneratorFixture.class,"hd_invalidAccessors",invalidAccessors,4),@"Register invalid custom property accessors");
         NSString *image=@(_dyld_get_image_name(0));
         NSDictionary *summary=HDGenerateHeaders(image,root,&error);
         Check(summary!=nil,error.localizedDescription?:@"Generate fixture headers");
@@ -123,6 +127,9 @@ int main(int argc,const char *argv[]){
         Check([classHeader containsString:@"int _Complex _complexCount;"],@"Compiler-emitted integer complex ivar retains both components");
         Check([classHeader containsString:@"- (void * /* invalid array return type */)hd_invalidReturn;"] && [classHeader containsString:@"- (void)hd_invalidArgument:(void * /* invalid void argument type */)arg1;"],@"Invalid runtime method types produce annotated declarable signatures");
         Check([classHeader containsString:@"void * /* unknown */ hd_invalidVoidProperty;"],@"Qualified void property uses a declarable pointer fallback");
+        Check([classHeader containsString:@"void * /* unknown */ hd_missingType;"] && [classHeader containsString:@"int hd_invalidAccessors;"] && ![classHeader containsString:@"getter=bad"] && ![classHeader containsString:@"setter=bad"],@"Invalid property metadata keeps a declarable type and default accessor fallback");
+        NSString *warnings=[summary[@"warnings"] componentsJoinedByString:@"\n"];
+        Check([warnings containsString:@"Property hd_missingType has no type encoding"] && [warnings containsString:@"Property hd_invalidAccessors has an invalid getter"] && [warnings containsString:@"Property hd_invalidAccessors has an invalid setter"],@"Missing type and invalid accessor metadata are reported instead of silently discarded");
         Check([classHeader containsString:@"+ (void)perform:(id /* block; runtime encoding omits its signature */)arg1;"],@"Block argument fallback");
         NSString *protocol=read(@"HDGeneratorChild-Protocol.h");
         Check([protocol containsString:@"#import \"HDGeneratorParent-Protocol.h\""] && [protocol containsString:@"@protocol HDGeneratorChild <HDGeneratorParent>"],@"Parent protocol import");

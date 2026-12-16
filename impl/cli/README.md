@@ -160,6 +160,8 @@ diagnostics and declarations outside that protocol keep their normal warning set
 Apple libobjc's protocol_copyPropertyList2 does not return optional property descriptors.
 Available optional getter/setter method descriptions are emitted under @optional; missing
 property attributes cannot be reconstructed from those method signatures alone.
+Missing property type metadata, invalid custom accessors and an exceeded attribute
+limit produce warnings alongside declarable fallbacks, rather than silent omissions.
 Zero-width `b0` bitfields remain unnamed alignment barriers in aggregate layouts;
 runtime encodings do not preserve the original bitfield signedness/storage type.
 Clang's `t`/`T` scalar encodings retain signed/unsigned `__int128` values in ivars,

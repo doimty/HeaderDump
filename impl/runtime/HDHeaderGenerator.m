@@ -15,21 +15,29 @@ static NSString *HDString(const char *p) {return p?[NSString stringWithUTF8Strin
 static NSString *HDProperty(objc_property_t property,HDTypeDecoder *decoder,BOOL classProperty) {
     NSString *name=HDString(property_getName(property));if(!HDIdentifier(name))return @"";
     unsigned count=0;objc_property_attribute_t *attrs=property_copyAttributeList(property,&count);
-    NSMutableArray *flags=[NSMutableArray array];HDType *type=[HDType new];BOOL dynamic=NO;
+    NSMutableArray *flags=[NSMutableArray array];HDType *type=[HDType new];BOOL dynamic=NO,hasType=NO;
+    if(count>256)[decoder warn:[NSString stringWithFormat:@"Property %@ exceeds the 256-attribute limit; attributes were truncated.",name]];
     if(classProperty)[flags addObject:@"class"];
     for(unsigned i=0;attrs && i<MIN(count,256u);i++){
         NSString *key=HDString(attrs[i].name),*value=HDString(attrs[i].value);
-        if([key isEqualToString:@"T"])type=[decoder decode:attrs[i].value];
+        if([key isEqualToString:@"T"]){type=[decoder decode:attrs[i].value];hasType=YES;}
         else if([key isEqualToString:@"R"])[flags addObject:@"readonly"];
         else if([key isEqualToString:@"C"])[flags addObject:@"copy"];
         else if([key isEqualToString:@"&"])[flags addObject:@"strong"];
         else if([key isEqualToString:@"W"])[flags addObject:@"weak"];
         else if([key isEqualToString:@"N"])[flags addObject:@"nonatomic"];
-        else if([key isEqualToString:@"G"] && HDIdentifier(value))[flags addObject:[@"getter=" stringByAppendingString:value]];
-        else if([key isEqualToString:@"S"] && [value hasSuffix:@":"] && HDIdentifier([value substringToIndex:value.length-1]))[flags addObject:[@"setter=" stringByAppendingString:value]];
+        else if([key isEqualToString:@"G"]){
+            if(HDIdentifier(value))[flags addObject:[@"getter=" stringByAppendingString:value]];
+            else [decoder warn:[NSString stringWithFormat:@"Property %@ has an invalid getter; used its default accessor.",name]];
+        }
+        else if([key isEqualToString:@"S"]){
+            if([value hasSuffix:@":"] && HDIdentifier([value substringToIndex:value.length-1]))[flags addObject:[@"setter=" stringByAppendingString:value]];
+            else [decoder warn:[NSString stringWithFormat:@"Property %@ has an invalid setter; used its default accessor.",name]];
+        }
         else if([key isEqualToString:@"D"])dynamic=YES;
     }
     free(attrs);
+    if(!hasType)[decoder warn:[NSString stringWithFormat:@"Property %@ has no type encoding; represented as void *.",name]];
     if(![flags containsObject:@"nonatomic"])[flags addObject:@"atomic"];
     if(![flags containsObject:@"readonly"])[flags addObject:@"readwrite"];
     NSUInteger ownership=0;
