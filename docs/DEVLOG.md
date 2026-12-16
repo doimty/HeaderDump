@@ -10,6 +10,7 @@
 - 外部阻塞复核：连续三轮无法取得构建入口/证据；最新 `ls-remote` 确认 feature 为 `60291414e6ace0c9469cc64c38760c466ddf9fdd`、main 为 `9e51db215b4ad86a7142de2500ea4046c1936607`，工作区无未提交内容。`6029141` 的公开 check-runs=0、status pending/statuses=[]、releases=[]；仓库无 deb/package-check/host-checks，环境无 Codemagic 凭据变量名，工具检索无 Codemagic 或 Secure Vault 接口。没有已确认运行的 build handle，不能当作轮询中的任务。依 MATERIALS，由 supervising agent 对 feature 最新干净提交（必须包含 `24f28af`）触发 `headerdump-roothide`，提供 build ID/完整日志及 deb、package-check.json、host-checks.txt；失败则据日志修复。此处只记录外部阻塞，不将源码存在当作验收完成，不运行本机构建，不合 main；设备验收表继续保持待验证。
 
 ## 持续完善（2026-12-16）
+- UIKit 已导出状态：异步目录扫描期间原先丢弃 settingsChanged/exportsChanged 与再次刷新，可能长期展示旧输出根或缺失刚完成的文件。现在合并为待刷新标记，旧扫描返回后先以最新根目录重新扫描，再结束刷新控件并展示结果；多次通知只补一次。历史根读取失败也写入列表 footer，避免其他根有文件时把错误完全隐藏。复核四页通知/主线程调用链与中英文键，diff 静态检查通过；不为可逆的 UI 调度小改新增镜像实现测试，Apple 编译/实际交互仍待 CI/设备。
 - runtime 函数指针：Clang 的 `^?` 编码原先在 unknown 的 void * 外再次套指针，错误生成 void **。现在将该完整编码表示为带“运行时没有签名”注释的单层 void *，`^^?` 与数组仍保留真正的外层指针/数组关系。现有 decoder fixture 加入三种声明及生成头文件 clang 入口，production generator fixture 增加真实 C callback ivar/方法；不编造参数/返回签名。仅源码/声明展开、shell 语法和 diff 静态检查，未编译/运行 Mac fixture。
 - supervising 02:05 CST 指示已接续：Codemagic 入口由 supervising 后续通知；此轮继续不依赖构建的模块静态审计，不重复登记同一外部阻塞，不将尚未运行的验收改写为通过。
 - supervisor 退出竞态：Unix socket 的正常 EOF 可以同时表现为 POLLIN，原先会被当作截断请求，使 worker 关闭 fd 3 后尚未退出的正常导出误报 71。现在以非阻塞 peek 区分空 EOF 与不完整消息，保留 worker 自己的非零退出码；关闭通道后仅容许一秒退出宽限，超过则杀进程组并返回 71，避免无 metadata deadline 的 app/ipsw worker 无限等待。现有 Mac fixture 增加完成握手后关闭/延迟退出、报错关闭后退出 65、关闭后停滞三条路径。仅源码/调用链、shell 语法和 diff 静态检查，fixture 未编译/运行，待 CI/设备验证。

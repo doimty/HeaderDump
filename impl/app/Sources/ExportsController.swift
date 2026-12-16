@@ -70,7 +70,7 @@ final class ExportsController: HouseTableController, UISearchResultsUpdating {
     private let directory: URL?
     private let search = UISearchController(searchResultsController: nil)
     private var items: [ExportItem] = []; private var filtered: [ExportItem] = []
-    private var loading = false; private var errorMessage: String?
+    private var loading = false; private var reloadPending = false; private var errorMessage: String?
     private var lastRunning: Bool?
     init(directory: URL? = nil) { self.directory = directory; super.init() }
     required init?(coder: NSCoder) { fatalError("Use init(directory:)") }
@@ -95,7 +95,9 @@ final class ExportsController: HouseTableController, UISearchResultsUpdating {
         if directory != nil { navigationItem.rightBarButtonItem?.menu = UIMenu(children: directoryActions()) }
     }
     @objc private func reload() {
-        guard !loading else { return }; loading = true
+        // Settings/export notifications can arrive while the filesystem is being
+        // read. Coalesce them into a fresh scan instead of dropping the new state.
+        guard !loading else { reloadPending = true; return }; loading = true
         let roots = Array(Set((directory.map { [$0] } ?? Preferences.knownRoots.map { Paths.url($0) })
             .map { $0.resolvingSymlinksInPath().standardizedFileURL }))
         DispatchQueue.global(qos: .userInitiated).async {
@@ -120,8 +122,10 @@ final class ExportsController: HouseTableController, UISearchResultsUpdating {
                 return a.name.localizedStandardCompare(b.name) == .orderedAscending
             }
             DispatchQueue.main.async {
+                self.loading = false
+                if self.reloadPending { self.reloadPending = false; self.reload(); return }
                 self.items = entries; self.errorMessage = errors.isEmpty ? nil : errors.joined(separator: "\n")
-                self.loading = false; self.refreshControl?.endRefreshing(); self.filter()
+                self.refreshControl?.endRefreshing(); self.filter()
             }
         }
     }
@@ -133,9 +137,11 @@ final class ExportsController: HouseTableController, UISearchResultsUpdating {
     }
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { filtered.count }
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
-        if let directory = directory { return Paths.real(directory.path) }
         let job = ExportJob.shared
-        return (job.running ? "\(job.title) · \(job.message)\n" : "") + Preferences.outputRoot
+        let location = directory.map { Paths.real($0.path) }
+            ?? ((job.running ? "\(job.title) · \(job.message)\n" : "") + Preferences.outputRoot)
+        // A failed historical root must stay visible even if another root has files.
+        return [errorMessage, location].compactMap { $0 }.joined(separator: "\n\n")
     }
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let item = filtered[indexPath.row]
