@@ -1,5 +1,7 @@
 #import "HDumpLaunch.h"
 #import "HDumpFiles.h"
+#import "HDumpProcess.h"
+#import <dispatch/dispatch.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
 #include <dlfcn.h>
@@ -10,6 +12,7 @@
 #include <time.h>
 
 static void HDSleepMS(long ms){struct timespec t={.tv_sec=ms/1000,.tv_nsec=(ms%1000)*1000000L};nanosleep(&t,NULL);}
+static double HDFBSClock(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return (double)t.tv_sec+(double)t.tv_nsec/1e9;}
 
 NSString *HDAppBundleIDForExecutable(NSString *executable) {
     NSString *bundle=[HDHostPath(executable) stringByDeletingLastPathComponent];
@@ -45,6 +48,7 @@ static pid_t HDFBSPid(id service,NSString *bundleID) {
 
 BOOL HDLaunchAppViaFBS(NSString *bundleID,NSDictionary<NSString *,NSString *> *environment,pid_t *pid,NSError **error) {
     *pid=0;
+    if(HDInterrupted()){if(error)*error=HDError(143,@"Export interrupted before FrontBoard launch.");return NO;}
     void *lib=dlopen("/System/Library/PrivateFrameworks/FrontBoardServices.framework/FrontBoardServices",RTLD_NOW);
     Class cls=objc_getClass("FBSSystemService");
     SEL shared=sel_registerName("sharedService"),open=sel_registerName("openApplication:options:clientPort:withResult:"),port=sel_registerName("createClientPort");
@@ -53,7 +57,12 @@ BOOL HDLaunchAppViaFBS(NSString *bundleID,NSDictionary<NSString *,NSString *> *e
     if(!service || ![service respondsToSelector:open] || ![service respondsToSelector:port]){if(error)*error=HDError(69,@"FBSSystemService does not support openApplication.");return NO;}
     // A fresh process is needed for the runtime constructor and tweak-loader filter.
     pid_t old=HDFBSPid(service,bundleID);
-    if(old>0){kill(old,SIGKILL);for(int i=0;i<60 && kill(old,0)==0;i++)HDSleepMS(50);}
+    if(old>0){
+        if(kill(old,SIGKILL)!=0 && errno!=ESRCH){if(error)*error=HDError(71,@"Cannot terminate the previous application process.");return NO;}
+        for(int i=0;i<60 && kill(old,0)==0 && !HDInterrupted();i++)HDSleepMS(50);
+        if(HDInterrupted()){if(error)*error=HDError(143,@"Export interrupted while waiting for the previous application process.");return NO;}
+        if(kill(old,0)==0 || errno!=ESRCH){if(error)*error=HDError(71,@"The previous application process did not exit; refusing to reuse it.");return NO;}
+    }
     NSMutableDictionary *options=[@{
         HDFBSKey(lib,"FBSOpenApplicationOptionKeyUnlockDevice",@"__UnlockDevice"):@YES,
     } mutableCopy];
@@ -62,15 +71,33 @@ BOOL HDLaunchAppViaFBS(NSString *bundleID,NSDictionary<NSString *,NSString *> *e
         HDFBSKey(lib,"FBSDebugOptionKeyArguments",@"__Arguments"):@[],
     };
     mach_port_t client=((mach_port_t(*)(id,SEL))objc_msgSend)(service,port);
-    dispatch_semaphore_t done=dispatch_semaphore_create(0);__block NSError *launchError=nil;
-    void (^result)(NSError *)=^(NSError *e){launchError=e;dispatch_semaphore_signal(done);};
+    if(client==MACH_PORT_NULL){if(error)*error=HDError(71,@"Cannot create a FrontBoard launch client port.");return NO;}
+    dispatch_semaphore_t done=dispatch_semaphore_create(0);NSLock *completionLock=[NSLock new];
+    __block NSError *launchError=nil;
+    void (^result)(NSError *)=^(NSError *e){
+        [completionLock lock];launchError=e;[completionLock unlock];
+        // A late reply must not kill a newer process after the caller releases its
+        // FrontBoard lock. The caller owns cleanup of the PID observed before return.
+        dispatch_semaphore_signal(done);
+    };
     ((void(*)(id,SEL,id,id,mach_port_t,id))objc_msgSend)(service,open,bundleID,options,client,result);
-    long timedOut=dispatch_semaphore_wait(done,dispatch_time(DISPATCH_TIME_NOW,(int64_t)20*NSEC_PER_SEC));
-    if(client!=MACH_PORT_NULL)mach_port_deallocate(mach_task_self(),client);
-    if(timedOut){if(error)*error=HDError(124,@"FrontBoard did not answer the launch request.");return NO;}
-    if(launchError){if(error)*error=HDError(71,[NSString stringWithFormat:@"FrontBoard launch failed: %@",launchError.localizedDescription?:launchError.description]);return NO;}
+    BOOL answered=NO;double deadline=HDFBSClock()+20;
+    while(!HDInterrupted() && HDFBSClock()<deadline){
+        if(dispatch_semaphore_wait(done,dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC/10))==0){answered=YES;break;}
+    }
+    [completionLock lock];NSError *replyError=launchError;[completionLock unlock];
+    mach_port_deallocate(mach_task_self(),client);
+    if(!answered || HDInterrupted()){
+        pid_t current=HDFBSPid(service,bundleID);if(current>0 && current!=old)*pid=current;
+        if(error)*error=HDError(HDInterrupted()?143:124,HDInterrupted()?@"Export interrupted during FrontBoard launch.":@"FrontBoard did not answer the launch request.");return NO;
+    }
+    if(replyError){if(error)*error=HDError(71,[NSString stringWithFormat:@"FrontBoard launch failed: %@",replyError.localizedDescription?:replyError.description]);return NO;}
     // The injected constructor may finish and _exit before we look; a missing pid is not an error,
     // the caller waits on the completion marker in the app's data container.
-    for(int i=0;i<40;i++){pid_t p=HDFBSPid(service,bundleID);if(p>0){*pid=p;break;}HDSleepMS(50);}
+    for(int i=0;i<40 && !HDInterrupted();i++){pid_t p=HDFBSPid(service,bundleID);if(p>0 && p!=old){*pid=p;break;}HDSleepMS(50);}
+    if(HDInterrupted()){
+        if(*pid<=0){pid_t current=HDFBSPid(service,bundleID);if(current>0 && current!=old)*pid=current;}
+        if(error)*error=HDError(143,@"Export interrupted while locating the FrontBoard application process.");return NO;
+    }
     return YES;
 }

@@ -10,6 +10,7 @@
 - Mach-O 校验：读取仅接受普通文件且非阻塞，完整 64-bit header 限在 slice 内；fat table/offset/大小与 header subtype 一致，薄文件也验证设备兼容性；拒绝重复/32-bit encryption command、加密范围越界或重叠 load commands。Mac CI 加入实际 production inspector + 合成磁盘文件回归，覆盖 arm64e/arm64 选择、cryptid、截断、table 重叠、重复命令、FIFO 等。本机检查脚本/YAML 与源码，不运行编译或用例。
 - 注入计划一致性：顶层 dylib 与递归目录排序，实际循环和添加入口均约束数量；worker 的每条注入请求带 canonical job JSON 的 SHA-256，supervisor 与启动前预计算计划比较后才执行。应用更新/枚举变化时明确报错，不会对错误索引启动目标。源码/diff 检查完成，CommonCrypto 与实际 re-exec 协议仍待 CI/设备验证。
 - ZIP：用流式 URL 枚举代替 allObjects，捕获目录枚举错误；普通文件以非阻塞方式打开并复核 inode，逐文件/读取块及最终发布前检查取消，空目录也覆盖。停止时删除临时 ZIP、返回 143，头文件保留；4 GiB 限制包含结尾记录。新增 Mac CI production writer 回归（中文/嵌套/空/多块文件、拒绝 symlink/FIFO、取消清理、防覆盖），用 Python zipfile 独立检查名称、CRC 和字节。仅源码/diff、脚本/Python 静态检查，未执行编译或回归程序。
+- 取消路径：FrontBoard 单次 20 秒 semaphore 等待改为 100 ms 轮询取消，旧进程/PID 等待也检查；超时/取消保留已观察到的新 PID 交 finally 清理，迟到 callback 不在锁释放后终止进程，避免杀掉后续任务。尚无已验证 API 撤回服务中已提交的启动。实验性解密在进程枚举、SC_Info、每 64 KiB 复制/写入、执行映射及解密前检查取消，走 finally 删除 staging 和不完整副本，返回 143；不能中断已经进入的内核调用。静态模式准备逐镜像检查取消。仅源码和 diff 检查，FrontBoard/内核清理仍需设备验收。
 
 ## feat/v0.1 接续（2026-12-16）
 - 已 fetch 并切到 `feat/v0.1`（接续基线 `15f9885`，57 文件），通读现有 app、CLI、runtime、ipsw、打包与 workflow；没有从零重建。后续逐模块提交并 push 此分支，非 force-push；功能闭环且 Codemagic 产出并检查 deb 后才考虑合 main，合前另记证据。补充材料已从 `origin/main:docs/MATERIALS.md` 读取。

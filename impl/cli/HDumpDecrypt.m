@@ -1,5 +1,6 @@
 #import "HDumpDecrypt.h"
 #import "HDumpFiles.h"
+#import "HDumpProcess.h"
 #import <dispatch/dispatch.h>
 #include <dirent.h>
 #include <errno.h>
@@ -29,6 +30,11 @@ extern int proc_pidpath(int,void *,uint32_t);
 
 extern int mremap_encrypted(void *,size_t,uint32_t,uint32_t,uint32_t) __attribute__((weak_import));
 
+static BOOL HDDecryptCancelled(void) {
+    if(!HDInterrupted())return NO;
+    errno=ECANCELED;return YES;
+}
+
 int HDArm64SliceRank(uint32_t subtype) {
     static uint32_t device;static dispatch_once_t once;
     dispatch_once(&once, ^{
@@ -46,11 +52,11 @@ int HDArm64SliceRank(uint32_t subtype) {
 }
 static BOOL HDDecryptRead(int fd,void *buffer,size_t length,uint64_t offset) {
     uint8_t *p=buffer;
-    while(length){ssize_t n=pread(fd,p,length,(off_t)offset);if(n<0&&errno==EINTR)continue;if(n<=0){if(!n)errno=EIO;return NO;}p+=n;length-=(size_t)n;offset+=(uint64_t)n;}return YES;
+    while(length){if(HDDecryptCancelled())return NO;ssize_t n=pread(fd,p,MIN(length,(size_t)65536),(off_t)offset);if(n<0&&errno==EINTR)continue;if(n<=0){if(!n)errno=EIO;return NO;}p+=n;length-=(size_t)n;offset+=(uint64_t)n;}return YES;
 }
 static BOOL HDDecryptWrite(int fd,const void *buffer,size_t length,uint64_t offset) {
     const uint8_t *p=buffer;
-    while(length){ssize_t n=pwrite(fd,p,length,(off_t)offset);if(n<0&&errno==EINTR)continue;if(n<=0){if(!n)errno=EIO;return NO;}p+=n;length-=(size_t)n;offset+=(uint64_t)n;}return YES;
+    while(length){if(HDDecryptCancelled())return NO;ssize_t n=pwrite(fd,p,MIN(length,(size_t)65536),(off_t)offset);if(n<0&&errno==EINTR)continue;if(n<=0){if(!n)errno=EIO;return NO;}p+=n;length-=(size_t)n;offset+=(uint64_t)n;}return YES;
 }
 static BOOL HDDecryptCopy(int input,int output,uint64_t size) {
     uint8_t buffer[65536];uint64_t cursor=0;
@@ -64,6 +70,7 @@ static BOOL HDDecryptCheckNotRunning(NSString *src,NSError **error) {
     NSString *failure=nil;BOOL ok=NO;
     int size=proc_listpids(PROC_ALL_PIDS,0,NULL,0);
     for(int attempt=0;attempt<4;attempt++){
+        if(HDDecryptCancelled())break;
         if(size<=0 || size>INT_MAX-256*(int)sizeof(pid_t))break;
         int capacity=size+256*(int)sizeof(pid_t);pid_t *pids=calloc(1,(size_t)capacity);
         if(!pids)break;
@@ -72,6 +79,7 @@ static BOOL HDDecryptCheckNotRunning(NSString *src,NSError **error) {
         if(bytes<=0){free(pids);break;}
         ok=YES;
         for(int i=0;i<bytes/(int)sizeof(pid_t);i++){
+            if(HDDecryptCancelled()){ok=NO;break;}
             if(pids[i]<=0)continue;char path[PROC_PIDPATHINFO_MAXSIZE]={0};
             if(proc_pidpath(pids[i],path,sizeof(path))<=0)continue;
             path[sizeof(path)-1]='\0';
@@ -86,9 +94,11 @@ static BOOL HDDecryptCheckNotRunning(NSString *src,NSError **error) {
 }
 // SC_Info contains regular files and directories only. Pin each directory and never follow links.
 static BOOL HDDecryptCopySCInfo(int source,int destination,unsigned depth) {
+    if(HDDecryptCancelled())return NO;
     if(depth>64){errno=ELOOP;return NO;}
     int scan=dup(source);if(scan<0)return NO;DIR *walk=fdopendir(scan);if(!walk){close(scan);return NO;}BOOL ok=YES;
     for(;;){
+        if(HDDecryptCancelled()){ok=NO;break;}
         errno=0;struct dirent *entry=readdir(walk);if(!entry){if(errno)ok=NO;break;}
         const char *name=entry->d_name;if(strcmp(name,".")==0 || strcmp(name,"..")==0)continue;
         struct stat st;if(fstatat(source,name,&st,AT_SYMLINK_NOFOLLOW)!=0){ok=NO;break;}
@@ -123,6 +133,7 @@ static BOOL HDDecryptClearStage(int directory) {
 }
 BOOL HDDecryptMachO(NSString *src,NSString *dst,NSError **error) {
     if(geteuid()!=0){if(error)*error=HDError(77,@"FairPlay decryption requires the root supervisor (install hdump setuid root).");return NO;}
+    if(HDDecryptCancelled()){if(error)*error=HDError(143,@"Export interrupted before FairPlay decryption.");return NO;}
     int input=-1,output=-1,parent=-1,stage=-1,sourceBundle=-1,stagedBundle=-1,scInfo=-1,stagedInfo=-1,stagedInput=-1,stagedOutput=-1;
     void *mapping=MAP_FAILED;size_t mapLength=0,cryptDelta=0;BOOL ok=NO,created=NO,stageCreated=NO;
     NSString *failure=@"Invalid or unsupported arm64/arm64e Mach-O.";
@@ -210,12 +221,15 @@ BOOL HDDecryptMachO(NSString *src,NSString *dst,NSError **error) {
             cryptDelta=(size_t)(offset-aligned);uint64_t length=cryptDelta+(uint64_t)encryption.cryptsize;
             if(length>SIZE_MAX-page+1)goto finish;
             mapLength=(size_t)((length+page-1)/page*page);
+            if(HDDecryptCancelled())goto finish;
             // Mapping the installed MH_EXECUTE vnode here can panic PMAP_CS on RootHide/PPL.
             mapping=mmap(NULL,mapLength,PROT_READ|PROT_EXEC,MAP_PRIVATE,stagedInput,(off_t)aligned);
             if(mapping==MAP_FAILED){failure=[NSString stringWithFormat:@"Cannot map encrypted pages: %s",strerror(errno)];goto finish;}
+            if(HDDecryptCancelled())goto finish;
             int rc=mremap_encrypted?mremap_encrypted(mapping,mapLength,encryption.cryptid,(uint32_t)header.cputype,(uint32_t)header.cpusubtype):(int)syscall(489,mapping,mapLength,encryption.cryptid,(uint32_t)header.cputype,(uint32_t)header.cpusubtype);
             if(rc!=0){failure=[NSString stringWithFormat:@"mremap_encrypted failed (rc=%d, cryptid=%u): %s",rc,encryption.cryptid,strerror(errno)];goto finish;}
         }
+        if(HDDecryptCancelled())goto finish;
         output=openat(parent,dst.lastPathComponent.fileSystemRepresentation,O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC|O_NOFOLLOW,0600);
         if(output<0){failure=[NSString stringWithFormat:@"Cannot create decrypted copy: %s",strerror(errno)];goto finish;}created=YES;
         {
@@ -225,10 +239,12 @@ BOOL HDDecryptMachO(NSString *src,NSString *dst,NSError **error) {
                 if(!HDDecryptWrite(output,(const uint8_t *)mapping+cryptDelta,encryption.cryptsize,offset) || !HDDecryptWrite(output,&zero,sizeof(zero),cryptField)){failure=[NSString stringWithFormat:@"Cannot write decrypted pages: %s",strerror(errno)];goto finish;}
             }
         }
+        if(HDDecryptCancelled())goto finish;
         if(fchown(output,HD_MOBILE_UID,HD_MOBILE_GID)!=0 || fchmod(output,0644)!=0 || fsync(output)!=0){failure=[NSString stringWithFormat:@"Cannot finish decrypted copy: %s",strerror(errno)];goto finish;}
         if(close(output)!=0){output=-1;failure=[NSString stringWithFormat:@"Cannot close decrypted copy: %s",strerror(errno)];goto finish;}output=-1;ok=YES;
     finish:;
     }@finally{
+        if(HDInterrupted()){failure=@"Export interrupted during FairPlay decryption.";ok=NO;}
         if(mapping!=MAP_FAILED)munmap(mapping,mapLength);
         if(output>=0)close(output);if(stagedOutput>=0)close(stagedOutput);
         if(stagedInput>=0)close(stagedInput);if(stagedInfo>=0)close(stagedInfo);if(stagedBundle>=0)close(stagedBundle);
@@ -242,5 +258,5 @@ BOOL HDDecryptMachO(NSString *src,NSString *dst,NSError **error) {
         if(!ok && created)unlinkat(parent,dst.lastPathComponent.fileSystemRepresentation,0);
         if(parent>=0)close(parent);
     }
-    if(!ok && error)*error=preflightError?:HDError(65,[NSString stringWithFormat:@"FairPlay decryption failed for %@: %@",src,failure]);return ok;
+    if(!ok && error)*error=HDInterrupted()?HDError(143,failure):(preflightError?:HDError(65,[NSString stringWithFormat:@"FairPlay decryption failed for %@: %@",src,failure]));return ok;
 }

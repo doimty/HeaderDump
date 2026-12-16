@@ -67,6 +67,15 @@ exports to 30 seconds, including framework initializers that do not return. The
 worker has its own process group; cancellation allows one second for cleanup before
 killing the group. Output directories must be empty and mobile:mobile owned;
 existing archives are never overwritten. Partial output is retained on failure.
+FrontBoard launch waits check cancellation every 100 ms, including the previous-process
+and PID waits. The supervisor terminates the new PID observed before cancellation and
+removes its request/tweak through the normal finally cleanup. A late callback has no
+process side effects after the cross-process lock is released; FrontBoard has no
+verified API here to withdraw a launch already submitted to the service.
+Experimental decryption checks cancellation during process enumeration, executable/
+SC_Info copy and page writes, and before executable mapping/decryption. It cannot
+interrupt a kernel call already in progress; normal cancellation unwinds the private
+staging tree and removes an incomplete decrypted copy.
 ZIP creation enumerates input incrementally, reports enumeration failures, and checks
 cancellation between files and read chunks. Cancelled archives remove their temporary
 file and return 143; generated headers remain available for inspection.
