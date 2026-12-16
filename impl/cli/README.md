@@ -121,6 +121,9 @@ Generated protocol definitions locally scope Clang's duplicate-protocol warning 
 Foundation-declared protocols (for example NSCopying) can coexist with the exported
 metadata. The dumped definition remains in its own file for inspection; other compiler
 diagnostics and declarations outside that protocol keep their normal warning settings.
+Apple libobjc's protocol_copyPropertyList2 does not return optional property descriptors.
+Available optional getter/setter method descriptions are emitted under @optional; missing
+property attributes cannot be reconstructed from those method signatures alone.
 
 Device validation is required for Dopamine/RootHide injection and persona support.
 `hdump list system [--json]` lists shared-cache images and system frameworks/libraries,

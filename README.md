@@ -30,7 +30,7 @@ dpkg -i /path/to/com.doimty.headerdump_0.1.0_iphoneos-arm64e.deb
 | 运行时 classdump | 在进程内读取 ObjC 元数据；系统镜像在 hdump worker 内 dlopen，应用通过助手注入读取 | 可读取加密 App 的已加载元数据；依赖 jailbreak 注入和目标初始化，部分应用/扩展可能启动失败 |
 | ipsw 静态 | `ipsw class-dump --headers --output` 读取 Mach-O 或 dyld shared cache | 默认拒绝 `cryptid != 0`；可选的实验性 `--decrypt` 见下文；纯 Swift 镜像可能没有 ObjC 头文件 |
 
-运行时模式生成类、父类、协议、ivar、属性、类/实例方法及 `<image>-Structs.h`。Swift-only 类跳过并记录；category 名称仅在实现符号可恢复时保留，否则使用恢复分组。runtime 本身不提供 block/函数完整签名或已经剥离的 category 信息，头文件中会保留注释/警告。私有父类或外部 category 的声明仍需相应依赖头文件。
+运行时模式生成类、父类、协议、ivar、属性、类/实例方法及 `<image>-Structs.h`。Swift-only 类跳过并记录；category 名称仅在实现符号可恢复时保留，否则使用恢复分组。runtime 本身不提供 block/函数完整签名或已经剥离的 category 信息，头文件中会保留注释/警告。Apple libobjc 的公开 API 不返回协议 optional 属性表；可取得的 getter/setter 会作为 `@optional` 方法保留，无法据此还原属性的全部修饰符。私有父类或外部 category 的声明仍需相应依赖头文件。
 
 ## 命令行
 

@@ -29,6 +29,7 @@ typedef struct HDGeneratorPoint { double x; double y; } HDGeneratorPoint;
 @protocol HDGeneratorChild <HDGeneratorParent>
 @property(nonatomic,readonly) NSString *protocolTitle;
 @optional
+@property(nonatomic) NSInteger optionalCount;
 - (void)optionalAction:(id)sender;
 @end
 @interface HDGeneratorBase : NSObject
@@ -90,6 +91,7 @@ int main(int argc,const char *argv[]){
         NSString *protocol=read(@"HDGeneratorChild-Protocol.h");
         Check([protocol containsString:@"#import \"HDGeneratorParent-Protocol.h\""] && [protocol containsString:@"@protocol HDGeneratorChild <HDGeneratorParent>"],@"Parent protocol import");
         Check([protocol containsString:@"@required"] && [protocol containsString:@"@optional"] && [protocol containsString:@"optionalAction:"],@"Required and optional protocol members");
+        Check([protocol containsString:@"- (long long)optionalCount;"] && [protocol containsString:@"- (void)setOptionalCount:(long long)arg1;"],@"Optional property accessors survive when runtime property descriptors are unavailable");
         Check([read(@"NSObject+Categories.h") containsString:@"hd_fixtureExtra"],@"External category methods attributed to image");
         Check(summary[@"warnings"]!=nil,@"Metadata diagnostics are present");
         fprintf(stderr,"Header generator: %s (%lu failures)\n",failures?"FAILED":"passed",(unsigned long)failures);

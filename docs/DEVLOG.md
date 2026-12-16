@@ -41,6 +41,7 @@
 - runtime opaque 值：直接/数组形式的聚合在没有完整布局时，ivar/属性类型改为附带原 tag 注释的 void * 并警告，不输出无法编译的不完整值声明；合法 opaque 指针和已经发现完整定义的值不受影响，嵌套结构体仍由既有依赖处理决定。Mac decoder fixture 将上述路径加入断言和实际生成头文件 clang 入口。仅源码/脚本/diff 静态检查，fixture 未执行。
 - CLI 应用映像枚举：读取目录失败、枚举中条目变化、超过递归/4096 映像限制明确 ERR，不再静默产出残缺计划；正常缺少可选 Frameworks/PlugIns 仍可列主程序，主程序无效/消失则失败。HDImagesForApp 新错误参数贯通 list/dump/所属宿主解析。现有 Mac inspector fixture 增加 app/framework/appex/顶层与扩展 dylib 宿主、目录类型失败、深度/数量限制、缺失主程序样本；仅源码/调用链、shell/diff 静态检查，fixture 尚未执行。
 - runtime SDK 协议组合：根据 Clang 诊断源码确认重复定义协议触发 -Wduplicate-protocol；生成的每个协议在声明范围内 push/ignore/pop 这一项，保留导出方法供检查，同时允许 Foundation 已声明 NSCopying/NSObject 等依赖，其余警告不放宽。Mac production generator fixture 新增 NSCopying adoption/copyWithZone 与导出文件 clang -Werror 入口。仅源码/内嵌 shell/diff 静态检查，未运行 Apple 编译，实际组合待 CI。
+- 协议 optional 属性事实：阅读 Apple objc4 的 protocol_copyPropertyList2，明确 isRequiredProperty=NO 时不提供属性表；已有生成器仍从 optional method descriptions 保留 accessor，但不能还原 copy/weak 等属性修饰符。README/CLI 文档说明边界，generator fixture 新增 optionalCount 的 getter/setter 检查及 clang 入口，未把不可能从公开 API 获取的描述符记为已恢复。仅源码/diff 静态检查，实际主机/设备结果待验收。
 
 ## feat/v0.1 接续（2026-12-16）
 - 已 fetch 并切到 `feat/v0.1`（接续基线 `15f9885`，57 文件），通读现有 app、CLI、runtime、ipsw、打包与 workflow；没有从零重建。后续逐模块提交并 push 此分支，非 force-push；功能闭环且 Codemagic 产出并检查 deb 后才考虑合 main，合前另记证据。补充材料已从 `origin/main:docs/MATERIALS.md` 读取。
