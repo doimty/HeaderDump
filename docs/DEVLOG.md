@@ -13,6 +13,8 @@
 - FrontBoard 输出收集：将容器文件复制从 root supervisor 移至 mobile worker，仅复制预先确定的镜像目录与 progress/summary/done JSON；使用目录 fd + openat/O_NOFOLLOW 拒绝符号链接及特殊文件，输出天然归 mobile。supervisor 只负责启动、等待与 tweak 清理。worker 在等待时读取容器进度，解决回退路径实时进度缺失；取消/超时不再作为“跳过扩展”而返回成功。源码复核及 diff 检查完成，仍待 CI/真机验证。
 - 开源与使用文档：README 中文补齐安装、四页操作、两模式、系统目录 CLI、输出/ZIP/权限/退出码、运行时回退、实验性解密历史限制、Codemagic 与 PATH 回退，明确独立非官方声明；增加自有代码 MIT LICENSE。设置的关于声明和 CLI 文案同步。
 - 新增 `docs/VALIDATION.md` 逐项验收表，区分源码、静态检查、CI 和设备证据。当前没有本次提交的 Codemagic build ID/成功 deb；只读 GitHub check-runs 为 0，status API 限流，不能据此认定构建成败。继续在 feat/v0.1，尚未合 main。
+- 交付文档：在所有 deb（含显式不带 bundled ipsw 的变体）内安装自有 MIT LICENSE 和中文 README，并在正式包 verifier 中检查。恢复本分支缺失的 MATERIALS，纳入 Yahel 最新分支/合并指示，避免新会话误从 main 从零开始。
+- 本轮已非 force 推送的模块：`4599a80` 镜像目录、`145966b` 类型边界/CI 回归、`d066174` UI 反馈/取消/部分结果、`e1199ad` 逐架构 deb 检查、`1792d35` mobile 收集/回退进度、`3c0c717` 中文开源使用文档与验收表。静态检查包括 diff、shell/YAML/Python AST、plist 解析、中英��键一致、README 本地链接；未运行 Apple 编译或设备代码。
 
 ## 0.1.0 (2026-12-15)
 - 初版：hdump CLI（list/dump/version，runtime + ipsw 两种模式，setuid root、输出归 mobile）、libhdumpruntime 头文件生成器、HeaderDump.app（应用/系统框架/已导出/设置）、ipsw iOS 交叉编译脚本、Codemagic 工作流。

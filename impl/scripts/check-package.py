@@ -114,6 +114,8 @@ def main() -> None:
         for icon in ("AppIcon60x60@2x.png", "AppIcon60x60@3x.png", "AppIcon83.5x83.5@2x.png"):
             require((app / icon).read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), f"Missing icon: {icon}")
         docs = root / "usr/share/doc/com.doimty.headerdump"
+        require("MIT License" in (docs / "LICENSE").read_text(), "Missing HeaderDump license")
+        require("非官方声明" in (docs / "README.zh-CN.md").read_text(), "Missing Chinese usage/independent notice")
         require((docs / "ipsw.LICENSE").stat().st_size > 0, "Missing upstream license")
         upstream = (docs / "ipsw.UPSTREAM").read_text()
         require("Tag: v3.1.600\n" in upstream, "Wrong ipsw tag")

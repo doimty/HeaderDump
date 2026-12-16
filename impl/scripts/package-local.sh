@@ -89,13 +89,16 @@ cp -R app/build/HeaderDump.app "$stage/Applications/HeaderDump.app"
 "$LDID" -Sapp/HeaderDump.entitlements "$stage/Applications/HeaderDump.app/HeaderDump" >&2
 chmod 0755 "$stage/Applications/HeaderDump.app/HeaderDump"
 
+documentation="$stage/usr/share/doc/com.doimty.headerdump"
+mkdir -p "$documentation"
+install -m 0644 "$impl/../LICENSE" "$documentation/LICENSE"
+install -m 0644 "$impl/../README.md" "$documentation/README.zh-CN.md"
 if [ "$BUNDLE_IPSW" = 1 ]; then
   install -m 0755 third_party/ipsw/build/ipsw "$stage/usr/libexec/hdump/ipsw"
   "$LIPO" "$stage/usr/libexec/hdump/ipsw" -verify_arch arm64 >&2
   "$LDID" -Sthird_party/ipsw/ipsw.entitlements "$stage/usr/libexec/hdump/ipsw" >&2
-  mkdir -p "$stage/usr/share/doc/com.doimty.headerdump"
-  install -m 0644 third_party/ipsw/build/LICENSE "$stage/usr/share/doc/com.doimty.headerdump/ipsw.LICENSE"
-  install -m 0644 third_party/ipsw/build/UPSTREAM "$stage/usr/share/doc/com.doimty.headerdump/ipsw.UPSTREAM"
+  install -m 0644 third_party/ipsw/build/LICENSE "$documentation/ipsw.LICENSE"
+  install -m 0644 third_party/ipsw/build/UPSTREAM "$documentation/ipsw.UPSTREAM"
 fi
 install -m 0755 layout/DEBIAN/postinst "$stage/DEBIAN/postinst"
 install -m 0644 layout/DEBIAN/control "$stage/DEBIAN/control"
