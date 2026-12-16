@@ -1,23 +1,106 @@
 # HeaderDump
 
-RootHide（Dopamine RootHide，iOS 15–16，arm64e）用的 Objective-C 头文件导出工具：App 界面 + 命令行 `hdump`，App 只调用 `hdump`。
+为 Dopamine RootHide（iOS 15–16、arm64e）开发的 Objective-C 头文件导出工具。一个 deb 包含 UIKit 中文应用 **HeaderDump.app**、命令行 **hdump**、运行时助手 **libhdumpruntime.dylib** 和固定版本的 **ipsw**。应用只调用 hdump，支持英文回退、浅色/深色、动态字体和系统分享。
 
-## 两种模式
-- **运行时（classdump）**：系统框架/动态库/共享缓存镜像直接在 hdump 内 dlopen 后用 ObjC runtime 生成头文件；App 主程序、内置 Framework、PlugIns 通过启动目标 + 注入 `libhdumpruntime.dylib` 在进程内导出，所以**加密的 App Store 应用也能导**。
-- **ipsw（静态）**：调用内置的 `ipsw class-dump`（blacktop/ipsw，固定版本交叉编译），支持磁盘上的 Mach-O 和 dyld_shared_cache 镜像；加密镜像默认拒绝导出，显式加 `--decrypt` 才由 root supervisor 尝试实验性 FairPlay 解密，无需启动目标。
+**非官方声明：** HeaderDump 是 Doimty 维护的独立开源项目，与 Apple、Dopamine、RootHide、TrollStore、blacktop/ipsw 及被分析应用的作者没有隶属或官方合作关系，也不代表上述项目。第三方名称仅用于说明兼容性。HeaderDump 自有代码使用 [MIT 许可证](LICENSE)，第三方组件保留各自许可；导出的内容不属于本项目源码授权范围。
+
+目前在 `feat/v0.1` 完善。该分支的完整 deb 与真机验收尚待完成；不要将“源码已有实现”视为所有设备均已验证。验收状态见 [docs/VALIDATION.md](docs/VALIDATION.md)，变更与设备历史见 [docs/DEVLOG.md](docs/DEVLOG.md)。
+
+## 安装与界面
+
+适用已越狱的 Dopamine RootHide iOS 15–16 设备。软件包架构为 `iphoneos-arm64e`，不是普通 IPA；TrollStore 单独安装无法提供所需的 RootHide 环境和 setuid CLI。使用包管理器安装 Codemagic 的 `com.doimty.headerdump_0.1.0_iphoneos-arm64e.deb`，或在设备的 root 终端运行：
+
+```sh
+dpkg -i /path/to/com.doimty.headerdump_0.1.0_iphoneos-arm64e.deb
+```
+
+安装脚本设置 CLI 权限并调用 `uicache` 注册应用。找不到图标时先确认软件包安装成功和设备上的 `uicache` 可用。`hdump version` 应输出 `hdump 0.1.0`。
+
+- **应用**：搜索名称或 bundle ID，查看版本、加密标记和主程序/Framework/扩展映像；选择全部或单个映像、模式，再导出。
+- **系统框架**：搜索共享缓存和磁盘上的系统框架、动���库；使用与命令行相同的镜像目录。
+- **已导出**：浏览目录、预览 `.h`、分享 ZIP、在 Filza 中打开和删除。预览使用系统比例字体与轻量语法着色。导出失败后保留已有文件；运行中的任务不能分享或删除。
+- **设置**：默认模式、mobile 可写的绝对输出路径与 CLI 用法。应用每次导出新建独立子目录，并记住之前的输出位置。
+
+导出时显示实时进度，可“停止导出”。如果部分扩展无法启动，结果会显示“部分完成”和跳过原因；请同时查看 `summary.json` 的 `skipped`，确认所需映像已导出。运行时会启动或重新启动目标应用并结束该次进程，请先保存目标应用中的工作。
+
+## 两种导出模式
+
+| 模式 | 输入与行为 | 限制 |
+| --- | --- | --- |
+| 运行时 classdump | 在进程内读取 ObjC 元数据；系统镜像在 hdump worker 内 dlopen，应用通过助手注入读取 | 可读取加密 App 的已加载元数据；依赖 jailbreak 注入和目标初始化，部分应用/扩展可能启动失败 |
+| ipsw 静态 | `ipsw class-dump --headers --output` 读取 Mach-O 或 dyld shared cache | 默认拒绝 `cryptid != 0`；可选的实验性 `--decrypt` 见下文；纯 Swift 镜像可能没有 ObjC 头文件 |
+
+运行时模式生成类、父类、协议、ivar、属性、类/实例方法及 `<image>-Structs.h`。Swift-only 类跳过并记录；category 名称仅在实现符号可恢复时保留，否则使用恢复分组。runtime 本身不提供 block/函数完整签名或已经剥离的 category 信息，头文件中会保留注释/警告。私有父类或外部 category 的声明仍需相应依赖头文件。
 
 ## 命令行
-```
+
+在 NewTerm 或 SSH 的 mobile/root 会话运行：
+
+```text
 hdump list apps [--json]
+hdump list system [--json]
 hdump list images <bundle-id|path> [--json]
 hdump dump --mode runtime|ipsw <target> [-o DIR] [--image NAME] [--zip] [--decrypt]
 hdump version
 ```
-默认输出到 `/var/mobile/Documents/HeaderDump/<名称>-<模式>/`。stderr 输出 `PROGRESS d/t 项目`、`OK 目录`、`ERR 信息`，方便脚本解析。
 
-加密的 App Store 应用建议使用 `--mode runtime`。静态导出需手动指定 `--mode ipsw --decrypt`（实验性），并先退出目标应用及扩展；仍提示运行中时可重启 userspace。解密只映射输出目录 `.hdump-decrypted/.stage-<随机值>/<原 .app 或 .appex 目录名>/` 中的新文件，保留原可执行文件名并复制同 bundle 的 `SC_Info`（递归普通文件，不接受符号链接）；缺少该目录会报错。暂存目录归 root、权限 0700，成功或失败后均清理；解密结果归 mobile:mobile、0644。此前直接映射原主程序曾在 iOS 15.1.1 RootHide/PPL 上触发内核 panic，详见 `docs/DEVLOG.md`。
+`target` 可为 bundle ID、`.app` 路径、Mach-O 路径、framework 路径或共享缓存镜像名称。`--image` 接受唯一镜像名或完整路径；重名请使用 `list` 返回的完整路径。
 
-运行时导出默认 `--launcher auto`：先尝试挂起启动，失败后对 App 回退到 FrontBoard；可用 `--launcher spawn|fbs` 指定路径。FrontBoard 使用临时 tweak-loader 过滤器和 bundle 专属请求文件，目标在自己的容器 tmp 内导出，再由 supervisor 复制结果；成功、失败、超时或中断后清理请求和临时 tweak。
+```sh
+# 列出安装应用、系统镜像与应用内映像
+hdump list apps --json
+hdump list system --json
+hdump list images com.example.app --json
 
-## 构建
-Codemagic 工作流 `headerdump-roothide`（Xcode clang + swiftc，见 `codemagic.yaml`），本地脚本 `impl/scripts/package-local.sh`。设计说明见 `docs/SPEC.md`、`docs/IPSW.md`。
+# 应用运行时导出，加密 App 优先选择此模式
+hdump dump --mode runtime com.example.app --zip
+
+# 只导出应用中的某个 Framework
+hdump dump --mode runtime com.example.app --image ExampleFramework -o /var/mobile/Documents/HeaderDump/ExampleFramework-runtime
+
+# 静态导出共享缓存中的 UIKitCore
+hdump dump --mode ipsw UIKitCore -o /var/mobile/Documents/HeaderDump/UIKitCore-ipsw --zip
+
+# 静态导出已解密或未加密的磁盘 Mach-O
+hdump dump --mode ipsw /path/to/Example.app/Example -o /var/mobile/Documents/HeaderDump/Example-ipsw
+```
+
+默认输出为真实文件系统的 `/var/mobile/Documents/HeaderDump/<名称>-<模式>/`，不在 jbroot 内。目录必须为空且归 mobile:mobile；重复导出请使用新的 `-o`。文件由 mobile 写入，`--zip` 在输出目录旁生成同名 `.zip`，不会覆盖已有压缩包。
+
+stdout 用于列表 JSON/文本或版本。stderr 协议如下：
+
+```text
+PROGRESS 0/2 Example
+PROGRESS 2/2 Framework
+WARN skipped extension …
+ARCHIVE /var/mobile/Documents/HeaderDump/Example-runtime.zip
+OK /var/mobile/Documents/HeaderDump/Example-runtime
+```
+
+失败返回 `ERR 信息` 和非零退出码；常见码为 64（参数）、65（输入/元数据）、69（助手或加载失败）、73/74（目录/I/O）、77（权限）、124（超时）、128+信号（中断）。系统错误也可能保留其具体退出码。
+
+CLI 安装为 root:wheel、4755，仅允许 root/mobile 调用。root supervisor 管理启动和必要的实验性解密；输出 worker 永久降到 mobile:mobile 后生成文件、运行 ipsw 和收集容器结果，避免以 root 写任意导出路径。运行时注入任务的完成窗口为 30 秒；FrontBoard 另有启动等待，ipsw 每镜像最多 300 秒。
+
+## 运行时回退与实验性解密
+
+默认 `--launcher auto` 先尝试挂起启动；直接启动失败时对 App 使用 FrontBoard 回退。排查时可指定 `--launcher spawn` 或 `--launcher fbs`。FrontBoard 路径使用 bundle 专属、120 秒过期的临时请求和 tweak-loader 过滤器；目标在自身容器 tmp 中导出，由 mobile worker 收集。supervisor 在成功、失败、超时或中断后清理请求与临时 tweak。设备注入行为仍须按当前版本验收。
+
+**`--decrypt` 是 CLI 的显式实验选项，界面默认不启用。** 此前直接映射原主程序曾在 iOS 15.1.1 RootHide/PPL 上触发 PMAP_CS 内核 panic；当前缓解尚待真机验证。优先使用运行时模式。若自行测试静态解密，先退出目标应用及扩展：
+
+```sh
+hdump dump --mode ipsw com.example.app --decrypt -o /var/mobile/Documents/HeaderDump/Example-decrypt-test
+```
+
+仍在运行的主程序会被拒绝；可退出或重启 userspace 后重试。解密要求最近的 `.app`/`.appex` bundle 含 `SC_Info`。supervisor 把原文件名和 SC_Info 复制到新建、root 0700 的暂存 bundle，只映射暂存 vnode；拒绝符号链接及特殊文件，并在完成/失败后删除暂存树。解密副本保存在输出的 `.hdump-decrypted`，归 mobile:mobile、0644，清除所选 slice 的 cryptid。详细约束见 [docs/IPSW.md](docs/IPSW.md)。
+
+## Codemagic 与源码构建
+
+工作流 **`headerdump-roothide`** 使用 `mac_mini_m2`、Xcode **16.4**、Apple clang/swiftc 及 Homebrew `ldid dpkg go`，不依赖 Theos。`feat/v0.1` 和 main 的 push 可触发构建，前提是 Codemagic 项目和仓库 webhook 已连接；也可在 Codemagic 手动选择此分支与 workflow。
+
+流程依次获取固定 RootHide 依赖、运行 Mac 主机上的类型解码回归检查、交叉编译固定 `blacktop/ipsw v3.1.600`、构建 app/CLI/runtime 并打包。arm64e ObjC 使用 `-fno-ptrauth-objc-class-ro`，Swift importer 传入相同选项。CLI/app/runtime 带 arm64 + arm64e；Go helper 为 iOS arm64。
+
+产物为 `out/com.doimty.headerdump_0.1.0_iphoneos-arm64e.deb`。**Check package** 拆分每个架构检查签名权限、RootHide 链接、iOS 平台、包信息与资源，不执行 iOS 二进制；`out/package-check.json` 保存逐架构结果和 deb SHA-256。CI 通过不能替代安装、注入、导出内容及 UI 真机验收。
+
+macOS 上的构建参数和 ipsw PATH 回退见 [docs/IPSW.md](docs/IPSW.md)。`BUNDLE_IPSW=0` 仅用于明确缺少 bundled helper 的构建：设备需自装兼容的 **iOS ipsw**，并让它位于 hdump 的绝对 PATH 目录（图形应用的 PATH 可能与终端不同）。正式 workflow 要求 helper 构建成功，不自动省略。
+
+实现规格：[docs/SPEC.md](docs/SPEC.md)；模块说明：[CLI](impl/cli/README.md)、[App](impl/app/README.md)；构建入口：[impl/scripts/package-local.sh](impl/scripts/package-local.sh)。反馈问题时请附提交号、iOS/RootHide 版本、完整命令或界面操作、stderr 和对应 `summary.json`。

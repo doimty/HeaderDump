@@ -57,6 +57,8 @@ final class CLIUsageController: UIViewController {
         text.text = L("cli_intro") + "\n\n" + """
         hdump list apps --json
 
+        hdump list system --json
+
         hdump list images com.example.app --json
 
         hdump dump --mode runtime com.example.app --zip

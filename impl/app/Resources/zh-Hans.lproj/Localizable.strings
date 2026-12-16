@@ -66,6 +66,6 @@
 "about" = "关于";
 "output_help" = "请输入 mobile 用户可写的绝对路径。每次导出会创建独立子目录，之前的位置仍可在“已导出”中浏览。";
 "invalid_output" = "请输入绝对目录路径，例如 /var/mobile/Documents/HeaderDump。";
-"about_footer" = "hdump 的 UIKit 图形界面。Objective-C 头文件生成仅由命令行工具和运行时助手完成。";
+"about_footer" = "Doimty 的独立开源工具，与 Apple、RootHide、Dopamine 或 blacktop/ipsw 无官方关联。头文件由 hdump 与运行时助手导出。";
 "cli_intro" = "在 NewTerm 或 SSH 中运行以下命令。应用通过 libroothide 定位已安装的 hdump。";
-"cli_notes" = "运行时模式支持加密应用；ipsw 模式需要未加密的输入。进度通过 stderr 输出 PROGRESS d/t item，最终返回 OK dir 或 ERR message。默认输出到 /var/mobile/Documents/HeaderDump。";
+"cli_notes" = "运行时模式支持加密应用；ipsw 默认需要未加密的输入，CLI 的 --decrypt 为实验选项。进度通过 stderr 输出 PROGRESS d/t item，最终返回 OK dir 或 ERR message。默认输出到 /var/mobile/Documents/HeaderDump；重复导出请指定新的 -o 目录。";

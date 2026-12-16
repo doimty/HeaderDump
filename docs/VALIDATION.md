@@ -1,0 +1,56 @@
+# v0.1 验收记录
+
+接续基线为 `feat/v0.1` 的 `15f9885`。以下是合并 main 的证据要求；截至 2026-12-16，
+本次工作仅做源码审查及不涉及构建/设备执行的静态检查。**还没有本次提交对应的 Codemagic
+build ID、deb SHA-256、设备结果或 UI 截图，功能闭环未证明，不合 main。**
+
+遵守 SPEC 的本机限制：不在此 Linux 环境构建、不运行设备代码。Codemagic 构建由
+supervising agent 触发；将构建日志和产物信息写入本文件及 DEVLOG 后继续修复。
+
+| 项目 | 已有源码/检查入口 | 完成所需的权威证据 | 当前状态 |
+| --- | --- | --- | --- |
+| RootHide 单 deb、app/hdump/runtime/ipsw 路径和包元数据 | `impl/scripts/package-local.sh`、DEBIAN、`check-package.py` | 对应提交 workflow 成功、deb 与 package-check.json | 待 CI |
+| 工具链/arm64e ABI/权限签名 | Apple clang/swiftc、两套 Makefile、逐架构 verifier | 编译日志、各 slice 的 iOS 平台/RootHide 链接/entitlements 检查通过 | 待 CI |
+| ipsw 固定版本 iOS arm64/cgo/签名、上游许可 | `build-ipsw.sh`，tag v3.1.600 | iOS 构建通过、UPSTREAM commit、helper 在设备执行成功 | 待 CI/设备 |
+| 应用发现与 list apps JSON | CLI 含 jbroot 应用目录、Mach-O 加密检查 | 设备对比安装应用、版本/路径/可执行文件/cryptid | 待设备 |
+| list images 主程序、Framework、PlugIns、dylib | `HDumpModel.m` | 含扩展和内嵌框架的样本目录逐项对比 | 待设备 |
+| 完整共享缓存及嵌套框架发现、名称与路径解析 | `hdump list system --json` | 缓存专属镜像、重名、完整路径、iOS 15/16 Cryptex 样本 | 待设备 |
+| runtime 系统镜像、本地动态库 | `HDDumpImages` + dlopen | UIKitCore、磁盘 dylib 的 .h、Structs.h 与 summary | 待设备 |
+| runtime 加密应用与扩展 | 挂起启动、注入、FrontBoard 临时 tweak 回退 | App Store 样本主程序/框架成功；扩展成功或清晰的 WARN/skipped | 待设备；历史直接 spawn rc=202 |
+| 头文件语义 | 类/协议/category/ivar/property/method/type decoder | 与真实元数据/参考输出核对 required/optional、setter/getter、struct/block/pointer/bitfield | 待 CI 回归/设备样本 |
+| 防御性解析/Swift 跳过/非法编码 | Mac 主机 `impl/tests/check-type-decoder.sh` | 正常/畸形/深度/超长回归、生成 fixture clang 检查通过，设备不崩溃 | 用例已写，未运行 |
+| 静态 Mach-O、共享缓存 | `HDumpStatic.m` + 固定 ipsw flags | 未加密文件、fat slice、缓存镜像生成有效 .h | 待设备 |
+| 加密默认拒绝 | supervisor 与 re-exec worker 都解析 `--decrypt` | 不带 flag 得到指定 ERR 且不解密；UI 提示改用运行时 | 待设备 |
+| 实验性 FairPlay staging | `HDumpDecrypt.m` | 运行中拒绝、最近 bundle/SC_Info 缺失/链接拒绝、全新 vnode、清理、mobile 0644/cryptid=0 | 历史 panic；缓解未验证 |
+| 权限、输出真实路径/归属 | mobile worker、root supervisor、host path/jbroot | mobile/root 调用、501:501 输出、不在 jbroot、空目录/ZIP 防覆盖 | 待设备 |
+| PROGRESS/OK/ERR、超时/信号/取消 | CLI 协议、30s/300s 等待、UI socket | 直接启动/FBS/ipsw 进度，超时 kill，停止后无临时 tweak/请求，非零退出 | 待设备 |
+| 原生中文 UI、四个 Tab、浅/深、Dynamic Type、44pt、对比度 | UIKit、Theme、zh-Hans/en，无 SwiftUI/等宽字体 | iPhone14,3 iOS15.1.1 截图/操作、VoiceOver、大字体、按压反馈/对齐 | 待设备；文案键静态一致 |
+| 已导出预览/ZIP 分享/Filza/删除/设置 | UIKit controllers | .h 比例字体高亮、分享有效 ZIP、Filza 真路径、活动任务保护、自定义路径 | 待设备 |
+| 中文开源说明与非官方声明 | README、MIT LICENSE、模块文档 | 文档与实际行为一致、上游许可随包 | 源码已补；随包证据待 CI |
+
+## 构建证据（待录入）
+
+必须记录提交 SHA、workflow `headerdump-roothide`、Codemagic build ID/链接、结论、deb 文件名、
+SHA-256、`package-check.json`、失败步骤的完整日志。检查通过的 commit 必须覆盖拟合并代码。
+仅有 `codemagic.yaml`、GitHub 没有 check run、或 shell/YAML 语法通过都不构成 deb 产出证据。
+
+本次只读查看 GitHub：在 `d066174` 时 check-runs 返回 0；commit status 接口遇到 API 限流。
+这些结果无法说明 Codemagic 是否已经运行，也无法替代该服务的 build 状态。
+
+## 设备取证（待录入）
+
+保持目标设备 iPhone14,3、iOS15.1.1、Dopamine RootHide/TrollStore 环境，记录 RootHide 版本。
+不要求更新 iOS。至少覆盖系统框架、未加密应用、加密 App Store 应用、带 Framework/appex 的应用。
+记录每次完整命令、退出码、stderr、输出 summary、代表性 .h 和实际权限。
+
+实验性 `--decrypt` 单独记录，默认模式不能隐式执行它。历史 panic 和当前 staging 缓解见
+DEVLOG/IPSW 文档；不可用代码审查代替内核与设备行为证据。
+
+界面验收需提供四个 Tab、应用详情/选择、进度/取消/部分完成、头文件预览/分享、设置的浅深色
+表现；检查大字体换行、Settings 式行高/对齐、中文、VoiceOver、每个可交互控件的反馈。
+
+## 合并规则
+
+逐项补证并修复失败项，功能闭环且 Codemagic 产出完整 deb 并通过 Check package 后，在
+`docs/DEVLOG.md` 写明证据、剩余限制及合并理由，再非 force 地合并/推送 main。
+未完成项必须保持可见，不将“尚未验证”改写为通过。

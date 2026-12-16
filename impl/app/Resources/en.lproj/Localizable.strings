@@ -66,6 +66,6 @@
 "about" = "About";
 "output_help" = "Use an absolute, writable mobile-owned folder. Each export gets a new subfolder; previous locations remain in Exported.";
 "invalid_output" = "Enter an absolute folder path, such as /var/mobile/Documents/HeaderDump.";
-"about_footer" = "A UIKit companion to hdump. Objective-C header generation runs only in the CLI and its runtime helper.";
+"about_footer" = "An independent open-source tool by Doimty. Not affiliated with Apple, RootHide, Dopamine or blacktop/ipsw. Headers are exported by hdump and its runtime helper.";
 "cli_intro" = "Run these commands in NewTerm or SSH. The app resolves the installed hdump using libroothide.";
-"cli_notes" = "Runtime supports encrypted apps. ipsw requires unencrypted input. Progress is written to stderr as PROGRESS d/t item, followed by OK dir or ERR message. Output defaults to /var/mobile/Documents/HeaderDump.";
+"cli_notes" = "Runtime supports encrypted apps. ipsw defaults to unencrypted input; CLI --decrypt is experimental. Progress is written to stderr as PROGRESS d/t item, followed by OK dir or ERR message. Output defaults to /var/mobile/Documents/HeaderDump; use a new -o folder for another export.";
