@@ -21,6 +21,7 @@ int main(int argc,const char *argv[]) {
         HDExpect("[3^i]",@"int *value[3]");
         HDExpect("^[3i]",@"int (*value)[3]");
         HDExpect("b7",@"unsigned int value : 7");
+        HDExpect("b0",@"unsigned int : 0");
         HDExpect("jd",@"double _Complex value");
         HDExpect("@?",@"id /* block; runtime encoding omits its signature */ value");
         HDExpect("^?",@"void * /* function pointer; runtime encoding omits its signature */ value");
@@ -55,6 +56,9 @@ int main(int argc,const char *argv[]) {
         NSRange point=[header rangeOfString:@"struct HD_Point {"],outer=[header rangeOfString:@"struct HD_Pair {"];
         HDCheck(point.location!=NSNotFound && outer.location!=NSNotFound && point.location<outer.location,@"Nested value structs are defined before their owner");
         HDCheck([header containsString:@"HD_Pair *next_3;"],@"Recursive pointers use a forward declaration");
+        [decoder decode:"{Aligned=cb0i}"];
+        HDCheck([decoder.structureHeader containsString:@"unsigned int : 0;"],@"Zero-width bitfield remains an unnamed alignment barrier");
+        HDCheck(![decoder.structureHeader containsString:@"unsigned int field1 : 0;"],@"Zero-width bitfield cannot use an invented field name");
         HDType *anonymous=[decoder decode:"{?=i^v}"];
         HDCheck([anonymous.base hasPrefix:@"HDAnonymous_"],@"Anonymous aggregate name");
         HDCheck([anonymous.base isEqualToString:[decoder decode:"{?=i^v}"].base],@"Anonymous aggregate naming is stable");
@@ -84,7 +88,7 @@ int main(int argc,const char *argv[]) {
         HDCheck([header containsString:@"HD_Pair *next_3;"],@"Pointer recursion retains its original declaration");
 
         // These used to emit unterminated/invalid arrays or fabricated pointer layers.
-        for(NSString *encoding in @[@"",@"^",@"^b3",@"r",@"[3i",@"[0i]",@"[i]",@"[999999999999999999999999999999i]",@"[4v]",@"[4rv]",@"[4b3]",@"{Broken=i",@"b999999999999999999999999999",@"!"]){
+        for(NSString *encoding in @[@"",@"^",@"^b3",@"r",@"[3i",@"[0i]",@"[i]",@"[999999999999999999999999999999i]",@"[4v]",@"[4rv]",@"[4b3]",@"{Broken=i",@"b",@"b999999999999999999999999999",@"!"]){
             HDTypeDecoder *odd=[HDTypeDecoder new];
             HDType *type=[odd decode:encoding.UTF8String];
             HDCheck(odd.warnings.count>0,[NSString stringWithFormat:@"Malformed encoding must warn: %@",encoding]);

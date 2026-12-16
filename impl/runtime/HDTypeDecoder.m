@@ -31,7 +31,11 @@ NSString *HDDemangle(NSString *name) {
         return [self.child declaration:n];
     }
     if([self.kind isEqualToString:@"array"])return [self.child declaration:[NSString stringWithFormat:@"%@[%lu]",name,(unsigned long)self.count]];
-    if([self.kind isEqualToString:@"bitfield"])return [NSString stringWithFormat:@"%@ %@ : %lu",self.count>32?@"unsigned long long":@"unsigned int",name,(unsigned long)self.count];
+    if([self.kind isEqualToString:@"bitfield"]){
+        // Zero-width bitfields are legal alignment barriers and must be unnamed.
+        if(!self.count)return @"unsigned int : 0";
+        return [NSString stringWithFormat:@"%@ %@ : %lu",self.count>32?@"unsigned long long":@"unsigned int",name,(unsigned long)self.count];
+    }
     return name.length?[NSString stringWithFormat:@"%@ %@",self.base,name]:self.base;
 }
 - (NSString *)abstractType {
@@ -141,8 +145,9 @@ NSString *HDDemangle(NSString *name) {
             t.kind=@"array";t.child=element;t.count=count;break;
         }
         case 'b': {
-            BOOL overflow=NO;NSUInteger bits=[self number:cursor end:end limit:64 overflow:&overflow];
-            if(bits>0 && !overflow){t.kind=@"bitfield";t.count=bits;}else{t.base=@"unsigned long long /* unsupported bitfield width */";[self warn:@"Invalid or oversized bitfield width."];}break;
+            BOOL overflow=NO;const char *digits=*cursor;
+            NSUInteger bits=[self number:cursor end:end limit:64 overflow:&overflow];
+            if(*cursor>digits && !overflow){t.kind=@"bitfield";t.count=bits;}else{t.base=@"unsigned long long /* unsupported bitfield width */";[self warn:@"Invalid or oversized bitfield width."];}break;
         }
         case '{':case '(': {
             const char *start=*cursor-1;char close=c=='{'?'}':')';const char *tagStart=*cursor;

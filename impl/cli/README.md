@@ -141,6 +141,8 @@ diagnostics and declarations outside that protocol keep their normal warning set
 Apple libobjc's protocol_copyPropertyList2 does not return optional property descriptors.
 Available optional getter/setter method descriptions are emitted under @optional; missing
 property attributes cannot be reconstructed from those method signatures alone.
+Zero-width `b0` bitfields remain unnamed alignment barriers in aggregate layouts;
+runtime encodings do not preserve the original bitfield signedness/storage type.
 
 Device validation is required for Dopamine/RootHide injection and persona support.
 `hdump list system [--json]` lists shared-cache images and system frameworks/libraries,

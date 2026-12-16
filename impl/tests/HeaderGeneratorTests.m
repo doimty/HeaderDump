@@ -24,6 +24,7 @@ BOOL HDPrepareOutputDirectory(NSString *path,NSError **error){
 }
 
 typedef struct HDGeneratorPoint { double x; double y; } HDGeneratorPoint;
+typedef struct HDGeneratorAligned { char prefix; unsigned : 0; int value; } HDGeneratorAligned;
 @protocol HDGeneratorParent
 - (NSInteger)requiredValue;
 @end
@@ -39,6 +40,7 @@ typedef struct HDGeneratorPoint { double x; double y; } HDGeneratorPoint;
 @end
 @interface HDGeneratorFixture : HDGeneratorBase <HDGeneratorChild, NSCopying> {
     HDGeneratorPoint _point;
+    HDGeneratorAligned _aligned;
     unsigned _flags : 3;
     int _values[3];
     void (*_callback)(NSInteger);
@@ -84,7 +86,8 @@ int main(int argc,const char *argv[]){
         Check(class_addMethod(HDGeneratorFixture.class,sel_registerName("hd_invalidArgument:"),(IMP)HDInvalidArgument,"v@:v"),@"Register an invalid void argument encoding");
         objc_property_attribute_t invalidProperty[]={{"T","rv"},{"N",""}};
         Check(class_addProperty(HDGeneratorFixture.class,"hd_invalidVoidProperty",invalidProperty,2),@"Register an invalid qualified void property encoding");
-        NSDictionary *summary=HDGenerateHeaders(@(_dyld_get_image_name(0)),root,&error);
+        NSString *image=@(_dyld_get_image_name(0));
+        NSDictionary *summary=HDGenerateHeaders(image,root,&error);
         Check(summary!=nil,error.localizedDescription?:@"Generate fixture headers");
         if(!summary)return 1;
         NSArray *files=summary[@"files"];
@@ -101,6 +104,8 @@ int main(int argc,const char *argv[]){
         Check([classHeader containsString:@"getter=displayTitle"] && [classHeader containsString:@"setter=renameTitle:"] && [classHeader containsString:@"nonatomic"] && [classHeader containsString:@"copy"],@"Custom property attributes");
         Check([classHeader containsString:@"weak"] && [classHeader containsString:@"@property (class,"] && [classHeader containsString:@"totalCount;"],@"Weak and class property attributes");
         Check([classHeader containsString:@"_point;"] && [classHeader containsString:@"_flags : 3;"] && [classHeader containsString:@"_values[3];"],@"Struct, bitfield and array ivars");
+        NSString *structs=read([image.lastPathComponent stringByAppendingString:@"-Structs.h"]);
+        Check([classHeader containsString:@"HD_HDGeneratorAligned _aligned;"] && [structs containsString:@"unsigned int : 0;"],@"Compiler-emitted zero-width bitfield survives in the generated layout");
         Check([classHeader containsString:@"void * /* function pointer; runtime encoding omits its signature */ _callback;"] && [classHeader containsString:@"setCallback:(void * /* function pointer; runtime encoding omits its signature */)arg1;"],@"Function pointer ivar and method do not acquire a fabricated pointer layer");
         Check([classHeader containsString:@"move:(HD_HDGeneratorPoint)arg1 context:(void *)arg2"],@"Method argument and struct return decoding");
         Check([classHeader containsString:@"- (long long)combine:(long long)arg1 :(long long)arg2;"],@"Legal empty selector keyword pieces are exported");

@@ -13,6 +13,7 @@
 - 上一批已复核 static/ipsw 与 native/Go 构建入口，没有由猜测裁剪上游命令。上游 `.goreleaser.yml` 有 iOS 构建入口，SQLite/libc 有 Darwin arm64 源码，Go 1.24.2 源码允许 ios/arm64 exe/external linking；这些只说明源码路径存在，不证明完整依赖可编译。Mac fixture 编译/语义、ipsw iOS cgo、新请求位置在 sandbox 中的读取、可选 UIKit 图标 API 和注入行为仍待 CI/设备。保持 UIKit/中文/无 SwiftUI/无等宽字体，保留历史 PMAP_CS 风险事实。
 
 ## 持续完善（2026-12-16）
+- runtime 零宽位域：Clang ASTContext 的 EncodeBitField 保留 b0，合法结构体以其作为后续字段对齐屏障；原先 bits>0 条件把它换成普通整数并改变布局。现在接受明确的零宽数字并输出不带名字的 unsigned int : 0，缺失/超限宽度仍 warning 回退；数组/指针/属性的位域拒绝保持。现有 decoder fixture 覆盖 b0/缺数字与聚合声明，generator fixture 加入编译器生成的零宽位域 ivar；这些声明沿用 Mac clang 入口。仅上游源码与本地调用链、shell/diff 静态检查，未编译/执行，原始位域 signedness/storage type 仍无法从编码恢复。
 - UIKit 活动 ZIP 保护：CLI 的归档临时文件为同级 `<output>.zip.<UUID>.tmp`，原先已导出页能列出它，而 canDelete 只保护目录/子项/最终 .zip，允许分享半成品或删除导致 CLI 发布失败。现在同级匹配前缀/后缀的临时归档也受活动任务保护，沿用分享/删除各入口的操作前检查。仅 Swift/CLI 路径对应及 diff 静态检查，没有执行 UI；需设备验证归档期间的列表、context menu 和 swipe 行为。
 - FrontBoard 失败收尾：服务返回 NSError 的分支原先直接返回，未像超时/取消一样把已经存在的新 PID 交给 supervisor 清理；objc_msgSend/PID 查询抛异常时 client Mach port 也未释放。现在提交后的所有 return/异常都在 finally 中补查当前新 PID（排除旧 PID），并以内层 finally 释放 client port，外层既有任务 finally 在持锁期间终止该 PID/移除请求与 tweak；迟到 callback 仍无进程副作用。仅源码/异常与锁范围调用链、shell/diff 静态检查，没有运行 FrontBoard 或设备代码，服务错误时的实际启动/清理仍待设备。
 - UIKit 分享异步状态：同页归档未结束时再次点“分享 ZIP”原先会平行创建多份临时归档，完成后重复 present 分享面板；离开页面或弹出其他 alert 后也会尝试 present，失败时快照没有 completion 清理。现在同页合并归档中的重复请求，回调复位 spinner/状态，并在页面不再可见、已非导航栈顶部或已有弹窗时清理临时快照而不展示。沿用活动输出检查和正常分享完成清理。仅 Swift/UIKit 调用链、文案/字体约束和 diff 静态检查，未编译或执行 UI，快速连点/切页/弹窗交错仍待设备验收。
