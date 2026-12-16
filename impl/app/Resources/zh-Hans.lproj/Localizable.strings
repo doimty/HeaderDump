@@ -32,7 +32,7 @@
 "preparing" = "正在准备 hdump…";
 "finishing" = "正在完成…";
 "export_complete" = "导出完成";
-"export_partial" = "部分完成，请查看跳过的映像";
+"export_partial" = "导出完成，含警告，请查看详情";
 "cancel_export" = "停止导出";
 "cancelling_export" = "正在停止并清理…";
 "missing_ok" = "hdump 退出时没有返回 OK 输出目录，请先检查导出文件再重试。";

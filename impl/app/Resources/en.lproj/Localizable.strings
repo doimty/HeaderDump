@@ -32,7 +32,7 @@
 "preparing" = "Preparing hdump…";
 "finishing" = "Finishing…";
 "export_complete" = "Export complete";
-"export_partial" = "Partially complete. Review skipped images.";
+"export_partial" = "Export completed with warnings. Review the details.";
 "cancel_export" = "Stop Export";
 "cancelling_export" = "Stopping and cleaning up…";
 "missing_ok" = "hdump exited without an OK output directory. Check the exported files before retrying.";
