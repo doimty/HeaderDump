@@ -4,10 +4,40 @@
 #import "HDumpProcess.h"
 #import "HDumpDecrypt.h"
 #include <errno.h>
+#include <fcntl.h>
 #include <grp.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+static BOOL HDStaticHeadersExist(NSString *output,NSError **error) {
+    struct stat root;
+    if(lstat(output.fileSystemRepresentation,&root)!=0 || !S_ISDIR(root.st_mode) || root.st_uid!=HD_MOBILE_UID || root.st_gid!=HD_MOBILE_GID){
+        if(error)*error=HDError(74,@"ipsw output must be a mobile:mobile directory without a final symlink.");return NO;
+    }
+    __block NSError *enumerationError=nil;BOOL found=NO;
+    NSDirectoryEnumerator<NSURL *> *walk=[NSFileManager.defaultManager enumeratorAtURL:[NSURL fileURLWithPath:output isDirectory:YES] includingPropertiesForKeys:nil options:0 errorHandler:^BOOL(NSURL *url,NSError *failure){
+        enumerationError=HDError(74,[NSString stringWithFormat:@"Cannot inspect ipsw output %@: %@",url.lastPathComponent,failure.localizedDescription]);return NO;
+    }];
+    if(!walk){if(error)*error=HDError(74,@"Cannot enumerate ipsw output.");return NO;}
+    for(NSURL *entry in walk){
+        if(HDInterrupted()){if(error)*error=HDError(143,@"Export interrupted while inspecting ipsw output.");return NO;}
+        struct stat st;
+        if(lstat(entry.path.fileSystemRepresentation,&st)!=0 || (!S_ISDIR(st.st_mode) && !S_ISREG(st.st_mode)) || st.st_uid!=HD_MOBILE_UID || st.st_gid!=HD_MOBILE_GID){
+            if(error)*error=HDError(74,@"ipsw output contains an inaccessible, linked, special, or incorrectly owned entry.");return NO;
+        }
+        if(![entry.pathExtension.lowercaseString isEqualToString:@"h"])continue;
+        int fd=open(entry.path.fileSystemRepresentation,O_RDONLY|O_NOFOLLOW|O_CLOEXEC|O_NONBLOCK);
+        struct stat opened;
+        BOOL valid=fd>=0 && fstat(fd,&opened)==0 && S_ISREG(opened.st_mode) && opened.st_dev==st.st_dev && opened.st_ino==st.st_ino && opened.st_uid==HD_MOBILE_UID && opened.st_gid==HD_MOBILE_GID && opened.st_size>0;
+        if(fd>=0)close(fd);
+        if(!valid){if(error)*error=HDError(74,@"ipsw generated an empty, changed, or unreadable header.");return NO;}
+        found=YES;
+    }
+    if(enumerationError){if(error)*error=enumerationError;return NO;}
+    if(!found){if(error)*error=HDError(65,@"ipsw succeeded but generated no headers. Check its class-dump flag compatibility.");return NO;}
+    return YES;
+}
 
 NSString *HDLocateIPSW(NSString *searchPath) {
     NSString *bundled=HDJBPath("/usr/libexec/hdump/ipsw");
@@ -68,20 +98,21 @@ BOOL HDPrepareStaticRequests(NSMutableArray<NSDictionary *> *requests,NSString *
 BOOL HDStaticDump(NSString *tool,NSArray<NSDictionary *> *requests,NSString *cache,NSError **error) {
     NSUInteger done=0;
     for(NSDictionary *request in requests){
+        if(HDInterrupted()){if(error)*error=HDError(143,@"Export interrupted before static export.");return NO;}
         NSString *path=request[@"path"],*output=HDHostPath(request[@"output"]);
         HDSetProgress(done,requests.count,path.lastPathComponent);
         if(!cache){uint32_t crypt=0;if(!HDInspectMachO(path,NULL,&crypt,error))return NO;if(crypt){if(error)*error=HDError(65,[NSString stringWithFormat:@"FairPlay decryption failed for %@: encrypted input reached the worker (cryptid=%u).",path,crypt]);return NO;}}
         NSMutableArray *args=[NSMutableArray arrayWithObject:@"class-dump"];
         [args addObject:cache?HDHostPath(cache):HDHostPath(path)];
-        if(cache)[args addObject:path.lastPathComponent];
+        // Pinned ipsw's File.Image accepts the install path. A basename can be
+        // ambiguous and opens an interactive selector even though we resolved a path.
+        if(cache)[args addObject:path];
         else{NSString *architecture=HDMachOArchitecture(path,error);if(!architecture)return NO;[args addObjectsFromArray:@[@"--arch",architecture]];}
         // The build script validates these flags against the pinned source before packaging.
         [args addObjectsFromArray:@[@"--headers",@"--output",output]];
         NSArray *env=@[@"PATH=/usr/bin:/bin",@"HOME=/var/mobile",@"USER=mobile",@"LOGNAME=mobile",@"TERM=dumb",@"NO_COLOR=1"];
         if(HDRunTool(tool,args,env,300,error)!=0)return NO;
-        NSDirectoryEnumerator *walk=[NSFileManager.defaultManager enumeratorAtPath:output];BOOL found=NO;
-        for(NSString *file in walk)if([file.pathExtension isEqualToString:@"h"]){found=YES;break;}
-        if(!found){if(error)*error=HDError(65,@"ipsw succeeded but generated no headers. Check its class-dump flag compatibility.");return NO;}
+        if(!HDStaticHeadersExist(output,error))return NO;
         HDSetProgress(++done,requests.count,path.lastPathComponent);
     }return YES;
 }

@@ -79,10 +79,14 @@ ipsw class-dump /path/to/MachO --headers --output /var/mobile/Documents/HeaderDu
 位置参数（镜像名称）：
 
 ```sh
-ipsw class-dump /System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e UIKitCore --headers --output /var/mobile/Documents/HeaderDump/UIKitCore-ipsw
+ipsw class-dump /System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e /System/Library/PrivateFrameworks/UIKitCore.framework/UIKitCore --headers --output /var/mobile/Documents/HeaderDump/UIKitCore-ipsw
 ```
 
-即 `ipsw class-dump <dsc path> <ImageName> --headers --output DIR`。iOS 16 的缓存
+即 `ipsw class-dump <dsc path> <ImageName> --headers --output DIR`。
+镜像参数使用 CLI 已解析的完整 install path，避免重名 basename 使上游进入交互式选择。
+已复核 v3.1.600 的 `pkg/dyld/file.go` 中 `File.Image` 同时支持路径和 basename。
+子进程返回 0 后，worker 仍会遍历输出核对归属和普通文件，要求至少一个非空可读 `.h`；
+空文件、链接/特殊文件或目录枚举失败不能报告成功。iOS 16 的缓存
 也可能位于 `/private/preboot/Cryptexes/OS/` 下；CLI 负责寻找实际路径。升级固定
 标签时，应同时复核上游命令对这两种位置参数的处理，并在设备上验证生成 `.h`。
 构建脚本的源码检查只能验证旗标注册，不能代替设备验证。

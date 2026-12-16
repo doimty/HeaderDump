@@ -14,6 +14,7 @@
 - 扩展失败语义：supervisor reply 显式标记“扩展启动受限”，仅 RootHide rc=202、权限/格式/平台拒绝或 FrontBoard 不支持 appex 可以 WARN/skipped；计划摘要、IPC、超时/信号、收集和 manifest 错误保持 fatal。修复原来所有小于 128 的 appex 错误都被吞成部分成功的问题，worker 同步校验 reply 状态/flag。源码调用链与 diff 检查完成，未执行设备代码。
 - UIKit 列表：共享可复用 HouseCell，重置 accessory/禁用/辅助状态并用图标请求身份避免复用串图；图标加载合并同项进行中的请求，按版本缓存并限制图片内存，缺失结果缓存。badge 高度按文本自适应，辅助功能大字体改为详情内换行；动态字号变化刷新行配置，模式/镜像选中带 VoiceOver selected trait。仅 Swift/UIKit API 源码与 diff 检查，滚动/大字体/VoiceOver 待真机。
 - runtime 协议依赖：需要的协议生成异常或遍历超限明确返回 ERR，发布前核对每个 parent import 有文件，避免原先警告后仍成功产出缺失引用。协议总数加上限。新增 Mac CI production generator fixture：真实 ObjC 类/继承/协议/required/optional/属性/ivar/方法/外部 category，核对 manifest 后用 clang 检查生成头文件；Mac fixture 替换 UID/GID 查询与输出目录边界 helper，deb 无旁路，元数据和头文件生成使用原实现。仅源码与脚本静态检查，回归未执行。复核后确认类名不含连字符，不存在与 `<image>-Structs.h` 的名称碰撞。
+- ipsw 路由/结果：读取固定 v3.1.600 源码（tag 当前指向 `e05f48de3c182ac51c37c738d63c195f949aafaf`），确认 `File.Image` 支持完整 install path，CLI 不再截 basename，避免重名后进入交互式选择。退出 0 后完整遍历 mobile 输出，拒绝 symlink/特殊文件/归属错误/枚举错误，逐个 .h 以非阻塞 O_NOFOLLOW 打开核对 inode/非空，至少一个头文件才成功；逐镜像/扫描时响应取消。仅源码/diff，未执行构建或 helper。
 
 ## feat/v0.1 接续（2026-12-16）
 - 已 fetch 并切到 `feat/v0.1`（接续基线 `15f9885`，57 文件），通读现有 app、CLI、runtime、ipsw、打包与 workflow；没有从零重建。后续逐模块提交并 push 此分支，非 force-push；功能闭环且 Codemagic 产出并检查 deb 后才考虑合 main，合前另记证据。补充材料已从 `origin/main:docs/MATERIALS.md` 读取。
