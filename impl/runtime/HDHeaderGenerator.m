@@ -172,6 +172,7 @@ static NSString *HDProtocolHeader(Protocol *p,HDTypeDecoder *decoder) {
     [out appendString:@"#if defined(__clang__)\n#pragma clang diagnostic push\n#pragma clang diagnostic ignored \"-Wduplicate-protocol\"\n#endif\n"];
     [out appendFormat:@"@protocol %@%@\n",HDString(protocol_getName(p)),HDAdoptString(adopt)];
     NSArray<NSMutableSet<NSString *> *> *seenProperties=@[[NSMutableSet set],[NSMutableSet set]];
+    NSArray<NSMutableSet<NSString *> *> *seenMethods=@[[NSMutableSet set],[NSMutableSet set]];
     NSString *owner=[@"Protocol " stringByAppendingString:HDString(protocol_getName(p))];
     for(int required=1;required>=0;required--){
         [out appendString:required?@"@required\n":@"@optional\n"];
@@ -181,7 +182,16 @@ static NSString *HDProtocolHeader(Protocol *p,HDTypeDecoder *decoder) {
             for(unsigned i=0;properties && i<MIN(count,65536u);i++)[out appendString:HDProperty(properties[i],decoder,!instance,seenProperties[instance],owner)];free(properties);
             struct objc_method_description *methods=protocol_copyMethodDescriptionList(p,required,instance,&count);
             if(count>65536)[decoder warn:[NSString stringWithFormat:@"Protocol %@ has more than 65536 methods in a section; remaining methods were omitted.",HDString(protocol_getName(p))]];
-            for(unsigned i=0;methods && i<MIN(count,65536u);i++)if(methods[i].name)[out appendString:HDMethod(methods[i].name,methods[i].types,NULL,instance,decoder)];free(methods);
+            for(unsigned i=0;methods && i<MIN(count,65536u);i++){
+                if(!methods[i].name)continue;
+                NSString *selector=HDString(sel_getName(methods[i].name));
+                // Runtime additions can repeat a selector, even across the
+                // required/optional lists. One declaration per +/- scope keeps
+                // the generated protocol valid; required is visited first.
+                if([seenMethods[instance] containsObject:selector]){[decoder warn:[NSString stringWithFormat:@"%@ has duplicate %@ method %@; kept the first declaration (required before optional).",owner,instance?@"instance":@"class",HDComment(selector)]];continue;}
+                NSString *line=HDMethod(methods[i].name,methods[i].types,NULL,instance,decoder);
+                if(line.length){[seenMethods[instance] addObject:selector];[out appendString:line];}
+            }free(methods);
         }
     }
     [out appendString:@"@end\n#if defined(__clang__)\n#pragma clang diagnostic pop\n#endif\n"];return out;

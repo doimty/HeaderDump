@@ -156,6 +156,22 @@ int main(int argc,const char *argv[]){
             objc_registerProtocol(duplicates);
             Check(class_addProtocol(HDGeneratorBase.class,duplicates),@"Adopt dynamic protocol so its metadata is generated");
         }
+        Protocol *duplicateMethods=objc_allocateProtocol("HDGeneratorDuplicateMethods");
+        Check(duplicateMethods!=nil,@"Allocate protocol with duplicate method descriptions");
+        if(duplicateMethods){
+            for(unsigned instance=0;instance<2;instance++){
+                SEL selector=sel_registerName("hd_duplicateMethod");
+                const char *requiredType=instance?"i@:":"q@:";
+                protocol_addMethodDescription(duplicateMethods,selector,requiredType,YES,instance);
+                protocol_addMethodDescription(duplicateMethods,selector,requiredType,YES,instance);
+                protocol_addMethodDescription(duplicateMethods,selector,"d@:",NO,instance);
+                SEL optional=sel_registerName("hd_optionalMethod");
+                protocol_addMethodDescription(duplicateMethods,optional,"v@:",NO,instance);
+                protocol_addMethodDescription(duplicateMethods,optional,"v@:",NO,instance);
+            }
+            objc_registerProtocol(duplicateMethods);
+            Check(class_addProtocol(HDGeneratorBase.class,duplicateMethods),@"Adopt dynamic duplicate-method protocol");
+        }
         NSString *image=@(_dyld_get_image_name(0));
         NSDictionary *summary=HDGenerateHeaders(image,root,&error);
         Check(summary!=nil,error.localizedDescription?:@"Generate fixture headers");
@@ -177,6 +193,10 @@ int main(int argc,const char *argv[]){
         Check(PropertyCount(classHeader,@"keywordValue")==2,@"A class and instance property may retain the same name");
         NSString *duplicateHeader=read(@"HDGeneratorDuplicateProperties-Protocol.h");
         Check(PropertyCount(duplicateHeader,@"duplicateValue")==2 && ![duplicateHeader containsString:@"double duplicateValue;"],@"Protocol duplicates keep the first runtime property separately for class and instance scope");
+        NSString *methodHeader=read(@"HDGeneratorDuplicateMethods-Protocol.h");
+        Check([methodHeader containsString:@"- (int)hd_duplicateMethod;"] && [methodHeader containsString:@"+ (long long)hd_duplicateMethod;"] && [methodHeader componentsSeparatedByString:@"hd_duplicateMethod;"].count==3 && ![methodHeader containsString:@"(double)hd_duplicateMethod;"],@"Protocol selector deduplication retains separate class and instance methods and prefers required declarations");
+        NSArray *methodSections=[methodHeader componentsSeparatedByString:@"@optional\n"];
+        Check(methodSections.count==2 && [methodSections[1] containsString:@"- (void)hd_optionalMethod;"] && [methodSections[1] containsString:@"+ (void)hd_optionalMethod;"] && [methodHeader componentsSeparatedByString:@"hd_optionalMethod;"].count==3 && ![methodSections[1] containsString:@"hd_duplicateMethod;"],@"Optional-only selector duplicates retain one declaration per scope under optional");
         Check([classHeader containsString:@"_point;"] && [classHeader containsString:@"_flags : 3;"] && [classHeader containsString:@"_values[3];"],@"Struct, bitfield and array ivars");
         NSString *structs=read([image.lastPathComponent stringByAppendingString:@"-Structs.h"]);
         Check([classHeader containsString:@"HD_HDGeneratorAligned _aligned;"] && [structs containsString:@"unsigned int : 0;"],@"Compiler-emitted zero-width bitfield survives in the generated layout");
@@ -201,6 +221,7 @@ int main(int argc,const char *argv[]){
         NSString *warnings=[summary[@"warnings"] componentsJoinedByString:@"\n"];
         Check([warnings containsString:@"Class HDGeneratorFixture has duplicate instance property title"] && [warnings containsString:@"Class HDGeneratorFixture has duplicate class property totalCount"],@"Category property deduplication reports the affected class and scope");
         Check([warnings containsString:@"Protocol HDGeneratorDuplicateProperties has duplicate instance property duplicateValue"] && [warnings containsString:@"Protocol HDGeneratorDuplicateProperties has duplicate class property duplicateValue"],@"Protocol property deduplication reports the affected protocol and scope");
+        Check([warnings containsString:@"Protocol HDGeneratorDuplicateMethods has duplicate instance method hd_duplicateMethod"] && [warnings containsString:@"Protocol HDGeneratorDuplicateMethods has duplicate class method hd_duplicateMethod"] && [warnings containsString:@"duplicate instance method hd_optionalMethod"] && [warnings containsString:@"duplicate class method hd_optionalMethod"],@"Duplicate protocol method diagnostics identify each selector and scope");
         Check([warnings containsString:@"Property name 'return' is not a declaration identifier; skipped."],@"Omitted keyword property reports its name and reason");
         Check([warnings containsString:@"Method selector '_Atomic:' has an unrepresentable identifier"] && [warnings containsString:@"Method selector '__attribute__' has an unrepresentable identifier"] && [warnings containsString:@"Property hd_keywordAccessors has an invalid getter"] && [warnings containsString:@"Property hd_keywordAccessors has an invalid setter"],@"Invalid keyword selectors and accessors report concrete diagnostics");
         Check([warnings containsString:@"Object storage pointer encoding omits ARC ownership"],@"Generated headers report unavailable storage ownership instead of implying it was recovered");

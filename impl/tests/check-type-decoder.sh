@@ -31,6 +31,7 @@ env -u SDKROOT "$compiler" -isysroot "$sdk" -x objective-c-header -fobjc-arc -fb
   -fsyntax-only -Werror "$work/header-fixtures/HDGeneratorFixture.h" \
   "$work/header-fixtures/HDGeneratorChild-Protocol.h" "$work/header-fixtures/NSCopying-Protocol.h" \
   "$work/header-fixtures/HDGeneratorDuplicateProperties-Protocol.h" \
+  "$work/header-fixtures/HDGeneratorDuplicateMethods-Protocol.h" \
   "$work/header-fixtures/NSObject+Categories.h"
 env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
   -I"$impl/tests/host" -I"$impl/cli" "$impl/tests/SupervisorTests.m" \

@@ -171,6 +171,10 @@ duplicate names. Each instance/class scope keeps the first runtime entry (matchi
 class_getProperty lookup order) and reports omitted duplicates, so they cannot
 become repeated declarations in one interface. Class and instance properties may
 still share the same name.
+Protocol method descriptions are deduplicated separately for class and instance
+selectors across all sections. The first representable required declaration wins
+over optional metadata for the same selector; optional-only methods stay optional.
+Omitted duplicates report the protocol, selector and scope in metadata warnings.
 Generated protocol definitions locally scope Clang's duplicate-protocol warning so
 Foundation-declared protocols (for example NSCopying) can coexist with the exported
 metadata. The dumped definition remains in its own file for inspection; other compiler
