@@ -122,7 +122,10 @@ final class ExportsController: HouseTableController, UISearchResultsUpdating {
                         }
                     }
                 } catch {
-                    if (error as NSError).code != NSFileReadNoSuchFileError { errors.append(error.localizedDescription) }
+                    // Overview roots may not have been created yet. A directory
+                    // the user is already browsing must report that it vanished,
+                    // rather than presenting it as a successfully read empty tree.
+                    if self.directory != nil || (error as NSError).code != NSFileReadNoSuchFileError { errors.append(error.localizedDescription) }
                 }
             }
             entries.sort { a, b in

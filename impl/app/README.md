@@ -46,6 +46,8 @@ New output-folder names retain complete Unicode scalars within a UTF-8 byte budg
 so a long Chinese app name plus mode/date/session suffix fits a filesystem component.
 Export scans continue past an entry that disappears or becomes unreadable, so cleanup
 of a temporary ZIP cannot hide later siblings. Other read failures remain in the footer.
+An opened directory that is removed externally reports its read error when refreshed;
+only overview roots that have not been created yet are treated as absent normally.
 Header previews pin a nonblocking regular-file descriptor without following a final
 symlink and read at most 8 MiB + 1. Syntax colours are prepared on a cancellable serial
 background queue, refreshed for theme/text size, and capped at the first 1 MiB / 50,000
