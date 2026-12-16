@@ -65,6 +65,11 @@ watch 指出的四份未提交修改已包含在远端 `490023a`，main 未合�
 新增 atomic/构造类型依赖、Unicode 协议边界、系统目录错误 fixture 和中文目录名预算均已提交；
 Mac 七类回归入口未编译/执行，未取得构建或设备证据，不据源码和静态结果标为通过。
 
+截至 `277c298` 再次通过同范围全量静态检查（4 Python、4 shell/postinst、2 heredoc、4 plist、
+6 workflow shell/3 artifacts、78 个双语键及格式/引用、UIKit/字体、Markdown/README 链接和 diff）。
+新增加密状态 true/false/unknown 与声明关键字/合法关键字 selector 用例仍由原 Mac 入口执行，
+本机未编译或运行；静态检查不证明 Apple 编译、头文件语义、deb 或设备交互通过。
+
 ## 设备取证（待录入）
 
 保持目标设备 iPhone14,3、iOS15.1.1、Dopamine RootHide/TrollStore 环境，记录 RootHide 版本。

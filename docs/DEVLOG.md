@@ -1,5 +1,7 @@
 # DEVLOG
 ## 接续检查点（2026-12-17 CST，继续模块静态审计，构建/设备验收待补）
+- 当前最新功能提交 `277c298` 已逐模块非 force 推送至 feat/v0.1；本批恢复起点为干净同步的 `6e89294`，已重新 deploy key fetch。新增 `e91d697` CLI/UI 加密 true/false/unknown 贯通和 `277c298` 声明关键字防御；既有 `0124876` SIGCHLD 可回收、`ea9bfee` UI pipe 读取失败、`c437f3c` selector 省略诊断、`4598152` 遍历截断 warnings、`6e89294` 图标候选顺序均保留。每项细节及未运行的 Mac 用例见下文，未丢弃或从零搭建。
+- 在 `277c298` 完成全量静态检查：4 Python AST、4 shell/postinst、2 Python heredoc、4 plist/entitlements、workflow 6 shell/指定 Xcode/机型/3 artifacts、78 个双语键/格式/字面量 lookup、UIKit/字体约束、Markdown UTF-8/README 本地链接、从 `6e89294` 起 diff 均通过。检查点前工作树干净、功能分支与 origin 0/0，main 双方仍为 `9e51db2`；没有运行任何本地编译、Mac fixture、package verifier 或设备代码。下一轮继续生成器/decoder 的真实声明边界、supervisor 收尾和四页状态审计；收到 CI/设备证据后优先修实际失败。合 main 门槛未达成，goal active。
 - 最新批次已逐模块非 force 推送：`38dc04a` ^@ 对象存储 ownership 回退、`8a99741` 警告完成文案、`f83d7ce` helper/persona/FrontBoard 启动取消边界、`8970f4a` warning 计数前去重、`06c08c7` 浏览目录消失错误、`011b206` 大目录后台搜索、`563e4f8` Class 返回 init 家族属性回退。恢复后没有重建已有项目，没有本地编译或运行 Mac/设备二进制；新增用例均接入原有 Mac 入口但未执行。代码和 UI 新边界的具体变化见下方模块记录。
 - 在 `563e4f8` 再次完成全量静态检查：4 Python AST、4 shell/postinst、2 Python heredoc、4 plist/entitlements、6 workflow shell/指定 Xcode/机型/3 artifacts、76 个双语键/格式/字面量 lookup、UIKit/字体约束、Markdown 编码/README 本地链接以及从 `734c75a` 起 diff 均通过。功能分支与 origin 0/0、工作树干净（本检查点提交前），main 双方仍为 `9e51db2`。下一轮继续既有生成器/decoder、supervisor 与四页状态的有据审计；收到 CI/设备日志后优先处理实际失败。完整目标和合 main 门槛不变，goal active，不重复登记已知外部入口条件。
 - 本轮换机恢复起点 `734c75a`，工作树干净；使用 deploy key fetch 后本地与 origin/feat/v0.1 为 0/0，main 本地/远端仍为 `9e51db2`。继续已有 `^@` 对象存储 ARC 审计，无未提交修改需要恢复；goal 已由用户恢复 active，继续模块修复，不重复外部入口记录。
