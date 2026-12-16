@@ -19,7 +19,7 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 | runtime 加密应用与扩展 | 挂起启动、注入、FrontBoard 临时 tweak 回退 | App Store 样本主程序/框架成功；扩展成功或启动受限 WARN/skipped；计划/IPC/清单错误必须 fatal | 待设备；历史直接 spawn rc=202 |
 | FrontBoard 请求与输出收集 | `jbroot:/usr/lib/hdump/requests` root:wheel 0755/请求 0644、跨进程锁、mobile collector | deb 带请求目录，sandbox 内能读取新路径、并发任务互斥、超时/取消后请求及 tweak 清理、输出归 mobile；复制中 inode/大小变化或提前 EOF/增长报错，不无限跟随新增字节 | 源码已接入；待 CI/设备 |
 | 头文件语义 | Mac CI production generator fixture + 类/协议/category/ivar/property/method/type decoder，含 combine:: 空标签与动态注册异常签名 | Mac 样本生成头文件 clang 检查通过；与设备元数据/参考输出核对 required/optional、setter/getter、struct/block/pointer/bitfield、空参数标签 | 用例已写，待 CI/设备样本 |
-| 防御性解析/Swift 跳过/非法编码 | Mac 主机 `impl/tests/check-type-decoder.sh`，含函数指针/双指针/数组、struct/union/匿名名称碰撞、非法方法数组返回/void 参数、真实 callback ivar/方法 | 正常/畸形/深度/超长回归、指针层级/聚合身份与生成 fixture clang 检查通过，设备不崩溃 | 用例已写，未运行 |
+| 防御性解析/Swift 跳过/非法编码 | Mac 主机 `impl/tests/check-type-decoder.sh`，含函数指针/双指针/数组、struct/union/匿名名称碰撞、非法方法数组返回/void 参数、qualified void 值/属性、真实 callback ivar/方法 | 正常/畸形/深度/超长回归、指针层级/聚合身份与生成 fixture clang 检查通过，设备不崩溃 | 用例已写，未运行 |
 | JSON 标记与大清单 | Mac CI production JSON reader fixture、8 MiB 请求/进度、1 MiB done、64 MiB summary | 正常/9 MiB summary、超限/截断/链接/FIFO 回归通过；设备大应用 summary 验证及具体错误 | 用例已写，待 CI/设备 |
 | 静态 Mach-O、共享缓存 | `HDumpStatic.m` + 固定 ipsw flags | 未加密文件、fat slice、缓存镜像生成有效 .h | 待设备 |
 | 加密默认拒绝 | supervisor 与 re-exec worker 都解析 `--decrypt` | 不带 flag 得到指定 ERR 且不解密；UI 提示改用运行时 | 待设备 |
