@@ -39,14 +39,20 @@ static BOOL HDStaticHeadersExist(NSString *output,NSError **error) {
     return YES;
 }
 
+static BOOL HDExecutableFile(NSString *path) {
+    struct stat st;
+    // X_OK is also true for a searchable directory. Allow PATH symlinks to
+    // executables, but skip directories/special files so later entries can win.
+    return stat(path.fileSystemRepresentation,&st)==0 && S_ISREG(st.st_mode) && access(path.fileSystemRepresentation,X_OK)==0;
+}
 NSString *HDLocateIPSW(NSString *searchPath) {
     NSString *bundled=HDJBPath("/usr/libexec/hdump/ipsw");
-    if(bundled && access(bundled.fileSystemRepresentation,X_OK)==0)return bundled;
+    if(bundled && HDExecutableFile(bundled))return bundled;
     for(NSString *entry in [searchPath componentsSeparatedByString:@":"]){
         // Resolve PATH only in the permanently unprivileged worker; ignore relative components.
         if(!entry.isAbsolutePath)continue;NSString *path=[entry stringByAppendingPathComponent:@"ipsw"];
-        if(access(path.fileSystemRepresentation,X_OK)==0)return path;
-        path=HDHostPath(path);if(access(path.fileSystemRepresentation,X_OK)==0)return path;
+        if(HDExecutableFile(path))return path;
+        path=HDHostPath(path);if(HDExecutableFile(path))return path;
     }return nil;
 }
 BOOL HDPrepareStaticRequests(NSMutableArray<NSDictionary *> *requests,NSString *output,BOOL supervisor,BOOL decrypt,NSError **error) {

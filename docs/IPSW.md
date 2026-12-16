@@ -104,6 +104,7 @@ ipsw class-dump /System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e /
 
 默认 helper 安装在 `jbroot:/usr/libexec/hdump/ipsw`。现有 CLI 优先使用它；
 缺失或不可执行时，在调用者的 `PATH` 中寻找可执行的 `ipsw`，忽略相对路径。
+候选必须解析为普通可执行文件；可搜索目录及特殊文件不会遮住后续 PATH 条目，指向普通程序的链接可用。
 这一步和静态导出在降权到 mobile 后进行。没有找到时会返回明确错误。
 PATH helper 也应提供等价的精确架构匹配；原版 v3.1.600 的 `arm64` 子串匹配不能
 保证在混合 fat 文件中选择正确 slice，建议使用本项目构建的 helper。
