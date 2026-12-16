@@ -23,6 +23,7 @@ NSString *HDDemangle(NSString *name) {
 }
 @implementation HDType
 - (instancetype)init { if((self=[super init])){_base=@"void * /* unknown */";_kind=@"scalar";}return self; }
+- (BOOL)isVoid {return [self.kind isEqualToString:@"scalar"] && ([self.base isEqualToString:@"void"] || [self.base isEqualToString:@"const void"]);}
 - (NSString *)declaration:(NSString *)name {
     if([self.kind isEqualToString:@"pointer"]){
         NSString *n=[@"*" stringByAppendingString:name];
@@ -134,7 +135,7 @@ NSString *HDDemangle(NSString *name) {
             else {*cursor=end;[self warn:@"Unterminated array encoding; represented as void *. "];}
             if(!hasCount || !count || overflow){[self warn:@"Missing, zero, or oversized array count; represented as void *. "];break;}
             if(!closed)break;
-            if([element.kind isEqualToString:@"bitfield"] || ([element.kind isEqualToString:@"scalar"] && [element.base isEqualToString:@"void"])){
+            if([element.kind isEqualToString:@"bitfield"] || element.isVoid){
                 [self warn:@"Invalid array element type; represented as void *. "];break;
             }
             t.kind=@"array";t.child=element;t.count=count;break;
@@ -162,7 +163,7 @@ NSString *HDDemangle(NSString *name) {
                     // Runtime metadata may repeat labels. Field indices keep declarations unique.
                     else label=[label stringByAppendingFormat:@"_%lu",(unsigned long)i];
                     HDType *field=[self parse:cursor end:end depth:depth+1];
-                    if([field.base isEqualToString:@"void"] && [field.kind isEqualToString:@"scalar"])field.base=@"void * /* invalid void field */";
+                    if(field.isVoid){field.base=@"void * /* invalid void field */";[self warn:@"Invalid void aggregate field; represented as void *. "];}
                     [fields addObject:@{@"name":label,@"type":field}];i++;
                     if(*cursor<=before)break;
                 }
@@ -220,7 +221,7 @@ NSString *HDDemangle(NSString *name) {
     if(cursor!=end){[self warn:@"Method argument limit exceeded."];return @[];}
     for(NSUInteger i=0;i<types.count;i++){
         HDType *type=types[i];BOOL arrayReturn=i==0 && [type.kind isEqualToString:@"array"];
-        BOOL voidArgument=i>=3 && [type.kind isEqualToString:@"scalar"] && ([type.base isEqualToString:@"void"] || [type.base isEqualToString:@"const void"]);
+        BOOL voidArgument=i>=3 && type.isVoid;
         if(arrayReturn || voidArgument){
             NSString *reason=arrayReturn?@"invalid array return type":@"invalid void argument type";
             HDType *fallback=[HDType new];fallback.base=[NSString stringWithFormat:@"void * /* %@ */",reason];types[i]=fallback;

@@ -17,6 +17,7 @@ int main(int argc,const char *argv[]) {
     @autoreleasepool {
         HDExpect("i",@"int value");
         HDExpect("r^i",@"const int *value");
+        HDExpect("^rv",@"const void *value");
         HDExpect("[3^i]",@"int *value[3]");
         HDExpect("^[3i]",@"int (*value)[3]");
         HDExpect("b7",@"unsigned int value : 7");
@@ -83,7 +84,7 @@ int main(int argc,const char *argv[]) {
         HDCheck([header containsString:@"HD_Pair *next_3;"],@"Pointer recursion retains its original declaration");
 
         // These used to emit unterminated/invalid arrays or fabricated pointer layers.
-        for(NSString *encoding in @[@"",@"^",@"^b3",@"r",@"[3i",@"[0i]",@"[i]",@"[999999999999999999999999999999i]",@"[4v]",@"[4b3]",@"{Broken=i",@"b999999999999999999999999999",@"!"]){
+        for(NSString *encoding in @[@"",@"^",@"^b3",@"r",@"[3i",@"[0i]",@"[i]",@"[999999999999999999999999999999i]",@"[4v]",@"[4rv]",@"[4b3]",@"{Broken=i",@"b999999999999999999999999999",@"!"]){
             HDTypeDecoder *odd=[HDTypeDecoder new];
             HDType *type=[odd decode:encoding.UTF8String];
             HDCheck(odd.warnings.count>0,[NSString stringWithFormat:@"Malformed encoding must warn: %@",encoding]);
@@ -102,6 +103,8 @@ int main(int argc,const char *argv[]) {
         HDCheck([[opaquePointer declaration:@"opaquePointer"] isEqualToString:@"HD_Missing *opaquePointer"],@"Pointer to an opaque aggregate remains representable");
         [decoder decode:"{Known=i}"];
         HDCheck([[[decoder decode:"{Known}"] declaration:@"knownValue"] isEqualToString:@"HD_Known knownValue"],@"Previously discovered complete layout can be used by value");
+        [decoder decode:"{QualifiedVoid=\"item\"rv}"];
+        HDCheck([decoder.structureHeader containsString:@"void * /* invalid void field */ item_0;"],@"Qualified void aggregate fields cannot become invalid by-value declarations");
         NSMutableString *deep=[NSMutableString string];for(int i=0;i<1024;i++)[deep appendString:@"^"];[deep appendString:@"i"];
         HDTypeDecoder *bounded=[HDTypeDecoder new];[bounded decode:deep.UTF8String];
         HDCheck(bounded.warnings.count>0,@"Deep pointer recursion is bounded");

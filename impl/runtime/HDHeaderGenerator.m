@@ -36,7 +36,7 @@ static NSString *HDProperty(objc_property_t property,HDTypeDecoder *decoder,BOOL
     for(NSString *flag in @[@"copy",@"strong",@"weak"])if([flags containsObject:flag])ownership++;
     if(ownership>1){[flags removeObject:@"strong"];[flags removeObject:@"weak"];if(![flags containsObject:@"copy"])[flags addObject:@"strong"];[decoder warn:@"Conflicting property ownership attributes; selected one."];}
     if(!ownership)[flags addObject:@"assign"];
-    if([type.kind isEqualToString:@"array"] || [type.kind isEqualToString:@"bitfield"] || [type.base isEqualToString:@"void"]){type=[HDType new];[decoder warn:@"Invalid property type replaced by void *. "];}
+    if([type.kind isEqualToString:@"array"] || [type.kind isEqualToString:@"bitfield"] || type.isVoid){type=[HDType new];[decoder warn:@"Invalid property type replaced by void *. "];}
     if(!type.objectType){
         if([flags containsObject:@"copy"] || [flags containsObject:@"strong"] || [flags containsObject:@"weak"])[decoder warn:@"Object ownership attribute on a non-object property; used assign."];
         [flags removeObject:@"copy"];[flags removeObject:@"strong"];[flags removeObject:@"weak"];
@@ -162,7 +162,7 @@ static NSString *HDClassHeader(Class cls,HDTypeDecoder *decoder,NSMutableDiction
     for(unsigned i=0;ivars && i<MIN(count,65536u);i++){
         NSString *ivar=HDString(ivar_getName(ivars[i]));if(!HDIdentifier(ivar))continue;
         HDType *type=[decoder decode:ivar_getTypeEncoding(ivars[i])];
-        if([type.base isEqualToString:@"void"] && [type.kind isEqualToString:@"scalar"])type.base=@"void * /* invalid void ivar */";
+        if(type.isVoid){type.base=@"void * /* invalid void ivar */";[decoder warn:@"Invalid void ivar; represented as void *. "];}
         [out appendFormat:@"    %@; // offset %td\n",[type declaration:ivar],ivar_getOffset(ivars[i])];
     }
     if(ivars && count)[out appendString:@"}\n"];free(ivars);

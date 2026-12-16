@@ -8,6 +8,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic) NSUInteger count;
 @property(nonatomic) BOOL objectType;
 @property(nonatomic,copy,nullable) NSString *aggregateTag;
+- (BOOL)isVoid;
 - (NSString *)declaration:(NSString *)name;
 - (NSString *)abstractType;
 @end
