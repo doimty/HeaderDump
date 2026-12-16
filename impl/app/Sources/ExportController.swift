@@ -77,20 +77,20 @@ final class ExportController: HouseTableController {
         if indexPath.section == 1 {
             let choice = DumpMode.allCases[indexPath.row]
             let cell = row(title: choice.title, symbol: choice == .runtime ? "bolt" : "doc.text.magnifyingglass", disclosure: false)
-            cell.accessoryType = mode == choice ? .checkmark : .none; cell.tintColor = Theme.accent
+            markSelected(mode == choice, on: cell)
             cell.isUserInteractionEnabled = !ExportJob.shared.running
             cell.contentView.alpha = ExportJob.shared.running ? 0.5 : 1
             return cell
         }
         if app != nil && indexPath.row == 0 {
             let cell = row(title: L("all_images"), detail: LF("item_count", images.count), symbol: "square.stack.3d.up", disclosure: false)
-            cell.accessoryType = selected == nil ? .checkmark : .none; cell.tintColor = Theme.accent; return cell
+            markSelected(selected == nil, on: cell); return cell
         }
         let offset = app == nil ? 0 : 1
         if images.isEmpty { return row(title: L(loading ? "loading" : "retry"), detail: loadError ?? L("no_images"), symbol: "arrow.clockwise", disclosure: false) }
         let i = indexPath.row - offset; let image = images[i]
         let cell = row(title: image.name, detail: "\(image.kind)\n\(image.path)", symbol: "doc.text", badge: image.encrypted == true ? L("encrypted") : nil, disclosure: false)
-        if selected == i || app == nil { cell.accessoryView = nil; cell.accessoryType = .checkmark; cell.tintColor = Theme.accent }
+        if selected == i || app == nil { cell.accessoryView = nil; markSelected(true, on: cell) }
         return cell
     }
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {

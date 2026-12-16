@@ -15,8 +15,17 @@ enum SystemCatalog {
 final class AppIcons {
     static let shared = AppIcons()
     private let cache = NSCache<NSString, UIImage>()
+    private var pending: [String: [(UIImage?) -> Void]] = [:]
+    private var missing = Set<String>()
+    private init() { cache.countLimit = 200; cache.totalCostLimit = 16 * 1024 * 1024 }
+    private func key(_ app: InstalledApp) -> String { "\(app.bundleID)\n\(app.path)\n\(app.version)" }
     func load(_ app: InstalledApp, completion: @escaping (UIImage?) -> Void) {
-        if let image = cache.object(forKey: app.path as NSString) { completion(image); return }
+        let identity = key(app)
+        if let image = cache.object(forKey: identity as NSString) { completion(image); return }
+        if missing.contains(identity) { completion(nil); return }
+        if pending[identity] != nil { pending[identity]?.append(completion); return }
+        pending[identity] = [completion]
+        let scale = UIScreen.main.scale
         DispatchQueue.global(qos: .utility).async {
             let root = Paths.url(app.path)
             let info = NSDictionary(contentsOf: root.appendingPathComponent("Info.plist"))
@@ -35,14 +44,19 @@ final class AppIcons {
             }
             if let image = found {
                 // Decode and downsample away from the scrolling thread.
-                let renderer = UIGraphicsImageRenderer(size: CGSize(width: 44, height: 44))
+                let format = UIGraphicsImageRendererFormat(); format.scale = scale
+                let renderer = UIGraphicsImageRenderer(size: CGSize(width: 44, height: 44), format: format)
                 found = renderer.image { _ in
                     UIBezierPath(roundedRect: CGRect(x: 0, y: 0, width: 44, height: 44), cornerRadius: 10).addClip()
                     image.draw(in: CGRect(x: 0, y: 0, width: 44, height: 44))
                 }
             }
-            if let image = found { self.cache.setObject(image, forKey: app.path as NSString) }
-            DispatchQueue.main.async { completion(found) }
+            DispatchQueue.main.async {
+                if let image = found { self.cache.setObject(image, forKey: identity as NSString, cost: Int(44 * scale) * Int(44 * scale) * 4) }
+                else { self.missing.insert(identity) }
+                let completions = self.pending.removeValue(forKey: identity) ?? []
+                for completion in completions { completion(found) }
+            }
         }
     }
 }
@@ -106,8 +120,10 @@ final class CatalogController: HouseTableController, UISearchResultsUpdating {
         }
         let app = filteredApps[indexPath.row]
         let cell = row(title: app.name, detail: "\(app.bundleID)\n\(L("version")) \(app.version)", symbol: "app", badge: app.encrypted ? L("encrypted") : nil)
+        let identity = "\(app.bundleID)\n\(app.path)\n\(app.version)"; (cell as? HouseCell)?.representedIdentifier = identity
         AppIcons.shared.load(app) { [weak cell] image in
-            guard let cell = cell, let image = image, var config = cell.contentConfiguration as? UIListContentConfiguration else { return }
+            guard let cell = cell as? HouseCell, cell.representedIdentifier == identity,
+                  let image = image, var config = cell.contentConfiguration as? UIListContentConfiguration else { return }
             config.image = image; cell.contentConfiguration = config
         }
         return cell

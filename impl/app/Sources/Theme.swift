@@ -135,6 +135,25 @@ final class NavyCard: UIView {
     override func traitCollectionDidChange(_ previous: UITraitCollection?) { super.traitCollectionDidChange(previous); setNeedsLayout() }
 }
 
+private final class BadgeLabel: UILabel {
+    override var intrinsicContentSize: CGSize {
+        let text = super.intrinsicContentSize
+        return CGSize(width: ceil(text.width) + 16, height: max(30, ceil(text.height) + 10))
+    }
+    override func drawText(in rect: CGRect) { super.drawText(in: rect.insetBy(dx: 8, dy: 5)) }
+}
+
+final class HouseCell: UITableViewCell {
+    static let reuseIdentifier = "HouseCell"
+    var representedIdentifier: String?
+    override func prepareForReuse() {
+        super.prepareForReuse(); representedIdentifier = nil
+        accessoryView = nil; accessoryType = .none
+        contentView.alpha = 1; isUserInteractionEnabled = true
+        accessibilityTraits = .none
+    }
+}
+
 class HouseTableController: UITableViewController {
     init() { super.init(style: .insetGrouped) }
     required init?(coder: NSCoder) { fatalError("Use init()") }
@@ -144,38 +163,61 @@ class HouseTableController: UITableViewController {
         tableView.backgroundColor = .clear; tableView.separatorColor = Glass.separator
         tableView.rowHeight = UITableView.automaticDimension; tableView.estimatedRowHeight = 84
         tableView.cellLayoutMarginsFollowReadableWidth = true
+        tableView.register(HouseCell.self, forCellReuseIdentifier: HouseCell.reuseIdentifier)
         navigationController?.navigationBar.prefersLargeTitles = true
+    }
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        if isViewLoaded && previous?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory {
+            tableView.reloadData(); tableView.setNeedsLayout()
+        }
     }
     func row(title: String, detail: String? = nil, symbol: String? = nil, image: UIImage? = nil,
              badge: String? = nil, disclosure: Bool = true) -> UITableViewCell {
-        let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
+        let cell = tableView.dequeueReusableCell(withIdentifier: HouseCell.reuseIdentifier) as? HouseCell
+            ?? HouseCell(style: .default, reuseIdentifier: HouseCell.reuseIdentifier)
+        cell.representedIdentifier = nil; cell.accessoryView = nil
+        cell.contentView.alpha = 1; cell.isUserInteractionEnabled = true
+        cell.accessibilityTraits = disclosure ? .button : .none
         var content = UIListContentConfiguration.subtitleCell()
         content.text = title; content.secondaryText = detail
         content.textProperties.font = Theme.font(17, .semibold)
         content.textProperties.color = Glass.text; content.textProperties.numberOfLines = 0
+        content.textProperties.adjustsFontForContentSizeCategory = true
         content.secondaryTextProperties.font = Theme.font(14, .regular, .footnote)
         content.secondaryTextProperties.color = Glass.secondary; content.secondaryTextProperties.numberOfLines = 0
+        content.secondaryTextProperties.adjustsFontForContentSizeCategory = true
         content.image = image ?? symbol.flatMap { UIImage(systemName: $0) }
         content.imageProperties.tintColor = Theme.accent
         content.imageProperties.maximumSize = CGSize(width: 44, height: 44)
         content.imageToTextPadding = 14
         content.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 16, leading: 18, bottom: 16, trailing: 18)
-        cell.contentConfiguration = content; cell.backgroundColor = Glass.panel
+        cell.backgroundColor = Glass.panel
         let selection = UIView(); selection.backgroundColor = Theme.accent.withAlphaComponent(0.10)
         cell.selectedBackgroundView = selection
         cell.accessoryType = disclosure ? .disclosureIndicator : .none
         if let badge = badge {
-            let label = Theme.label(badge, size: 13, weight: .semibold, color: Glass.warning)
-            label.backgroundColor = Glass.warning.withAlphaComponent(0.10)
-            label.layer.cornerRadius = 8; label.clipsToBounds = true; label.textAlignment = .center
-            label.frame = CGRect(x: 0, y: 0, width: max(54, label.intrinsicContentSize.width + 16), height: 30)
-            cell.accessoryView = label
+            if traitCollection.preferredContentSizeCategory.isAccessibilityCategory {
+                content.secondaryText = [detail, badge].compactMap { $0 }.joined(separator: "\n")
+            } else {
+                let label = BadgeLabel(); label.text = badge; label.font = Theme.font(13, .semibold, .caption1)
+                label.textColor = Glass.warning; label.adjustsFontForContentSizeCategory = true
+                label.backgroundColor = Glass.warning.withAlphaComponent(0.10)
+                label.layer.cornerRadius = 8; label.clipsToBounds = true; label.textAlignment = .center
+                label.frame = CGRect(origin: .zero, size: label.intrinsicContentSize); cell.accessoryView = label
+            }
         }
+        cell.contentConfiguration = content
         cell.accessibilityLabel = [title, detail, badge].compactMap { $0 }.joined(separator: ", ")
         return cell
     }
     override func tableView(_ tableView: UITableView, willSelectRowAt indexPath: IndexPath) -> IndexPath? {
         Feedback.selection(); return indexPath
+    }
+    func markSelected(_ selected: Bool, on cell: UITableViewCell) {
+        cell.accessoryType = selected ? .checkmark : .none; cell.tintColor = Theme.accent
+        if selected { cell.accessibilityTraits.insert(.selected) }
+        else { cell.accessibilityTraits.remove(.selected) }
     }
     func showEmpty(_ text: String?, action: (() -> Void)? = nil) {
         guard let text = text else { tableView.backgroundView = Backdrop(frame: tableView.bounds); return }

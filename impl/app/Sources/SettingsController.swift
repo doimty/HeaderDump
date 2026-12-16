@@ -16,7 +16,7 @@ final class SettingsController: HouseTableController {
         if indexPath.section == 0 {
             let mode = DumpMode.allCases[indexPath.row]
             let cell = row(title: mode.title, symbol: mode == .runtime ? "bolt" : "doc.text.magnifyingglass", disclosure: false)
-            cell.accessoryType = mode == Preferences.mode ? .checkmark : .none; cell.tintColor = Theme.accent; return cell
+            markSelected(mode == Preferences.mode, on: cell); return cell
         }
         if indexPath.section == 1 { return row(title: L("output_directory"), detail: Preferences.outputRoot, symbol: "folder") }
         if indexPath.section == 2 { return row(title: L("cli_usage"), detail: Paths.tool, symbol: "terminal") }
