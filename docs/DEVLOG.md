@@ -1,4 +1,11 @@
 # DEVLOG
+## 接续检查点（2026-12-16，保持 active）
+- 分支为 `feat/v0.1`，原有实现基线 `15f9885`；最新功能提交 `eae2850` 已使用 deploy key 非 force 推送，工作区在本检查点之前干净。`main` 未合并；不得因原 goal 文本写 push main 而忽略 Yahel 后续更正。
+- 本批提交：`6cd57a9` 本地 runtime watchdog、`c895bbc` 分享/预览边界、`9909cc2` 聚合依赖、`60b916b` manifest、`3653972` IPC、`ee74f18` FBS 锁、`3ecb091` Mach-O fixture、`eceff35` 注入计划 digest；随后 `8a085ee` ZIP 取消/fixture、`bc173fb` FBS/解密取消、`67ee9c1` 扩展失败分类、`c65c074` UIKit 列表/辅助功能、`0d4b9a7` 协议依赖/generator fixture、`4b57a2c` ipsw 完整路径/结果校验、`eae2850` 固定 commit/精确架构补丁。
+- 本机已核对 diff、所有 shell/内嵌 workflow 脚本语法、YAML、Python AST、plist/entitlements、71 个中英文 UI 键一致。固定 ipsw source patch 在 `/tmp/headerdump-ipsw-source.dsuM2j/src` 仅作为文本应用成功；临时资料不属于交付，代码和规则均已入库。没有编译、运行 Mac 回归或设备代码。
+- 验收门槛仍未通过：没有对应新提交的 Codemagic build ID、deb、SHA-256、package-check.json 或设备截图/结果。工具检索无 Codemagic/Secure Vault 接口，按 MATERIALS 仍由 supervising agent 触发。推送与 YAML 不能替代构建成功证据；后续取得真实日志后修复失败步骤，保持验收表事实准确。
+- 后续审阅：大头文件预览的主线程高亮、runtime 30 秒 watchdog 与归档时间边界、注入 summary 的 8 MiB 上限、异常元数据/属性方法语义；这些是待核查项，不能直接记为缺陷或完成。保持 UIKit/中文/无 SwiftUI/无等宽字体；保留 FrontBoard 历史与实验性解密 PMAP_CS 风险事实。
+
 ## 持续完善（2026-12-16）
 - 用户明确要求恢复持续工作；系统与 goal 工具现已确认 active，继续既有目标，不另建或缩小目标。
 - CLI：系统目录短名称解析后重新检查磁盘 Mach-O，避免 ipsw 把磁盘专属 dylib 误作共享缓存输入。为本地系统镜像 runtime worker 增加 supervisor 的 30 秒 watchdog，并让 worker 独立进程组；先 SIGTERM、一秒后杀进程组，超时返回 124。修正 IPC 关闭后 busy loop/无期限 wait 路径。复核调用签名和进程创建错误处理，通过 diff 检查；未运行构建或设备代码。
@@ -32,7 +39,7 @@
 - 开源与使用文档：README 中文补齐安装、四页操作、两模式、系统目录 CLI、输出/ZIP/权限/退出码、运行时回退、实验性解密历史限制、Codemagic 与 PATH 回退，明确独立非官方声明；增加自有代码 MIT LICENSE。设置的关于声明和 CLI 文案同步。
 - 新增 `docs/VALIDATION.md` 逐项验收表，区分源码、静态检查、CI 和设备证据。当前没有本次提交的 Codemagic build ID/成功 deb；只读 GitHub check-runs 为 0，status API 限流，不能据此认定构建成败。继续在 feat/v0.1，尚未合 main。
 - 交付文档：在所有 deb（含显式不带 bundled ipsw 的变体）内安装自有 MIT LICENSE 和中文 README，并在正式包 verifier 中检查。恢复本分支缺失的 MATERIALS，纳入 Yahel 最新分支/合并指示，避免新会话误从 main 从零开始。
-- 本轮已非 force 推送的模块：`4599a80` 镜像目录、`145966b` 类型边界/CI 回归、`d066174` UI 反馈/取消/部分结果、`e1199ad` 逐架构 deb 检查、`1792d35` mobile 收集/回退进度、`3c0c717` 中文开源使用文档与验收表。静态检查包括 diff、shell/YAML/Python AST、plist 解析、中英��键一致、README 本地链接；未运行 Apple 编译或设备代码。
+- 本轮已非 force 推送的模块：`4599a80` 镜像目录、`145966b` 类型边界/CI 回归、`d066174` UI 反馈/取消/部分结果、`e1199ad` 逐架构 deb 检查、`1792d35` mobile 收集/回退进度、`3c0c717` 中文开源使用文档与验收表。静态检查包括 diff、shell/YAML/Python AST、plist 解析、中英文键一致、README 本地链接；未运行 Apple 编译或设备代码。
 
 ## 0.1.0 (2026-12-15)
 - 初版：hdump CLI（list/dump/version，runtime + ipsw 两种模式，setuid root、输出归 mobile）、libhdumpruntime 头文件生成器、HeaderDump.app（应用/系统框架/已导出/设置）、ipsw iOS 交叉编译脚本、Codemagic 工作流。

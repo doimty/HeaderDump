@@ -11,7 +11,7 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 | --- | --- | --- | --- |
 | RootHide 单 deb、app/hdump/runtime/ipsw 路径和包元数据 | `impl/scripts/package-local.sh`、DEBIAN、`check-package.py` | 对应提交 workflow 成功、deb 与 package-check.json | 待 CI |
 | 工具链/arm64e ABI/权限签名 | Apple clang/swiftc、两套 Makefile、逐架构 verifier | 编译日志、各 slice 的 iOS 平台/RootHide 链接/entitlements 检查通过 | 待 CI |
-| ipsw 固定版本 iOS arm64/cgo/签名、上游许可 | `build-ipsw.sh`，tag v3.1.600 | iOS 构建通过、UPSTREAM commit、helper 在设备执行成功 | 待 CI/设备 |
+| ipsw 固定版本 iOS arm64/cgo/签名、上游许可 | `build-ipsw.sh`，tag v3.1.600 + commit e05f48d；checked 精确架构/iOS framework 补丁 | iOS 构建通过、UPSTREAM commit/补丁声明、helper 在设备执行成功 | 文本补丁应用通过；待 CI/设备 |
 | 应用发现与 list apps JSON | CLI 含 jbroot 应用目录、Mach-O 加密检查 | 设备对比安装应用、版本/路径/可执行文件/cryptid | 待设备 |
 | list images 主程序、Framework、PlugIns、dylib | `HDumpModel.m` | 含扩展和内嵌框架的样本目录逐项对比 | 待设备 |
 | 完整共享缓存及嵌套框架发现、名称与路径解析 | `hdump list system --json` | 缓存专属镜像、重名、完整路径、iOS 15/16 Cryptex 样本 | 待设备 |
@@ -37,6 +37,11 @@ SHA-256、`package-check.json`、失败步骤的完整日志。检查通过的 c
 
 本次只读查看 GitHub：在 `d066174` 时 check-runs 返回 0；commit status 接口遇到 API 限流。
 这些结果无法说明 Codemagic 是否已经运行，也无法替代该服务的 build 状态。
+
+截至 `eae2850` 的本机静态检查：diff、shell 与 workflow 内嵌脚本语法、Python AST、YAML、
+plist/entitlements 解析和 71 个中英文 UI 键一致均通过。临时上游源码的 checked patch
+只修改两处预期文本并通过 diff 检查。四类 Mac 主机回归程序和 Check package 尚未执行，
+这些静态结果不证明 Apple 编译成功、头文件语义正确或 deb 可安装。
 
 ## 设备取证（待录入）
 

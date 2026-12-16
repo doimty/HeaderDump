@@ -17,7 +17,7 @@ dpkg -i /path/to/com.doimty.headerdump_0.1.0_iphoneos-arm64e.deb
 安装脚本设置 CLI 权限并调用 `uicache` 注册应用。找不到图标时先确认软件包安装成功和设备上的 `uicache` 可用。`hdump version` 应输出 `hdump 0.1.0`。
 
 - **应用**：搜索名称或 bundle ID，查看版本、加密标记和主程序/Framework/扩展映像；选择全部或单个映像、模式，再导出。
-- **系统框架**：搜索共享缓存和磁盘上的系统框架、动���库；使用与命令行相同的镜像目录。
+- **系统框架**：搜索共享缓存和磁盘上的系统框架、动态库；使用与命令行相同的镜像目录。
 - **已导出**：浏览目录、预览 `.h`、分享 ZIP、在 Filza 中打开和删除。预览使用系统比例字体与轻量语法着色。导出失败后保留已有文件；运行中的任务不能分享或删除。
 - **设置**：默认模式、mobile 可写的绝对输出路径与 CLI 用法。应用每次导出新建独立子目录，并记住之前的输出位置。
 
@@ -97,7 +97,7 @@ hdump dump --mode ipsw com.example.app --decrypt -o /var/mobile/Documents/Header
 
 工作流 **`headerdump-roothide`** 使用 `mac_mini_m2`、Xcode **16.4**、Apple clang/swiftc 及 Homebrew `ldid dpkg go`，不依赖 Theos。`feat/v0.1` 和 main 的 push 可触发构建，前提是 Codemagic 项目和仓库 webhook 已连接；也可在 Codemagic 手动选择此分支与 workflow。
 
-流程依次获取固定 RootHide 依赖、运行 Mac 主机上的类型解码回归检查、交叉编译固定 `blacktop/ipsw v3.1.600`、构建 app/CLI/runtime 并打包。arm64e ObjC 使用 `-fno-ptrauth-objc-class-ro`，Swift importer 传入相同选项。CLI/app/runtime 带 arm64 + arm64e；Go helper 为 iOS arm64。
+流程依次获取固定 RootHide 依赖、运行 Mac 主机上的头文件生成/类型解码/Mach-O/ZIP 回归检查、交叉编译固定 `blacktop/ipsw v3.1.600`、构建 app/CLI/runtime 并打包。helper 同时固定 commit，并应用精确架构匹配和 iOS framework 路径补丁，随包记录来源。arm64e ObjC 使用 `-fno-ptrauth-objc-class-ro`，Swift importer 传入相同选项。CLI/app/runtime 带 arm64 + arm64e；Go helper 为 iOS arm64。
 
 产物为 `out/com.doimty.headerdump_0.1.0_iphoneos-arm64e.deb`。**Check package** 拆分每个架构检查签名权限、RootHide 链接、iOS 平台、包信息与资源，不执行 iOS 二进制；`out/package-check.json` 保存逐架构结果和 deb SHA-256。CI 通过不能替代安装、注入、导出内容及 UI 真机验收。
 
