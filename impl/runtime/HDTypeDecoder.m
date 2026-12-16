@@ -27,6 +27,18 @@ BOOL HDDeclarationIdentifier(NSString *s) {
     });
     return ![reserved containsObject:s];
 }
+BOOL HDSelectorIdentifier(NSString *s) {
+    if(!HDIdentifier(s))return NO;
+    if(HDDeclarationIdentifier(s))return YES;
+    static NSSet<NSString *> *allowed;static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        // ParseObjCSelectorPiece accepts these keyword tokens (including their
+        // aliases), but not every token that has an identifier-like spelling.
+        allowed=[NSSet setWithArray:[@"auto break case char const continue default do double else enum extern float for goto if inline int long register restrict return short signed sizeof static struct switch typedef union unsigned void volatile while asm typeof _Bool _Complex __alignof __auto_type "
+            "__alignof__ __asm __asm__ __complex __complex__ __const __const__ __inline __inline__ __restrict __restrict__ __signed __signed__ __typeof __typeof__ __volatile __volatile__" componentsSeparatedByString:@" "]];
+    });
+    return [allowed containsObject:s];
+}
 NSString *HDComment(NSString *text) {
     return [[[text stringByReplacingOccurrencesOfString:@"*/" withString:@"* /"] componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet] componentsJoinedByString:@" "];
 }

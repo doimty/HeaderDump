@@ -28,11 +28,11 @@ static NSString *HDProperty(objc_property_t property,HDTypeDecoder *decoder,BOOL
         else if([key isEqualToString:@"W"])[flags addObject:@"weak"];
         else if([key isEqualToString:@"N"])[flags addObject:@"nonatomic"];
         else if([key isEqualToString:@"G"]){
-            if(HDIdentifier(value))[flags addObject:[@"getter=" stringByAppendingString:value]];
+            if(HDSelectorIdentifier(value))[flags addObject:[@"getter=" stringByAppendingString:value]];
             else [decoder warn:[NSString stringWithFormat:@"Property %@ has an invalid getter; used its default accessor.",name]];
         }
         else if([key isEqualToString:@"S"]){
-            if([value hasSuffix:@":"] && HDIdentifier([value substringToIndex:value.length-1]))[flags addObject:[@"setter=" stringByAppendingString:value]];
+            if([value hasSuffix:@":"] && HDSelectorIdentifier([value substringToIndex:value.length-1]))[flags addObject:[@"setter=" stringByAppendingString:value]];
             else [decoder warn:[NSString stringWithFormat:@"Property %@ has an invalid setter; used its default accessor.",name]];
         }
         else if([key isEqualToString:@"D"])dynamic=YES;
@@ -65,7 +65,7 @@ static NSString *HDMethod(SEL sel,const char *encoding,Method method,BOOL instan
     // An argument-taking selector may have empty keyword pieces, e.g. foo::.
     // Objective-C spells that method as foo:(id)a :(id)b; only nonempty pieces
     // need identifier validation. A no-argument selector still needs its name.
-    for(NSUInteger i=0;i<(arguments?:1);i++)if((!arguments || [labels[i] length]) && !HDIdentifier(labels[i])){
+    for(NSUInteger i=0;i<(arguments?:1);i++)if((!arguments || [labels[i] length]) && !HDSelectorIdentifier(labels[i])){
         [decoder warn:[NSString stringWithFormat:@"Method selector '%@' has an unrepresentable identifier; skipped.",HDComment(selector)]];return @"";
     }
     NSArray<HDType *> *types=[decoder decodeMethod:method?method_getTypeEncoding(method):encoding];

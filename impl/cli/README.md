@@ -176,6 +176,9 @@ and ivar names are omitted with warnings, and unrepresentable object type names
 fall back to id without emitting invalid class/protocol forward declarations.
 Keyword selectors such as int: or return remain legal, as do prefixed aggregate
 tags and field labels that are made unique with an index suffix.
+Selector validation follows Clang's keyword subset; tokens such as _Atomic and
+__attribute__ cannot become method names or custom getter/setter pieces. Invalid
+methods are omitted with warnings; invalid custom accessors use the property defaults.
 Metadata traversal limits also report truncation: 65536 members/adoptions per
 section, 65536 collected protocols with depth 64, and one million entries in each
 top-level inventory. Missing required generated imports still fail the export.

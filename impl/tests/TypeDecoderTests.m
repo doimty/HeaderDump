@@ -194,6 +194,8 @@ int main(int argc,const char *argv[]) {
         HDCheck(!HDIdentifier(@"Module.Type") && !HDIdentifier(@"bad-name") && HDIdentifier(@"_Valid2"),@"Objective-C identifiers");
         HDCheck(HDIdentifier(@"int") && !HDDeclarationIdentifier(@"int") && !HDDeclarationIdentifier(@"return") && !HDDeclarationIdentifier(@"_Atomic") && !HDDeclarationIdentifier(@"__kindof"),@"Plain declaration names reject language keywords without changing selector spelling rules");
         HDCheck(HDDeclarationIdentifier(@"_Valid2") && HDDeclarationIdentifier(@"class") && HDDeclarationIdentifier(@"new"),@"C++-only keywords remain valid names in Objective-C headers");
+        HDCheck(HDSelectorIdentifier(@"int") && HDSelectorIdentifier(@"return") && HDSelectorIdentifier(@"__const__") && HDSelectorIdentifier(@"_Valid2"),@"Selectors accept Clang's keyword tokens and their aliases");
+        HDCheck(!HDSelectorIdentifier(@"_Atomic") && !HDSelectorIdentifier(@"__attribute__") && !HDSelectorIdentifier(@"bad-name") && !HDSelectorIdentifier(@""),@"Non-selector keyword tokens cannot become methods or custom accessors");
 
         // Deterministic malformed corpus: exercise termination and bounded diagnostics.
         const char alphabet[]="^[]{}()@\"bri?0129=v!";uint32_t state=0x4844554d;
