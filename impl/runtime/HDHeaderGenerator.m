@@ -12,9 +12,14 @@
 #include <stdlib.h>
 
 static NSString *HDString(const char *p) {return p?[NSString stringWithUTF8String:p]?:@"":@"";}
-static NSString *HDProperty(objc_property_t property,HDTypeDecoder *decoder,BOOL classProperty) {
+static NSString *HDProperty(objc_property_t property,HDTypeDecoder *decoder,BOOL classProperty,NSMutableSet<NSString *> *seen,NSString *owner) {
     NSString *name=HDString(property_getName(property));
     if(!HDDeclarationIdentifier(name)){[decoder warn:[NSString stringWithFormat:@"Property name '%@' is not a declaration identifier; skipped.",HDComment(name)]];return @"";}
+    // Categories merge their property tables into the class without removing
+    // redeclarations. Match class_getProperty's first-entry lookup, with separate
+    // name sets for instance and class properties (both may have the same name).
+    if([seen containsObject:name]){[decoder warn:[NSString stringWithFormat:@"%@ has duplicate %@ property %@; kept the first runtime entry.",owner,classProperty?@"class":@"instance",name]];return @"";}
+    [seen addObject:name];
     unsigned count=0;objc_property_attribute_t *attrs=property_copyAttributeList(property,&count);
     NSMutableArray *flags=[NSMutableArray array];HDType *type=[HDType new];BOOL dynamic=NO,hasType=NO;
     if(count>256)[decoder warn:[NSString stringWithFormat:@"Property %@ exceeds the 256-attribute limit; attributes were truncated.",name]];
@@ -166,12 +171,14 @@ static NSString *HDProtocolHeader(Protocol *p,HDTypeDecoder *decoder) {
     // available for inspection while allowing clients to import its SDK declaration.
     [out appendString:@"#if defined(__clang__)\n#pragma clang diagnostic push\n#pragma clang diagnostic ignored \"-Wduplicate-protocol\"\n#endif\n"];
     [out appendFormat:@"@protocol %@%@\n",HDString(protocol_getName(p)),HDAdoptString(adopt)];
+    NSArray<NSMutableSet<NSString *> *> *seenProperties=@[[NSMutableSet set],[NSMutableSet set]];
+    NSString *owner=[@"Protocol " stringByAppendingString:HDString(protocol_getName(p))];
     for(int required=1;required>=0;required--){
         [out appendString:required?@"@required\n":@"@optional\n"];
         for(unsigned instance=0;instance<2;instance++){
             objc_property_t *properties=protocol_copyPropertyList2(p,&count,required,instance);
             if(count>65536)[decoder warn:[NSString stringWithFormat:@"Protocol %@ has more than 65536 properties in a section; remaining properties were omitted.",HDString(protocol_getName(p))]];
-            for(unsigned i=0;properties && i<MIN(count,65536u);i++)[out appendString:HDProperty(properties[i],decoder,!instance)];free(properties);
+            for(unsigned i=0;properties && i<MIN(count,65536u);i++)[out appendString:HDProperty(properties[i],decoder,!instance,seenProperties[instance],owner)];free(properties);
             struct objc_method_description *methods=protocol_copyMethodDescriptionList(p,required,instance,&count);
             if(count>65536)[decoder warn:[NSString stringWithFormat:@"Protocol %@ has more than 65536 methods in a section; remaining methods were omitted.",HDString(protocol_getName(p))]];
             for(unsigned i=0;methods && i<MIN(count,65536u);i++)if(methods[i].name)[out appendString:HDMethod(methods[i].name,methods[i].types,NULL,instance,decoder)];free(methods);
@@ -209,7 +216,8 @@ static NSString *HDClassHeader(Class cls,HDTypeDecoder *decoder,NSMutableDiction
     for(unsigned metaclass=0;metaclass<2;metaclass++){
         objc_property_t *properties=class_copyPropertyList(metaclass?object_getClass(cls):cls,&count);
         if(count>65536)[decoder warn:[NSString stringWithFormat:@"Class %@ has more than 65536 properties in a section; remaining properties were omitted.",name]];
-        for(unsigned i=0;properties && i<MIN(count,65536u);i++)[out appendString:HDProperty(properties[i],decoder,metaclass)];free(properties);
+        NSMutableSet *seen=[NSMutableSet set];NSString *owner=[@"Class " stringByAppendingString:name];
+        for(unsigned i=0;properties && i<MIN(count,65536u);i++)[out appendString:HDProperty(properties[i],decoder,metaclass,seen,owner)];free(properties);
     }
     NSMutableDictionary<NSString *,NSMutableArray<NSString *> *> *categories=[NSMutableDictionary dictionary];
     for(unsigned metaclass=0;metaclass<2;metaclass++){

@@ -166,6 +166,11 @@ Bounded `WARN` lines surface metadata limitations to the UI. Each image retains
 the first 256 distinct warnings and a suppression marker in summary.json; repeated
 limitations do not consume slots that could hold a later different error.
 Class/protocol headers import their adopted protocol files.
+Merged category properties and runtime-added protocol properties can contain
+duplicate names. Each instance/class scope keeps the first runtime entry (matching
+class_getProperty lookup order) and reports omitted duplicates, so they cannot
+become repeated declarations in one interface. Class and instance properties may
+still share the same name.
 Generated protocol definitions locally scope Clang's duplicate-protocol warning so
 Foundation-declared protocols (for example NSCopying) can coexist with the exported
 metadata. The dumped definition remains in its own file for inspection; other compiler

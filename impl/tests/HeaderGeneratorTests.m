@@ -61,6 +61,7 @@ typedef struct HDGeneratorObjectStorage { id __unsafe_unretained *items; } HDGen
 @property(class,nonatomic,readonly) NSInteger totalCount;
 @property(nonatomic,assign) id __unsafe_unretained *objectStorage;
 @property(nonatomic,readonly,getter=return) NSInteger keywordValue;
+@property(class,nonatomic,readonly) NSInteger keywordValue;
 - (HDGeneratorPoint)move:(HDGeneratorPoint)point context:(void *)context;
 - (void)setCallback:(void (*)(NSInteger))callback;
 - (NSInteger)combine:(NSInteger)first :(NSInteger)second;
@@ -80,6 +81,7 @@ typedef struct HDGeneratorObjectStorage { id __unsafe_unretained *items; } HDGen
 - (void)int:(NSInteger)value{(void)value;}
 - (id)copyWithZone:(NSZone *)zone{(void)zone;return self;}
 + (NSInteger)totalCount{return 1;}
++ (NSInteger)keywordValue{return 2;}
 - (HDGeneratorPoint)move:(HDGeneratorPoint)point context:(void *)context{(void)context;return point;}
 - (void)setCallback:(void (*)(NSInteger))callback{_callback=callback;}
 - (NSInteger)combine:(NSInteger)first :(NSInteger)second{return first+second;}
@@ -91,6 +93,13 @@ typedef struct HDGeneratorObjectStorage { id __unsafe_unretained *items; } HDGen
 + (Class)initClass{return NSObject.class;}
 + (void)perform:(void (^)(void))completion{if(completion)completion();}
 @end
+@interface HDGeneratorFixture (HeaderDumpPropertyRedeclaration)
+@property(nonatomic,copy,getter=displayTitle,setter=renameTitle:) NSString *title;
+@property(class,nonatomic,readonly) NSInteger totalCount;
+@end
+@implementation HDGeneratorFixture (HeaderDumpPropertyRedeclaration)
+@dynamic title, totalCount;
+@end
 @interface NSObject (HeaderDumpFixture)
 - (void)hd_fixtureExtra;
 @end
@@ -100,6 +109,12 @@ typedef struct HDGeneratorObjectStorage { id __unsafe_unretained *items; } HDGen
 
 static NSUInteger failures;
 static void Check(BOOL ok,NSString *message){if(!ok){fprintf(stderr,"FAIL %s\n",message.UTF8String);failures++;}}
+static NSUInteger PropertyCount(NSString *header,NSString *name) {
+    NSUInteger count=0;NSString *declarator=[NSString stringWithFormat:@" %@;",name];
+    for(NSString *line in [header componentsSeparatedByString:@"\n"])
+        if([line hasPrefix:@"@property"] && [line containsString:declarator])count++;
+    return count;
+}
 static void HDInvalidReturn(id object,SEL selector){(void)object;(void)selector;}
 static void HDInvalidArgument(id object,SEL selector,void *value){(void)object;(void)selector;(void)value;}
 int main(int argc,const char *argv[]){
@@ -129,6 +144,18 @@ int main(int argc,const char *argv[]){
         Check(class_addProperty(HDGeneratorFixture.class,"return",keywordProperty,2),@"Runtime accepts a property name that is a source language keyword");
         objc_property_attribute_t keywordAccessors[]={{"T","i"},{"N",""},{"G","_Atomic"},{"S","__attribute__:"}};
         Check(class_addProperty(HDGeneratorFixture.class,"hd_keywordAccessors",keywordAccessors,4),@"Register unrepresentable keyword getter and setter tokens");
+        Protocol *duplicates=objc_allocateProtocol("HDGeneratorDuplicateProperties");
+        Check(duplicates!=nil,@"Allocate protocol with duplicate property metadata");
+        if(duplicates){
+            objc_property_attribute_t scalar[]={{"T","i"},{"N",""},{"R",""}};
+            objc_property_attribute_t otherType[]={{"T","d"},{"N",""},{"R",""}};
+            protocol_addProperty(duplicates,"duplicateValue",scalar,3,YES,YES);
+            protocol_addProperty(duplicates,"duplicateValue",otherType,3,YES,YES);
+            protocol_addProperty(duplicates,"duplicateValue",scalar,3,YES,NO);
+            protocol_addProperty(duplicates,"duplicateValue",otherType,3,YES,NO);
+            objc_registerProtocol(duplicates);
+            Check(class_addProtocol(HDGeneratorBase.class,duplicates),@"Adopt dynamic protocol so its metadata is generated");
+        }
         NSString *image=@(_dyld_get_image_name(0));
         NSDictionary *summary=HDGenerateHeaders(image,root,&error);
         Check(summary!=nil,error.localizedDescription?:@"Generate fixture headers");
@@ -146,6 +173,10 @@ int main(int argc,const char *argv[]){
         Check([copying containsString:@"@protocol NSCopying"] && [copying containsString:@"copyWithZone:"] && [copying containsString:@"#pragma clang diagnostic ignored \"-Wduplicate-protocol\""] && [copying containsString:@"#pragma clang diagnostic pop"],@"Dumped SDK protocol is readable and can coexist with Foundation imports");
         Check([classHeader containsString:@"getter=displayTitle"] && [classHeader containsString:@"setter=renameTitle:"] && [classHeader containsString:@"nonatomic"] && [classHeader containsString:@"copy"],@"Custom property attributes");
         Check([classHeader containsString:@"weak"] && [classHeader containsString:@"@property (class,"] && [classHeader containsString:@"totalCount;"],@"Weak and class property attributes");
+        Check(PropertyCount(classHeader,@"title")==1 && PropertyCount(classHeader,@"totalCount")==1,@"Merged category properties cannot become duplicate declarations in the class interface");
+        Check(PropertyCount(classHeader,@"keywordValue")==2,@"A class and instance property may retain the same name");
+        NSString *duplicateHeader=read(@"HDGeneratorDuplicateProperties-Protocol.h");
+        Check(PropertyCount(duplicateHeader,@"duplicateValue")==2 && ![duplicateHeader containsString:@"double duplicateValue;"],@"Protocol duplicates keep the first runtime property separately for class and instance scope");
         Check([classHeader containsString:@"_point;"] && [classHeader containsString:@"_flags : 3;"] && [classHeader containsString:@"_values[3];"],@"Struct, bitfield and array ivars");
         NSString *structs=read([image.lastPathComponent stringByAppendingString:@"-Structs.h"]);
         Check([classHeader containsString:@"HD_HDGeneratorAligned _aligned;"] && [structs containsString:@"unsigned int : 0;"],@"Compiler-emitted zero-width bitfield survives in the generated layout");
@@ -168,6 +199,8 @@ int main(int argc,const char *argv[]){
         Check([classHeader containsString:@"void * /* unknown */ hd_invalidVoidProperty;"],@"Qualified void property uses a declarable pointer fallback");
         Check([classHeader containsString:@"void * /* unknown */ hd_missingType;"] && [classHeader containsString:@"int hd_invalidAccessors;"] && ![classHeader containsString:@"getter=bad"] && ![classHeader containsString:@"setter=bad"],@"Invalid property metadata keeps a declarable type and default accessor fallback");
         NSString *warnings=[summary[@"warnings"] componentsJoinedByString:@"\n"];
+        Check([warnings containsString:@"Class HDGeneratorFixture has duplicate instance property title"] && [warnings containsString:@"Class HDGeneratorFixture has duplicate class property totalCount"],@"Category property deduplication reports the affected class and scope");
+        Check([warnings containsString:@"Protocol HDGeneratorDuplicateProperties has duplicate instance property duplicateValue"] && [warnings containsString:@"Protocol HDGeneratorDuplicateProperties has duplicate class property duplicateValue"],@"Protocol property deduplication reports the affected protocol and scope");
         Check([warnings containsString:@"Property name 'return' is not a declaration identifier; skipped."],@"Omitted keyword property reports its name and reason");
         Check([warnings containsString:@"Method selector '_Atomic:' has an unrepresentable identifier"] && [warnings containsString:@"Method selector '__attribute__' has an unrepresentable identifier"] && [warnings containsString:@"Property hd_keywordAccessors has an invalid getter"] && [warnings containsString:@"Property hd_keywordAccessors has an invalid setter"],@"Invalid keyword selectors and accessors report concrete diagnostics");
         Check([warnings containsString:@"Object storage pointer encoding omits ARC ownership"],@"Generated headers report unavailable storage ownership instead of implying it was recovered");
