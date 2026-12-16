@@ -42,6 +42,8 @@ presentation makes the page unavailable before completion, its temporary archive
 removed without trying to present a second or invisible share sheet.
 Settings rejects protocol control characters in output paths, including pasted tabs
 and Unicode line separators, before saving a location that hdump would refuse.
+Export scans continue past an entry that disappears or becomes unreadable, so cleanup
+of a temporary ZIP cannot hide later siblings. Other read failures remain in the footer.
 Header previews pin a nonblocking regular-file descriptor without following a final
 symlink and read at most 8 MiB + 1. Syntax colours are prepared on a cancellable serial
 background queue, refreshed for theme/text size, and capped at the first 1 MiB / 50,000

@@ -110,10 +110,16 @@ final class ExportsController: HouseTableController, UISearchResultsUpdating {
                 do {
                     let urls = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles])
                     for url in urls {
-                        let value = try url.resourceValues(forKeys: keys)
-                        guard value.isSymbolicLink != true, value.isDirectory == true || value.isRegularFile == true else { continue }
-                        guard seen.insert(url.standardizedFileURL).inserted else { continue }
-                        entries.append(ExportItem(url: url, directory: value.isDirectory == true, date: value.contentModificationDate, size: value.fileSize))
+                        do {
+                            let value = try url.resourceValues(forKeys: keys)
+                            guard value.isSymbolicLink != true, value.isDirectory == true || value.isRegularFile == true else { continue }
+                            guard seen.insert(url.standardizedFileURL).inserted else { continue }
+                            entries.append(ExportItem(url: url, directory: value.isDirectory == true, date: value.contentModificationDate, size: value.fileSize))
+                        } catch {
+                            // A temporary ZIP or externally deleted entry can
+                            // disappear mid-scan. Keep reading its siblings.
+                            if (error as NSError).code != NSFileReadNoSuchFileError { errors.append(error.localizedDescription) }
+                        }
                     }
                 } catch {
                     if (error as NSError).code != NSFileReadNoSuchFileError { errors.append(error.localizedDescription) }
