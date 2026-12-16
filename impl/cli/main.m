@@ -198,7 +198,9 @@ static int HDMain(int argc,const char *argv[]) {
     if(getuid()!=0 && getuid()!=HD_MOBILE_UID)return HDFail(HDError(77,@"hdump is restricted to root and mobile."));
     NSString *searchPath=getenv("PATH")?@(getenv("PATH")):@"/usr/bin:/bin";
     HDInstallSignalHandlers();umask(022);
-    if(argc==2 && strcmp(argv[1],"version")==0){printf("hdump %s\n",HD_VERSION);return 0;}
+    if(argc==2 && strcmp(argv[1],"version")==0){
+        if(printf("hdump %s\n",HD_VERSION)<0 || fflush(stdout)!=0 || ferror(stdout))return HDFail(HDError(74,@"Cannot write version output."));return 0;
+    }
     if(argc==2 && (strcmp(argv[1],"--help")==0 || strcmp(argv[1],"help")==0)){HDUsage();return 0;}
     if(argc<2){HDUsage();return HDFail(HDError(64,@"A command is required."));}
     NSString *command=@(argv[1]);NSError *error=nil;
@@ -214,7 +216,7 @@ static int HDMain(int argc,const char *argv[]) {
         if(!HDSetMobileCredentials(&error))return HDFail(error);
         if(json){if(!HDPrintJSON(items,&error))return HDFail(error?:HDError(74,@"Cannot write JSON."));}
         else for(NSDictionary *item in items){if(item[@"bundleID"])printf("%s\t%s\t%s\t%s\t%s\t%s\n",[HDProtocolText(item[@"bundleID"]) UTF8String],[HDProtocolText(item[@"name"]) UTF8String],[HDProtocolText(item[@"version"]) UTF8String],[HDProtocolText(item[@"path"]) UTF8String],[HDProtocolText(item[@"executable"]) UTF8String],[item[@"encrypted"] boolValue]?"encrypted":"clear");else printf("%s\t%s\t%s\t%s\n",[HDProtocolText(item[@"kind"]) UTF8String],[HDProtocolText(item[@"name"]) UTF8String],[HDProtocolText(item[@"path"]) UTF8String],[item[@"encrypted"] boolValue]?"encrypted":"clear");}
-        if(fflush(stdout)!=0)return HDFail(HDError(74,@"Cannot write list output."));
+        if(fflush(stdout)!=0 || ferror(stdout))return HDFail(HDError(74,@"Cannot write list output."));
         return 0;
     }
     if(![command isEqualToString:@"dump"]){HDUsage();return HDFail(HDError(64,@"Unknown command."));}

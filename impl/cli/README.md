@@ -68,8 +68,10 @@ and a retry message; it never cleans another supervisor's active injection files
 The original environment-based injection path remains available for direct spawns.
 
 stdout contains list data or version text. stderr contains PROGRESS d/t item,
-OK directory, ERR message and optionally ARCHIVE path. Child stdout is suppressed;
-injected targets' stderr is suppressed too. Runtime jobs are killed after
+OK directory, ERR message and optionally ARCHIVE path.
+List/version output checks both flush failures and a previously recorded stream
+error; failed stdout writes return 74 with ERR rather than reporting success.
+Child stdout and injected targets' stderr are suppressed. Runtime jobs are killed after
 30 seconds; ipsw has a 300-second limit. Cancellation returns 128 + signal and
 timeout returns 124. ipsw stderr is drained through a private pipe with a 32 KiB retained prefix. On
 failure, a bounded, single-line diagnostic (without ANSI colour escapes) is included
