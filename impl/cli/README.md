@@ -48,8 +48,10 @@ copies the runtime to `/Library/MobileSubstrate/DynamicLibraries/zzzHeaderDumpRu
 and writes a bundle-only XML filter beside it (both 0644). The runtime uses
 `CFBundleGetIdentifier` and `jbroot()` to read its request, accepts it for less
 than 120 seconds, and writes into `tmp/hdump-<token>` in the app's data container.
-The supervisor copies results out as mobile:mobile and always removes the request
-and temporary tweak, including on launch errors, timeout or SIGINT/SIGTERM. Stale
+The mobile worker copies only precomputed image directories and session JSON files
+using pinned directory descriptors, rejecting symlinks and special files. It also
+reads container progress while FrontBoard runs. The supervisor only launches and
+always removes the request and temporary tweak, including on launch errors, timeout or SIGINT/SIGTERM. Stale
 requests and `zzzHeaderDumpRuntime.*` are cleared before each FrontBoard job.
 The original environment-based injection path remains available for direct spawns.
 

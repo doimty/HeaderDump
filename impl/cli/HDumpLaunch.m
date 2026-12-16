@@ -21,10 +21,11 @@ NSString *HDAppBundleIDForExecutable(NSString *executable) {
 
 NSString *HDAppDataContainer(NSString *bundleID) {
     glob_t g={0};NSString *found=nil;
-    if(glob("/var/mobile/Containers/Data/Application/*/.com.apple.mobile_container_manager.metadata.plist",0,NULL,&g)==0){
+    NSString *pattern=HDHostPath(@"/var/mobile/Containers/Data/Application/*/.com.apple.mobile_container_manager.metadata.plist");
+    if(glob(pattern.fileSystemRepresentation,0,NULL,&g)==0){
         for(size_t i=0;i<g.gl_pathc && !found;i++){
             NSDictionary *meta=[NSDictionary dictionaryWithContentsOfFile:@(g.gl_pathv[i])];
-            if([meta[@"MCMMetadataIdentifier"] isEqual:bundleID])found=[@(g.gl_pathv[i]) stringByDeletingLastPathComponent];
+            if([meta[@"MCMMetadataIdentifier"] isEqual:bundleID])found=HDRealPath([@(g.gl_pathv[i]) stringByDeletingLastPathComponent]);
         }
     }
     globfree(&g);return found;

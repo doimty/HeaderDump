@@ -10,6 +10,7 @@
 - 新增“停止导出”：bridge 以独立 socket 连接 hdump stdin，supervisor 仅在显式环境标记下监听一字节/断连并走既有 SIGTERM 清理；应用无需直接向 setuid root PID 发信号。后台时间到期走相同取消入口。未执行设备代码；取消在 FrontBoard、直接启动、ipsw 下的退出与清理仍需真机检查。
 - CI 打包验收：抽出 `impl/scripts/check-package.py`，将 fat 二进制拆分后逐架构核对签名权限（含 `task_for_pid-allow`）、RootHide 依赖、iOS 平台 load command、app 信息/本地化/图标及安装脚本顺序，检查 ipsw 上游许可/commit，输出包含 deb SHA-256 的 `out/package-check.json` 并随 deb 归档。workflow 增加 `feat/v0.1`、main push 触发规则（仍需 Codemagic 项目已配置 webhook）。添加构建输出忽略规则。
 - CI 本模块仅通过 YAML/Python AST/内嵌 shell 语法检查；未运行打包 verifier（本机无 deb 和 Apple 工具）。按 MATERIALS 由 supervising agent 触发构建；当前没有新 build ID 或 deb 成功证据，尚不满足合 main 条件。
+- FrontBoard 输出收集：将容器文件复制从 root supervisor 移至 mobile worker，仅复制预先确定的镜像目录与 progress/summary/done JSON；使用目录 fd + openat/O_NOFOLLOW 拒绝符号链接及特殊文件，输出天然归 mobile。supervisor 只负责启动、等待与 tweak 清理。worker 在等待时读取容器进度，解决回退路径实时进度缺失；取消/超时不再作为“跳过扩展”而返回成功。源码复核及 diff 检查完成，仍待 CI/真机验证。
 
 ## 0.1.0 (2026-12-15)
 - 初版：hdump CLI（list/dump/version，runtime + ipsw 两种模式，setuid root、输出归 mobile）、libhdumpruntime 头文件生成器、HeaderDump.app（应用/系统框架/已导出/设置）、ipsw iOS 交叉编译脚本、Codemagic 工作流。

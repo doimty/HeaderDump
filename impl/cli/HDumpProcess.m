@@ -7,6 +7,7 @@
 #import "HDumpFiles.h"
 #import "HDumpLaunch.h"
 #include <fcntl.h>
+#include <dirent.h>
 #include <grp.h>
 #include <poll.h>
 #include <signal.h>
@@ -112,33 +113,93 @@ done:
 int HDRunTool(NSString *tool,NSArray<NSString *> *arguments,NSArray<NSString *> *environment,NSTimeInterval timeout,NSError **error){
     pid_t pid=0;if(HDSpawn(tool,arguments,environment,NO,&pid,error))return 71;return HDWait(pid,timeout,error);
 }
-static BOOL HDOwnCopiedTree(NSString *path,NSError **error){
-    struct stat st;
-    if(lstat(path.fileSystemRepresentation,&st)!=0 || lchown(path.fileSystemRepresentation,HD_MOBILE_UID,HD_MOBILE_GID)!=0){if(error)*error=HDError(74,@(strerror(errno)));return NO;}
-    if(S_ISDIR(st.st_mode)){
-        NSArray *children=[NSFileManager.defaultManager contentsOfDirectoryAtPath:path error:error];if(!children)return NO;
-        for(NSString *leaf in children)if(!HDOwnCopiedTree([path stringByAppendingPathComponent:leaf],error))return NO;
-    }
-    return YES;
+static NSString *HDContainerOutput(NSDictionary *job){
+    NSString *bundleID=HDAppBundleIDForExecutable(job[@"executable"]);
+    NSString *container=bundleID?HDAppDataContainer(bundleID):nil;
+    return container?HDHostPath([container stringByAppendingPathComponent:[@"tmp/hdump-" stringByAppendingString:job[@"token"]]]):nil;
 }
-static BOOL HDCopyContainerOutput(NSString *base,NSString *session,NSError **error){
-    NSFileManager *fm=NSFileManager.defaultManager;
-    if(!base || ![fm fileExistsAtPath:base])return YES; // The worker diagnoses an absent completion marker.
-    NSArray *children=[fm contentsOfDirectoryAtPath:base error:error];if(!children)return NO;
-    for(NSString *leaf in children){
-        NSString *source=[base stringByAppendingPathComponent:leaf];
-        if([leaf isEqualToString:@"session"]){
-            NSArray *files=[fm contentsOfDirectoryAtPath:source error:error];if(!files)return NO;
-            for(NSString *file in files){
-                NSString *dest=[session stringByAppendingPathComponent:file];[fm removeItemAtPath:dest error:nil];
-                if(![fm copyItemAtPath:[source stringByAppendingPathComponent:file] toPath:dest error:error] || !HDOwnCopiedTree(dest,error))return NO;
+// Both sides are pinned directory descriptors. Never follow target-generated symlinks
+// or write output with the root supervisor's credentials.
+static BOOL HDCopyMobileEntry(int source,int destination,const char *name,unsigned depth,NSError **error){
+    if(HDInterrupted()){if(error)*error=HDError(143,@"Export interrupted.");return NO;}
+    struct stat st;
+    if(depth>64 || fstatat(source,name,&st,AT_SYMLINK_NOFOLLOW)!=0){
+        if(error)*error=HDError(74,depth>64?@"Runtime output nesting exceeds 64 directories.":@(strerror(errno)));return NO;
+    }
+    if(S_ISDIR(st.st_mode)){
+        int input=openat(source,name,O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW),output=-1;BOOL ok=NO;
+        if(input>=0 && (mkdirat(destination,name,0755)==0 || errno==EEXIST)){
+            output=openat(destination,name,O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW);
+            if(output>=0 && fstat(output,&st)==0 && st.st_uid==HD_MOBILE_UID && st.st_gid==HD_MOBILE_GID){
+                int scan=dup(input);DIR *walk=scan>=0?fdopendir(scan):NULL;
+                if(!walk){if(scan>=0)close(scan);}
+                else{
+                    ok=YES;
+                    for(;;){
+                        errno=0;struct dirent *entry=readdir(walk);
+                        if(!entry){if(errno)ok=NO;break;}
+                        if(strcmp(entry->d_name,".")==0 || strcmp(entry->d_name,"..")==0)continue;
+                        if(!HDCopyMobileEntry(input,output,entry->d_name,depth+1,error)){ok=NO;break;}
+                    }
+                    closedir(walk);
+                }
             }
-        }else{
-            NSString *dest=[session.stringByDeletingLastPathComponent stringByAppendingPathComponent:leaf];[fm removeItemAtPath:dest error:nil];
-            if(![fm copyItemAtPath:source toPath:dest error:error] || !HDOwnCopiedTree(dest,error))return NO;
+        }
+        int saved=errno;if(input>=0)close(input);if(output>=0)close(output);
+        if(!ok && error && !*error)*error=HDError(74,[NSString stringWithFormat:@"Cannot collect runtime directory %s: %s",name,strerror(saved)]);
+        return ok;
+    }
+    if(!S_ISREG(st.st_mode)){if(error)*error=HDError(74,@"Runtime output contains a symlink or special file.");return NO;}
+    int input=openat(source,name,O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK),output=-1;BOOL ok=NO;
+    if(input>=0 && fstat(input,&st)==0 && S_ISREG(st.st_mode)){
+        // Replace stale regular output with a new inode. unlinkat never follows a final symlink.
+        if(unlinkat(destination,name,0)==0 || errno==ENOENT)
+            output=openat(destination,name,O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC|O_NOFOLLOW,0644);
+        if(output>=0){
+            ok=YES;char bytes[65536];
+            for(;;){
+                if(HDInterrupted()){ok=NO;errno=ECANCELED;break;}
+                ssize_t count=read(input,bytes,sizeof(bytes));
+                if(count<0 && errno==EINTR)continue;
+                if(count<0){ok=NO;break;}if(!count)break;
+                if(!HDTransfer(output,bytes,(size_t)count,YES)){ok=NO;break;}
+            }
         }
     }
-    return [fm removeItemAtPath:base error:error];
+    int saved=errno;if(input>=0)close(input);if(output>=0 && close(output)!=0){ok=NO;saved=errno;}
+    if(!ok && error)*error=HDError(HDInterrupted()?143:74,HDInterrupted()?@"Export interrupted.":[NSString stringWithFormat:@"Cannot collect runtime file %s: %s",name,strerror(saved)]);
+    return ok;
+}
+BOOL HDCollectContainerOutput(NSDictionary *job,NSError **error){
+    if(getuid()!=HD_MOBILE_UID || geteuid()!=HD_MOBILE_UID || getgid()!=HD_MOBILE_GID || getegid()!=HD_MOBILE_GID){if(error)*error=HDError(77,@"Container output collection requires mobile:mobile.");return NO;}
+    NSString *base=HDContainerOutput(job);if(!base)return YES;
+    int source=open(base.fileSystemRepresentation,O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW);
+    if(source<0){if(errno==ENOENT)return YES;if(error)*error=HDError(74,@(strerror(errno)));return NO;}
+    NSString *session=HDHostPath(job[@"session"]);
+    int destination=open(session.stringByDeletingLastPathComponent.fileSystemRepresentation,O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW);
+    int sourceSession=-1,targetSession=-1;BOOL ok=destination>=0;
+    if(!ok && error)*error=HDError(74,@(strerror(errno)));
+    // Only copy precomputed image folders and the three protocol files; no arbitrary leaves.
+    for(NSDictionary *request in job[@"requests"]){
+        if(!ok)break;NSString *leaf=[request[@"output"] lastPathComponent];struct stat st;
+        if(fstatat(source,leaf.fileSystemRepresentation,&st,AT_SYMLINK_NOFOLLOW)!=0 && errno==ENOENT)continue;
+        ok=HDCopyMobileEntry(source,destination,leaf.fileSystemRepresentation,0,error);
+    }
+    if(ok){
+        sourceSession=openat(source,"session",O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW);
+        targetSession=open(session.fileSystemRepresentation,O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW);
+        ok=sourceSession>=0 && targetSession>=0;
+        if(!ok && error)*error=HDError(74,@"Runtime container is missing its session directory.");
+    }
+    for(NSString *leaf in @[@"progress.json",@"summary.json",@"done.json"]){
+        if(!ok)break;struct stat st;
+        if(fstatat(sourceSession,leaf.fileSystemRepresentation,&st,AT_SYMLINK_NOFOLLOW)!=0 && errno==ENOENT)continue;
+        ok=HDCopyMobileEntry(sourceSession,targetSession,leaf.fileSystemRepresentation,0,error);
+    }
+    if(sourceSession>=0)close(sourceSession);if(targetSession>=0)close(targetSession);
+    if(destination>=0)close(destination);close(source);
+    if(ok)ok=[NSFileManager.defaultManager removeItemAtPath:base error:error];
+    return ok;
 }
 // The supervisor sees the real root filesystem; tweak and request paths live under jbroot.
 static NSString *HDRequestsDirectoryPath(void){return HDJBPath("/var/mobile/Library/Caches/HeaderDump/requests");}
@@ -212,7 +273,8 @@ static BOOL HDRunFrontBoardJob(NSString *bundleID,NSDictionary *job,NSString *ru
         }
         if(pid>0){kill(pid,SIGKILL);pid=0;}
         if(hdSignal || !finished){if(error)*error=HDError(hdSignal?128+hdSignal:124,hdSignal?@"Export interrupted.":@"FrontBoard-launched app did not finish");return NO;}
-        ok=HDCopyContainerOutput(base,HDHostPath(job[@"session"]),error);
+        // The unprivileged worker collects the container after this reply.
+        ok=YES;
     }@finally{
         if(pid>0)kill(pid,SIGKILL);
         NSError *cleanupError=nil;
@@ -226,12 +288,17 @@ BOOL HDRequestInjectedJob(int channel,NSUInteger index,NSDictionary *job,NSError
     if(!HDTransfer(channel,&request,sizeof request,YES)){if(error)*error=HDError(71,@"Root supervisor disconnected.");return NO;}
     // FrontBoard may spend 25 s launching before the runtime's 30 s completion window.
     NSUInteger previous=NSUIntegerMax;double deadline=HDClock()+65;
+    NSString *container=HDContainerOutput(job);
     for(;;){
         struct pollfd p={.fd=channel,.events=POLLIN};int ready=poll(&p,1,100);
         if(ready<0 && errno==EINTR && !hdSignal)continue;
         if(hdSignal || HDClock()>=deadline || ready<0){if(error)*error=HDError(hdSignal?128+hdSignal:124,@"Injection response interrupted or timed out.");return NO;}
         // Only the mobile worker reads files controlled by the injected process.
         id progress=HDReadJSON([HDHostPath(job[@"session"]) stringByAppendingPathComponent:@"progress.json"]);
+        if(!progress){
+            if(!container)container=HDContainerOutput(job);
+            if(container)progress=HDReadJSON([container stringByAppendingPathComponent:@"session/progress.json"]);
+        }
         if([progress isKindOfClass:NSDictionary.class] && [progress[@"done"] isKindOfClass:NSNumber.class] && [progress[@"total"] isKindOfClass:NSNumber.class] && [progress[@"item"] isKindOfClass:NSString.class]){
             NSUInteger done=[progress[@"done"] unsignedIntegerValue],total=[job[@"requests"] count];
             if(done<=total && [progress[@"total"] unsignedIntegerValue]==total && done!=previous){

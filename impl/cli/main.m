@@ -119,10 +119,14 @@ static int HDDumpWorker(NSString *mode,NSString *target,NSString *output,NSMutab
             NSDictionary *job=jobs[i];
             if(![NSFileManager.defaultManager createDirectoryAtPath:HDHostPath(job[@"session"]) withIntermediateDirectories:NO attributes:@{NSFilePosixPermissions:@0700} error:&error])return HDFail(error);
             HDSetProgress([job[@"base"] unsignedIntegerValue],requests.count,[job[@"executable"] lastPathComponent]);
-            if(!HDRequestInjectedJob(channel,i,job,&error) || !HDInjectedResults(job,results,&error)){
+            BOOL launched=HDRequestInjectedJob(channel,i,job,&error);
+            NSError *collectionError=nil;
+            BOOL collected=HDCollectContainerOutput(job,&collectionError);
+            if(!error && !collected)error=collectionError;
+            if(!launched || !collected || !HDInjectedResults(job,results,&error)){
                 // App extensions cannot be launched through FrontBoard and RootHide blocks direct spawn;
                 // skip them so the main app's headers are still delivered.
-                if([job[@"executable"] rangeOfString:@".appex/"].location==NSNotFound)return HDFail(error);
+                if(error.code==124 || error.code>=128 || [job[@"executable"] rangeOfString:@".appex/"].location==NSNotFound)return HDFail(error);
                 fprintf(stderr,"WARN skipped extension %s: %s; --mode ipsw can dump extensions\n",HDProtocolText([job[@"executable"] lastPathComponent]).UTF8String,HDProtocolText(error.localizedDescription?:@"failed").UTF8String);fflush(stderr);
                 [skipped addObject:@{@"executable":job[@"executable"],@"error":error.localizedDescription?:@"failed"}];error=nil;
             }
