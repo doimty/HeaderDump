@@ -218,6 +218,15 @@ NSString *HDDemangle(NSString *name) {
         while(cursor<end && *cursor>='0' && *cursor<='9')cursor++;
     }
     if(cursor!=end){[self warn:@"Method argument limit exceeded."];return @[];}
+    for(NSUInteger i=0;i<types.count;i++){
+        HDType *type=types[i];BOOL arrayReturn=i==0 && [type.kind isEqualToString:@"array"];
+        BOOL voidArgument=i>=3 && [type.kind isEqualToString:@"scalar"] && ([type.base isEqualToString:@"void"] || [type.base isEqualToString:@"const void"]);
+        if(arrayReturn || voidArgument){
+            NSString *reason=arrayReturn?@"invalid array return type":@"invalid void argument type";
+            HDType *fallback=[HDType new];fallback.base=[NSString stringWithFormat:@"void * /* %@ */",reason];types[i]=fallback;
+            [self warn:[NSString stringWithFormat:@"Method has an %@; represented as void *.",reason]];
+        }
+    }
     return types;
 }
 - (NSString *)structureHeader {

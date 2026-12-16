@@ -11,6 +11,7 @@
 - 上一批已复核 static/ipsw 与 native/Go 构建入口，没有由猜测裁剪上游命令。上游 `.goreleaser.yml` 有 iOS 构建入口，SQLite/libc 有 Darwin arm64 源码，Go 1.24.2 源码允许 ios/arm64 exe/external linking；这些只说明源码路径存在，不证明完整依赖可编译。Mac fixture 编译/语义、ipsw iOS cgo、新请求位置在 sandbox 中的读取、可选 UIKit 图标 API 和注入行为仍待 CI/设备。保持 UIKit/中文/无 SwiftUI/无等宽字体，保留历史 PMAP_CS 风险事实。
 
 ## 持续完善（2026-12-16）
+- runtime 非法方法类型：动态注册元数据可以包含返回数组或显式 void/const void 参数，原先 decodeMethod 直接输出，造成不能声明的头文件。现在仅这两类类型回退为带原因的 void *，保留参数槽位并记入 warning；正常 void 返回不变。现有 decoder fixture 覆盖两类及 qualifier，production generator fixture 用 class_addMethod 注册异常编码（不调用 IMP），核对注释声明并纳入生成头文件 clang 检查。仅源码/索引语义、shell 语法和 diff 静态检查，未编译/运行 fixture。
 - runtime 空标签方法：Objective-C 的 foo:: 是合法选择子，可声明为 foo:(id)a :(id)b；原先逐段强制非空标识符，导致这类实例/类/协议方法被静默省略。现在仅非空参数标签进行标识符检查，无参数方法仍要求合法名字；现有 production generator fixture 加入真实 combine:: 方法并核对导出声明，继续纳入生成头文件 clang 入口。仅源码/选择子拼接、shell 语法与 diff 静态检查，fixture 未编译/运行。
 - runtime 聚合身份：union Choice 原先映射到 HD_Choice_Union，与真实 struct Choice_Union 冲突，导致 kind/布局被串用；匿名 HD_Anonymous_ 名也可能别名到真实 named struct。现在保留 named struct 的 HD_ 前缀，为 named union 与两种匿名聚合使用互不重叠的前缀，继续按同一原始身份解析 opaque 指针和完整定义，Foundation NSZone 分支保持匹配。现有 Mac decoder fixture 增加冲突样本/两种布局/同名异类与匿名稳定性，生成头文件 clang 入口包含这些定义。仅源码/标签推导、shell 语法与 diff 静态检查，未编译/运行 fixture。
 - UIKit 目录分享：原先无条件复用同名 sibling ZIP，应用中删除子头文件或外部编辑之后，分享父目录仍会携带旧归档内容。现在目录分享始终以 Foundation `.forUploading` 在后台创建当前目录的临时快照，沿用活动任务保护及分享完成/失败的临时目录清理；直接点 ZIP 文件仍分享该保存的快照。仅 Swift/Foundation 调用链和 diff 静态检查，未运行 UI；设备验收需覆盖“删除子文件后分享父目录”。

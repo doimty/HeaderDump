@@ -1,6 +1,7 @@
 #import <Foundation/Foundation.h>
 #import "HDHeaderGenerator.h"
 #import "HDumpFiles.h"
+#import <objc/runtime.h>
 #include <mach-o/dyld.h>
 #include <stdio.h>
 #include <unistd.h>
@@ -69,12 +70,18 @@ typedef struct HDGeneratorPoint { double x; double y; } HDGeneratorPoint;
 
 static NSUInteger failures;
 static void Check(BOOL ok,NSString *message){if(!ok){fprintf(stderr,"FAIL %s\n",message.UTF8String);failures++;}}
+static void HDInvalidReturn(id object,SEL selector){(void)object;(void)selector;}
+static void HDInvalidArgument(id object,SEL selector,void *value){(void)object;(void)selector;(void)value;}
 int main(int argc,const char *argv[]){
     @autoreleasepool {
         if(argc!=2)return 64;
         NSString *root=@(argv[1]);NSError *error=nil;
         // Keep class/protocol metadata live before asking for the executable's image.
         Check([HDGeneratorFixture totalCount]==1 && @protocol(HDGeneratorChild)!=nil,@"Register fixture metadata");
+        // Runtime-registered metadata need not obey source language type rules.
+        // These implementations are never invoked; inspect their encodings only.
+        Check(class_addMethod(HDGeneratorFixture.class,sel_registerName("hd_invalidReturn"),(IMP)HDInvalidReturn,"[3i]@:"),@"Register an invalid array return encoding");
+        Check(class_addMethod(HDGeneratorFixture.class,sel_registerName("hd_invalidArgument:"),(IMP)HDInvalidArgument,"v@:v"),@"Register an invalid void argument encoding");
         NSDictionary *summary=HDGenerateHeaders(@(_dyld_get_image_name(0)),root,&error);
         Check(summary!=nil,error.localizedDescription?:@"Generate fixture headers");
         if(!summary)return 1;
@@ -95,6 +102,7 @@ int main(int argc,const char *argv[]){
         Check([classHeader containsString:@"void * /* function pointer; runtime encoding omits its signature */ _callback;"] && [classHeader containsString:@"setCallback:(void * /* function pointer; runtime encoding omits its signature */)arg1;"],@"Function pointer ivar and method do not acquire a fabricated pointer layer");
         Check([classHeader containsString:@"move:(HD_HDGeneratorPoint)arg1 context:(void *)arg2"],@"Method argument and struct return decoding");
         Check([classHeader containsString:@"- (long long)combine:(long long)arg1 :(long long)arg2;"],@"Legal empty selector keyword pieces are exported");
+        Check([classHeader containsString:@"- (void * /* invalid array return type */)hd_invalidReturn;"] && [classHeader containsString:@"- (void)hd_invalidArgument:(void * /* invalid void argument type */)arg1;"],@"Invalid runtime method types produce annotated declarable signatures");
         Check([classHeader containsString:@"+ (void)perform:(id /* block; runtime encoding omits its signature */)arg1;"],@"Block argument fallback");
         NSString *protocol=read(@"HDGeneratorChild-Protocol.h");
         Check([protocol containsString:@"#import \"HDGeneratorParent-Protocol.h\""] && [protocol containsString:@"@protocol HDGeneratorChild <HDGeneratorParent>"],@"Parent protocol import");

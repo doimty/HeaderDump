@@ -39,6 +39,13 @@ int main(int argc,const char *argv[]) {
         }
         NSArray<HDType *> *registers=[decoder decodeMethod:"i24@0:8i+16"];
         HDCheck(registers.count==4,@"Signed register offsets");
+        HDTypeDecoder *invalidMethod=[HDTypeDecoder new];
+        NSArray<HDType *> *invalidReturn=[invalidMethod decodeMethod:"[3i]@:"];
+        HDCheck(invalidReturn.count==3 && [invalidReturn[0].abstractType isEqualToString:@"void * /* invalid array return type */"],@"Array method return is replaced with a declarable type");
+        NSArray<HDType *> *invalidVoid=[invalidMethod decodeMethod:"v@:v"];
+        HDCheck(invalidVoid.count==4 && [invalidVoid[3].abstractType isEqualToString:@"void * /* invalid void argument type */"] && invalidMethod.warnings.count==2,@"Void method argument retains its slot with an explicit warning");
+        NSArray<HDType *> *invalidConstVoid=[invalidMethod decodeMethod:"v@:rv"];
+        HDCheck(invalidConstVoid.count==4 && [invalidConstVoid[3].abstractType isEqualToString:@"void * /* invalid void argument type */"],@"Qualified void remains an invalid argument");
 
         NSString *aggregate=@"{Pair=\"origin\"{Point=dd}\"samples\"[3f]\"flags\"b3\"next\"^{Pair}}";
         HDType *pair=[decoder decode:aggregate.UTF8String];
