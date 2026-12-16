@@ -38,6 +38,9 @@ int main(int argc,const char *argv[]) {
         HDExpect("rAi",@"const _Atomic(int) value");
         HDExpect("Ar*",@"_Atomic(const char *) value");
         HDExpect("A@",@"_Atomic(id) value");
+        HDExpect("@",@"id value");
+        HDExpect("[3@]",@"id value[3]");
+        HDExpect("^#",@"Class *value");
         HDExpect("@?",@"id /* block; runtime encoding omits its signature */ value");
         HDExpect("^?",@"void * /* function pointer; runtime encoding omits its signature */ value");
         HDExpect("^^?",@"void * /* function pointer; runtime encoding omits its signature */ *value");
@@ -46,6 +49,21 @@ int main(int argc,const char *argv[]) {
         HDExpect("^{_NSZone}",@"NSZone *value");
         HDExpect("^{_NSZone=}",@"NSZone *value");
         HDExpect("^^{_NSZone=}",@"NSZone **value");
+
+        NSDictionary<NSString *,NSString *> *objectStorage=@{
+            @"^@":@"id __unsafe_unretained /* ARC ownership unavailable */ *value",
+            @"^^@":@"id __unsafe_unretained /* ARC ownership unavailable */ **value",
+            @"[2^@]":@"id __unsafe_unretained /* ARC ownership unavailable */ *value[2]",
+            @"^[3@]":@"id __unsafe_unretained /* ARC ownership unavailable */ (*value)[3]",
+            @"^@\"NSString\"":@"NSString * __unsafe_unretained /* ARC ownership unavailable */ *value",
+            @"^^@\"NSObject<NSCopying>\"":@"NSObject<NSCopying> * __unsafe_unretained /* ARC ownership unavailable */ **value",
+            @"^@?":@"id /* block; runtime encoding omits its signature */ __unsafe_unretained /* ARC ownership unavailable */ *value"
+        };
+        for(NSString *encoding in objectStorage){
+            HDTypeDecoder *storageDecoder=[HDTypeDecoder new];
+            HDCheck([[[storageDecoder decode:encoding.UTF8String] declaration:@"value"] isEqualToString:objectStorage[encoding]],@"Object storage pointer keeps its layers and an explicit ownership fallback");
+            HDCheck(storageDecoder.warnings.count==1 && [storageDecoder.warnings[0] containsString:@"ARC ownership"],@"Unavailable storage ownership is reported once through nested pointers and arrays");
+        }
 
         HDTypeDecoder *decoder=[HDTypeDecoder new];
         NSArray<HDType *> *method=[decoder decodeMethod:"v32@0:8r^i16@?24"];
@@ -176,6 +194,9 @@ int main(int argc,const char *argv[]) {
             NSString *output=@(argv[1]);
             NSString *source=[decoder.structureHeader stringByAppendingFormat:@"\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n",[pair declaration:@"pair"],[[decoder decode:"^[3i]"] declaration:@"arrayPointer"],[bitfieldPointer declaration:@"bitfieldPointer"],[pointerArray declaration:@"pointerArray"],[opaque declaration:@"opaqueValue"],[opaqueArray declaration:@"opaqueArray"],[opaquePointer declaration:@"opaquePointer"],[[decoder decode:"^?"] declaration:@"callback"],[[decoder decode:"^^?"] declaration:@"callbackPointer"],[[decoder decode:"[2^?]"] declaration:@"callbacks"]];
             source=[source stringByAppendingFormat:@"\n%@;\n%@;\n",[opaqueAtomicPointer declaration:@"opaqueAtomicPointer"],[atomicOpaquePointer declaration:@"atomicOpaquePointer"]];
+            NSUInteger index=0;
+            for(NSString *encoding in [objectStorage.allKeys sortedArrayUsingSelector:@selector(compare:)])
+                source=[source stringByAppendingFormat:@"\nstruct HDStorageCase%lu { %@; };\n",(unsigned long)index++,[[decoder decode:encoding.UTF8String] declaration:@"storage"]];
             NSError *error=nil;
             HDCheck([source writeToFile:output atomically:YES encoding:NSUTF8StringEncoding error:&error],error.localizedDescription?:@"Write generated fixture");
         }

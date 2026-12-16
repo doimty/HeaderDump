@@ -25,6 +25,7 @@ BOOL HDPrepareOutputDirectory(NSString *path,NSError **error){
 
 typedef struct HDGeneratorPoint { double x; double y; } HDGeneratorPoint;
 typedef struct HDGeneratorAligned { char prefix; unsigned : 0; int value; } HDGeneratorAligned;
+typedef struct HDGeneratorObjectStorage { id __unsafe_unretained *items; } HDGeneratorObjectStorage;
 @protocol HDGeneratorParent
 - (NSInteger)requiredValue;
 @end
@@ -50,14 +51,20 @@ typedef struct HDGeneratorAligned { char prefix; unsigned : 0; int value; } HDGe
     _Atomic(int *) _atomicPointer;
     _Atomic(id) _atomicObject;
     int _Complex _complexCount;
+    id __unsafe_unretained *_objectStorage;
+    NSObject * __unsafe_unretained *_namedObjectStorage;
+    id __unsafe_unretained (*_objectRows)[3];
+    HDGeneratorObjectStorage _storage;
 }
 @property(nonatomic,copy,getter=displayTitle,setter=renameTitle:) NSString *title;
 @property(nonatomic,weak) NSObject *delegate;
 @property(class,nonatomic,readonly) NSInteger totalCount;
+@property(nonatomic,assign) id __unsafe_unretained *objectStorage;
 - (HDGeneratorPoint)move:(HDGeneratorPoint)point context:(void *)context;
 - (void)setCallback:(void (*)(NSInteger))callback;
 - (NSInteger)combine:(NSInteger)first :(NSInteger)second;
 - (unsigned __int128)wideValue:(__int128)value;
+- (void)readObject:(id __autoreleasing *)object;
 + (void)perform:(void (^)(void))completion;
 @end
 @implementation HDGeneratorFixture
@@ -69,6 +76,7 @@ typedef struct HDGeneratorAligned { char prefix; unsigned : 0; int value; } HDGe
 - (void)setCallback:(void (*)(NSInteger))callback{_callback=callback;}
 - (NSInteger)combine:(NSInteger)first :(NSInteger)second{return first+second;}
 - (unsigned __int128)wideValue:(__int128)value{return (unsigned __int128)value;}
+- (void)readObject:(id __autoreleasing *)object{(void)object;}
 + (void)perform:(void (^)(void))completion{if(completion)completion();}
 @end
 @interface NSObject (HeaderDumpFixture)
@@ -125,10 +133,14 @@ int main(int argc,const char *argv[]){
         Check([classHeader containsString:@"const int (*_constantValues)[3];"],@"Read-only pointer-to-array ivar preserves its element qualifier and parentheses");
         Check([classHeader containsString:@"_Atomic(int) _atomicCount;"] && [classHeader containsString:@"_Atomic(int *) _atomicPointer;"] && [classHeader containsString:@"_Atomic(id) _atomicObject;"],@"Compiler-emitted C11 atomic scalar and pointers retain their atomic identity");
         Check([classHeader containsString:@"int _Complex _complexCount;"],@"Compiler-emitted integer complex ivar retains both components");
+        // Clang also erases the named pointee's class behind '^', leaving ^@.
+        Check([classHeader containsString:@"id __unsafe_unretained /* ARC ownership unavailable */ *_objectStorage;"] && [classHeader containsString:@"id __unsafe_unretained /* ARC ownership unavailable */ *_namedObjectStorage;"] && [classHeader containsString:@"id __unsafe_unretained /* ARC ownership unavailable */ (*_objectRows)[3];"],@"Compiler-emitted object storage pointers have declarable ARC ownership in ivars and array pointees");
+        Check([classHeader containsString:@"id __unsafe_unretained /* ARC ownership unavailable */ *objectStorage;"] && [classHeader containsString:@"- (id __unsafe_unretained /* ARC ownership unavailable */ *)objectStorage;"] && [classHeader containsString:@"- (void)readObject:(id __unsafe_unretained /* ARC ownership unavailable */ *)arg1;"] && [structs containsString:@"id __unsafe_unretained /* ARC ownership unavailable */ *items_0;"],@"The same ownership fallback covers properties, method parameters/results and aggregate fields");
         Check([classHeader containsString:@"- (void * /* invalid array return type */)hd_invalidReturn;"] && [classHeader containsString:@"- (void)hd_invalidArgument:(void * /* invalid void argument type */)arg1;"],@"Invalid runtime method types produce annotated declarable signatures");
         Check([classHeader containsString:@"void * /* unknown */ hd_invalidVoidProperty;"],@"Qualified void property uses a declarable pointer fallback");
         Check([classHeader containsString:@"void * /* unknown */ hd_missingType;"] && [classHeader containsString:@"int hd_invalidAccessors;"] && ![classHeader containsString:@"getter=bad"] && ![classHeader containsString:@"setter=bad"],@"Invalid property metadata keeps a declarable type and default accessor fallback");
         NSString *warnings=[summary[@"warnings"] componentsJoinedByString:@"\n"];
+        Check([warnings containsString:@"Object storage pointer encoding omits ARC ownership"],@"Generated headers report unavailable storage ownership instead of implying it was recovered");
         Check([warnings containsString:@"Property hd_missingType has no type encoding"] && [warnings containsString:@"Property hd_invalidAccessors has an invalid getter"] && [warnings containsString:@"Property hd_invalidAccessors has an invalid setter"],@"Missing type and invalid accessor metadata are reported instead of silently discarded");
         Check([classHeader containsString:@"+ (void)perform:(id /* block; runtime encoding omits its signature */)arg1;"],@"Block argument fallback");
         NSString *protocol=read(@"HDGeneratorChild-Protocol.h");

@@ -1,5 +1,6 @@
 # DEVLOG
 ## 接续检查点（2026-12-17 CST，继续模块静态审计，构建/设备验收待补）
+- 本轮换机恢复起点 `734c75a`，工作树干净；使用 deploy key fetch 后本地与 origin/feat/v0.1 为 0/0，main 本地/远端仍为 `9e51db2`。继续已有 `^@` 对象存储 ARC 审计，无未提交修改需要恢复；goal 已由用户恢复 active，继续模块修复，不重复外部入口记录。
 - 分支为 `feat/v0.1`，原有实现基线 `15f9885`；最新功能提交 `166adab` 已使用 deploy key 非 force 推送，工作区在本检查点之前干净。`main`/`origin/main` 保持 `9e51db2`，未合并；不得因原 goal 文本写 push main 而忽略 Yahel 后续更正。换机后已 fetch 核对本地/远端无领先落后。watch 23:17 提到的五份取消处理修改完整保存在 `bc173fb`；01:07 提到的 README、DEVLOG、CLI README、HeaderGeneratorTests 四份修改保存在 `490023a`，两者均为远端分支祖先，没有丢弃。
 - 本轮恢复时 6 份未提交 atomic 修改完整核对后收进 `1df43ac`，补齐原子/数组构造的完整布局依赖（含指针包裹）与异常方法回退；随后 `33832a4` 保证协议 UTF-16/emoji 边界输出有效 UTF-8，`7a97f1e` 系统镜像扫描错误/超限贯通 list 和短名称解析，`166adab` 中文输出名称按 UTF-8 字节预算并预留临时 ZIP 后缀。前两项依据 Clang ASTContext/Sema 类型规则和 Unicode scalar 边界，现有 Mac fixture 增补但未编译/执行。此前 `98d0448` 已导出逐项扫描错误隔离、`c9419e1` 应用发现错误贯通同样已推送。
 - `166adab` 完成全量静态检查：4 Python AST、4 shell/postinst、2 Python heredoc、4 plist/entitlements、6 workflow shell/指定 Xcode/机型/3 artifacts、76 个中英文键/格式/字面量 lookup、UIKit/字体、Markdown 编码/README 本地链接、从 c9419e1 起的 diff 均通过；本地与 origin 功能分支 0/0，main 双方仍为 9e51db2，73 个跟踪文件。下一轮继续审计 generator/decoder 元数据防御、supervisor 收尾与 UIKit 四页；收到 CI/设备证据优先处理实际失败。goal active，未将静态检查当作构建或设备验收。
@@ -19,6 +20,7 @@
 - 上一批已复核 static/ipsw 与 native/Go 构建入口，没有由猜测裁剪上游命令。上游 `.goreleaser.yml` 有 iOS 构建入口，SQLite/libc 有 Darwin arm64 源码，Go 1.24.2 源码允许 ios/arm64 exe/external linking；这些只说明源码路径存在，不证明完整依赖可编译。Mac fixture 编译/语义、ipsw iOS cgo、新请求位置在 sandbox 中的读取、可选 UIKit 图标 API 和注入行为仍待 CI/设备。保持 UIKit/中文/无 SwiftUI/无等宽字体，保留历史 PMAP_CS 风险事实。
 
 ## 持续完善（2026-12-16）
+- runtime 对象存储指针：`^@` 原先直接输出 id *，Clang ARC 在 ivar/聚合字段/返回类型中要求显式 pointee ownership，方法参数还会默认推断 autoreleasing。对照 llvmorg-19.1.7 ARC 文档 Ownership inference 与 SemaType::inferARCLifetimeForPointee，现对对象 slot（含数组 pointee、双指针、命名对象与 block 回退）显式使用 __unsafe_unretained，并在声明/summary 记录 ownership 不可恢复；Class * 保留合法的隐式 unsafe 规则。现有 Mac decoder/generator fixture 增加真实 ivar、结构体字段、属性与 autoreleasing 参数元数据及生成头文件 clang 入口。README/CLI 同步边界；仅源码/声明树、shell/diff 静态检查，未编译或执行，验收仍待 CI/设备。
 - runtime 属性诊断：属性缺失 T 类型和非法 G/S accessor 原先静默采用默认值，256 属性上限也未报告，summary/界面可能误认为完整恢复。现在为这些情况记录具体属性名和回退原因，保留可声明的 void */默认 accessor；现有 Mac production generator fixture 通过 class_addProperty 注册缺失类型与非法 G/S 样本，核对声明/三条具体 warning，并沿既有 clang 入口检查。仅 runtime 属性 API/控制流、shell/diff 静态检查，未编译/执行。
 - ipsw 中文诊断截断：helper stderr 保留前 32 KiB 时可能截入多字节 UTF-8，原先整段退到 Latin-1，导致前面有效中文也乱码。现在在保留上限处尝试去掉最多 3 个尾字节，恢复有效 UTF-8 前缀；内部非法编码仍用既有 fallback。现有 Mac supervisor fixture 用单次 printf 输出 33000 字节汉字、退出 65，断言具体中文/状态/长度，不启动 iOS helper。本机只做脚本/diff 和字节边界静态检查，未编译或执行 fixture。
 - RootHide rc=202 回收：本地 Dopamine-fork c2b9cfe 的 systemhook roothider_main.c 明确先 __posix_spawn_inline、保留 pidp，jbdSpawnPatchChild 失败后 SIGQUIT/SIGKILL 再返回 202。原注入 HDSpawn 已回收，但 app bridge 与 CLI re-exec worker 的错误出口未 wait。现在这两处关闭 channel 后仅对 202/有效 PID 做 waitpid（EINTR 重试），bridge 重置 PID，worker 给具体 RootHide 诊断。仅上游 fork 源码/三个 spawn 入口对照、PID/fd/返回码与 diff 静态检查，未运行 hook/设备，反复启动失败后的无 zombie 验收仍待设备。

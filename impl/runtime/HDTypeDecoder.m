@@ -128,6 +128,17 @@ NSString *HDDemangle(NSString *name) {
             if(((parsed==9 && memcmp(start,"{_NSZone}",9)==0) || (parsed==10 && memcmp(start,"{_NSZone=}",10)==0)) && [pointee.aggregateTag isEqualToString:@"HD__NSZone"]){
                 pointee.base=@"NSZone";pointee.aggregateTag=nil;
             }
+            // ARC rejects pointers to ownership-unqualified object storage in
+            // ivars/fields/results, and infers autoreleasing for parameters.
+            // Runtime encodings erase that ownership. Use an explicit annotated
+            // fallback on the object slot, also inside a pointee array. Class
+            // already has implicit unsafe ownership under ARC.
+            HDType *storage=pointee;
+            while([storage.kind isEqualToString:@"array"])storage=storage.child;
+            if(storage.objectType && ![storage.base isEqualToString:@"Class"] && ![storage.base isEqualToString:@"const Class"]){
+                storage.base=[storage.base stringByAppendingString:@" __unsafe_unretained /* ARC ownership unavailable */"];
+                [self warn:@"Object storage pointer encoding omits ARC ownership; used __unsafe_unretained."];
+            }
             t.kind=@"pointer";t.child=pointee;break;
         }
         case 'A': {

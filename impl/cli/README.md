@@ -173,6 +173,11 @@ dependencies, including a pointer to an atomic aggregate (which still needs its 
 invalid atomic combinations are annotated and warned rather than emitted as invalid types.
 The `j` encoding preserves Clang's integer complex types as well as floating-point
 complex types; invalid component types warn and fall back to an annotated pointer.
+Pointers to object storage (`^@`, including nested/array pointees) use an explicit
+`__unsafe_unretained` qualifier with an annotation and summary warning. Runtime
+encodings erase ARC ownership; this fallback makes ivars/fields/results declarable
+without claiming to recover the original ownership or inferring autoreleasing in
+method parameters. `Class *` keeps ARC's existing implicit unsafe ownership.
 
 Device validation is required for Dopamine/RootHide injection and persona support.
 `hdump list system [--json]` lists shared-cache images and system frameworks/libraries,
