@@ -29,6 +29,9 @@ int main(int argc,const char *argv[]) {
         HDExpect("b7",@"unsigned int value : 7");
         HDExpect("b0",@"unsigned int : 0");
         HDExpect("jd",@"double _Complex value");
+        HDExpect("ji",@"int _Complex value");
+        HDExpect("jQ",@"unsigned long long _Complex value");
+        HDExpect("^rji",@"const int _Complex *value");
         HDExpect("Ai",@"_Atomic(int) value");
         HDExpect("^Ai",@"_Atomic(int) *value");
         HDExpect("A^i",@"_Atomic(int *) value");
@@ -72,6 +75,8 @@ int main(int argc,const char *argv[]) {
         HDCheck([header containsString:@"HD_Pair *next_3;"],@"Recursive pointers use a forward declaration");
         [decoder decode:"{WideIntegers=tT[2T]}"];
         HDCheck([decoder.structureHeader containsString:@"__int128 field0;"] && [decoder.structureHeader containsString:@"unsigned __int128 field2[2];"],@"128-bit integers keep their scalar width in aggregate fields and arrays");
+        [decoder decode:"{ComplexIntegers=jc[2jQ]}"];
+        HDCheck([decoder.structureHeader containsString:@"signed char _Complex field0;"] && [decoder.structureHeader containsString:@"unsigned long long _Complex field1[2];"],@"Integer complex fields and arrays preserve both components");
         [decoder decode:"{Aligned=cb0i}"];
         HDCheck([decoder.structureHeader containsString:@"unsigned int : 0;"],@"Zero-width bitfield remains an unnamed alignment barrier");
         HDCheck(![decoder.structureHeader containsString:@"unsigned int field1 : 0;"],@"Zero-width bitfield cannot use an invented field name");
@@ -146,6 +151,10 @@ int main(int argc,const char *argv[]) {
         HDCheck([[[decoder decode:"{Known}"] declaration:@"knownValue"] isEqualToString:@"HD_Known knownValue"],@"Previously discovered complete layout can be used by value");
         [decoder decode:"{QualifiedVoid=\"item\"rv}"];
         HDCheck([decoder.structureHeader containsString:@"void * /* invalid void field */ item_0;"],@"Qualified void aggregate fields cannot become invalid by-value declarations");
+        for(NSString *encoding in @[@"jv",@"j@",@"j^i",@"jAi",@"jB"]){
+            HDTypeDecoder *odd=[HDTypeDecoder new];HDType *type=[odd decode:encoding.UTF8String];
+            HDCheck(odd.warnings.count>0 && [[type declaration:@"value"] isEqualToString:@"void * /* unknown */ value"],@"Invalid complex combinations produce a declarable warning fallback");
+        }
         NSMutableString *deep=[NSMutableString string];for(int i=0;i<1024;i++)[deep appendString:@"^"];[deep appendString:@"i"];
         HDTypeDecoder *bounded=[HDTypeDecoder new];[bounded decode:deep.UTF8String];
         HDCheck(bounded.warnings.count>0,@"Deep pointer recursion is bounded");

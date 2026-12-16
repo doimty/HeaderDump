@@ -201,7 +201,12 @@ NSString *HDDemangle(NSString *name) {
         case '?':t.base=@"void * /* unknown or function pointer */";break;
         default:[self warn:[NSString stringWithFormat:@"Unsupported type encoding byte 0x%02x.",(unsigned char)c]];break;
     }
-    if(isComplex && ([t.base isEqualToString:@"float"] || [t.base isEqualToString:@"double"] || [t.base isEqualToString:@"long double"]))t.base=[t.base stringByAppendingString:@" _Complex"];
+    if(isComplex){
+        // Clang supports integer complex types as well as floating-point ones.
+        // Dropping 'j' halves their storage and changes ivar/aggregate layouts.
+        if(strchr("cCsSiIlLqQfdD",c))t.base=[t.base stringByAppendingString:@" _Complex"];
+        else{t=[HDType new];[self warn:@"Invalid complex component type; represented as void *. "];}
+    }
     if(isConst){
         // Clang emits the pointee's read-only qualifier before the outer '^'.
         // An array stores that qualifier on its element; preserve both cases.

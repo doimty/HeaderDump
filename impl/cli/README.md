@@ -164,6 +164,8 @@ the `r^[3i]` encoding for a pointer to an array of const int.
 The `A` encoding retains C11 `_Atomic(...)` values and complete aggregate layout
 dependencies, including a pointer to an atomic aggregate (which still needs its layout);
 invalid atomic combinations are annotated and warned rather than emitted as invalid types.
+The `j` encoding preserves Clang's integer complex types as well as floating-point
+complex types; invalid component types warn and fall back to an annotated pointer.
 
 Device validation is required for Dopamine/RootHide injection and persona support.
 `hdump list system [--json]` lists shared-cache images and system frameworks/libraries,
