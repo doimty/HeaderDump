@@ -41,15 +41,19 @@ clang 版本和六类 production fixture 的输出，workflow 用 pipefail 保�
 
 本次只读查看 GitHub：在 `d066174`、`8bceb35` 时 check-runs 返回 0，早期 commit status 接口遇到 API 限流；
 `1318115` 的 check-runs 仍为 0，status 返回 pending 但 statuses 为空，分支 GitHub Actions runs 也为 0。
+`1542a1b` 的 check-runs 为 0、status pending/statuses 为空，公开 releases 为空。
 这些结果无法说明 Codemagic 是否已经运行，也无法替代该服务的 build 状态。
 
-截至 `8f05111` 的本机静态检查：diff、shell 与 workflow 内嵌脚本语法、Python AST、YAML、
+截至 `67518e7` 的本机静态检查：diff、shell 与 workflow 内嵌脚本语法、Python AST、YAML、
 plist/entitlements 解析、76 个中英文 UI 键一致/字面量 lookup、文档编码和 README 本地链接均通过。
 签名源 plist 的 AppBundles/AppDataContainers 权限一致，打包 verifier 将检查实际签名。
 临时上游原始源码的 checked patch
 只修改三处预期文本。六类 Mac 主机回归（类型解码、Mach-O、ZIP、头文件生成、supervisor、JSON）
 和 Check package 尚未执行，
 这些静态结果不证明 Apple 编译成功、头文件语义正确或 deb 可安装。
+新增的 opaque 聚合、应用映像枚举边界、SDK 协议/NSZone 和继承信号屏蔽 fixture 也仍待 Mac CI，
+没有将新增用例或源码修复记为执行通过。2026-12-17 CST 换机恢复后 fetch 确认功能分支同步，
+watch 指出的四份未提交修改已包含在远端 `490023a`，main 未合并。
 
 ## 设备取证（待录入）
 
