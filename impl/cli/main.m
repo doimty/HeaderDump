@@ -18,14 +18,14 @@
 #include <mach-o/dyld.h>
 extern char **environ;
 
-static void HDUsage(void) {
-    fprintf(stderr,"HeaderDump %s\n"
+static BOOL HDUsage(void) {
+    return fprintf(stderr,"HeaderDump %s\n"
         "usage: hdump list apps [--json]\n"
         "       hdump list system [--json]\n"
         "       hdump list images <bundle-id|path> [--json]\n"
         "       hdump dump --mode runtime|ipsw <target> [-o DIR] [--image NAME] [--zip] [--decrypt]\n"
         "       hdump version\n"
-        "       --decrypt: experimental FairPlay decryption for encrypted ipsw input; quit the target first\n",HD_VERSION);
+        "       --decrypt: experimental FairPlay decryption for encrypted ipsw input; quit the target first\n",HD_VERSION)>=0 && fflush(stderr)==0 && !ferror(stderr);
 }
 static int HDFail(NSError *error) {
     NSString *line=HDProtocolText(error.localizedDescription?:@"Unknown error");
@@ -215,7 +215,9 @@ static int HDMain(int argc,const char *argv[]) {
     if(argc==2 && strcmp(argv[1],"version")==0){
         if(printf("hdump %s\n",HD_VERSION)<0 || fflush(stdout)!=0 || ferror(stdout))return HDFail(HDError(74,@"Cannot write version output."));return 0;
     }
-    if(argc==2 && (strcmp(argv[1],"--help")==0 || strcmp(argv[1],"help")==0)){HDUsage();return 0;}
+    if(argc==2 && (strcmp(argv[1],"--help")==0 || strcmp(argv[1],"help")==0)){
+        if(!HDUsage())return HDFail(HDError(74,@"Cannot write help output."));return 0;
+    }
     if(argc<2){HDUsage();return HDFail(HDError(64,@"A command is required."));}
     NSString *command=@(argv[1]);NSError *error=nil;
     if([command isEqualToString:@"list"]){

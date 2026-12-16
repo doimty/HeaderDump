@@ -76,6 +76,7 @@ stdout contains list data or version text. stderr contains PROGRESS d/t item,
 OK directory, ERR message and optionally ARCHIVE path.
 List/version output checks both flush failures and a previously recorded stream
 error; failed stdout writes return 74 with ERR rather than reporting success.
+The help command checks its stderr output as well and returns 74 if it cannot be written.
 Dump completion also checks the stderr protocol stream. Failed status writes return
 74 while retaining generated files; an ERR cannot be delivered through a broken stream.
 Child stdout and injected targets' stderr are suppressed. Runtime jobs are killed after
