@@ -12,6 +12,7 @@
 #include <mach-o/loader.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #include <spawn.h>
 #include <signal.h>
@@ -318,7 +319,12 @@ static int HDMain(int argc,const char *argv[]) {
     if(!spawnError)spawnError=posix_spawn(&worker,self,&actions,&attributes,workerArgv,workerEnv);
     if(actionsReady)posix_spawn_file_actions_destroy(&actions);if(attributesReady)posix_spawnattr_destroy(&attributes);
     for(size_t i=0;i<argCount;i++)free(workerArgv[i]);free(workerArgv);free(workerEnv);
-    if(spawnError!=0){close(channel[0]);close(channel[1]);return HDFail(HDError(71,@(strerror(spawnError))));}
+    if(spawnError!=0){
+        close(channel[0]);close(channel[1]);
+        // RootHide can return 202 after creating and killing this child.
+        if(spawnError==202 && worker>0)while(waitpid(worker,NULL,0)<0 && errno==EINTR){}
+        return HDFail(HDError(71,spawnError==202?@"RootHide refused the output worker after jbdSpawnPatchChild failed (rc=202).":@(strerror(spawnError))));
+    }
     NSTimeInterval workerTimeout=[mode isEqualToString:@"runtime"] && !jobs.count?30:0;
     close(channel[1]);return HDSupervise(worker,channel[0],jobs,runtime?HDRealPath(runtime):@"",launcher,workerTimeout);
 }

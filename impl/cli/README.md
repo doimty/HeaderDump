@@ -71,6 +71,8 @@ FrontBoard jobs take an exclusive lock in the root-owned installed runtime direc
 before touching shared requests/tweak files. A concurrent fallback fails with code 75
 and a retry message; it never cleans another supervisor's active injection files.
 The original environment-based injection path remains available for direct spawns.
+RootHide's spawn error 202 can leave a created, already terminated child. Both the
+app bridge and CLI worker re-exec reap that PID, as the injected-launch path does.
 
 stdout contains list data or version text. stderr contains PROGRESS d/t item,
 OK directory, ERR message and optionally ARCHIVE path.

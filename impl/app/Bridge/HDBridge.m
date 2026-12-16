@@ -125,7 +125,14 @@ int hd_spawn(const char *path, char *const argv[], HDChild *child) {
     free(environment);
     if (initialized) posix_spawn_file_actions_destroy(&actions);
     HDClose(&out[1]); HDClose(&err[1]); HDClose(&cancellation[1]);
-    if (code) { HDClose(&out[0]); HDClose(&err[0]); HDClose(&cancellation[0]); return code; }
+    if (code) {
+        HDClose(&out[0]); HDClose(&err[0]); HDClose(&cancellation[0]);
+        // The jailbreak hook's 202 follows a successful spawn and SIGKILL.
+        // Reap that child even though the caller will receive a spawn error.
+        if (code == 202 && child->pid > 0)
+            while (waitpid(child->pid, NULL, 0) < 0 && errno == EINTR) {}
+        child->pid = -1; return code;
+    }
     child->stdout_fd = out[0]; child->stderr_fd = err[0]; child->cancel_fd = cancellation[0]; return 0;
 }
 int hd_wait(pid_t pid) {
