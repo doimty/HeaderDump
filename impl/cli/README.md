@@ -154,8 +154,10 @@ each image keeps its nearest extension executable as the runtime injection host.
 Runtime summaries include each requested path and a generated-header manifest.
 After injection the worker checks image order/identity, header counts, unique safe
 filenames and the presence/ownership of every nonempty .h before accepting success.
-Bounded `WARN` lines surface metadata limitations to the UI; summary.json keeps the
-complete warning list. Class/protocol headers import their adopted protocol files.
+Bounded `WARN` lines surface metadata limitations to the UI. Each image retains
+the first 256 distinct warnings and a suppression marker in summary.json; repeated
+limitations do not consume slots that could hold a later different error.
+Class/protocol headers import their adopted protocol files.
 Generated protocol definitions locally scope Clang's duplicate-protocol warning so
 Foundation-declared protocols (for example NSCopying) can coexist with the exported
 metadata. The dumped definition remains in its own file for inspection; other compiler

@@ -179,6 +179,13 @@ int main(int argc,const char *argv[]) {
         NSMutableString *large=[NSMutableString string];for(int i=0;i<65536;i++)[large appendString:@"i"];
         HDTypeDecoder *oversized=[HDTypeDecoder new];[oversized decode:large.UTF8String];
         HDCheck(oversized.warnings.count==1,@"Oversized encoding is rejected");
+        HDTypeDecoder *diagnostics=[HDTypeDecoder new];
+        for(NSUInteger i=0;i<300;i++)[diagnostics decode:"^@"];
+        HDCheck(diagnostics.warnings.count==1,@"Repeated ownership limitations use only one diagnostic slot");
+        [diagnostics warn:@"A later distinct metadata failure"];
+        HDCheck(diagnostics.warnings.count==2 && [diagnostics.warnings.lastObject isEqualToString:@"A later distinct metadata failure"],@"Repeated warnings cannot hide a later distinct failure");
+        for(NSUInteger i=0;i<300;i++)[diagnostics warn:[NSString stringWithFormat:@"Distinct warning %lu",(unsigned long)i]];
+        HDCheck(diagnostics.warnings.count==257 && [diagnostics.warnings.lastObject isEqualToString:@"Further metadata warnings suppressed."],@"Distinct warnings retain the original bound and suppression marker");
         HDCheck(!HDIdentifier(@"Module.Type") && !HDIdentifier(@"bad-name") && HDIdentifier(@"_Valid2"),@"Objective-C identifiers");
 
         // Deterministic malformed corpus: exercise termination and bounded diagnostics.

@@ -58,6 +58,10 @@ NSString *HDDemangle(NSString *name) {
     if((self=[super init])){_definitions=[NSMutableDictionary dictionary];_layouts=[NSMutableDictionary dictionary];_tags=[NSMutableDictionary dictionary];_order=[NSMutableArray array];_classes=[NSMutableSet set];_protocols=[NSMutableSet set];_warnings=[NSMutableArray array];}return self;
 }
 - (void)warn:(NSString *)message {
+    // A shared limitation can recur for every ivar/property/accessor in an
+    // image. Do not let duplicates consume the bounded diagnostic budget and
+    // hide a later distinct metadata error before summary deduplication.
+    if([self.warnings containsObject:message])return;
     if(self.warnings.count<256)[self.warnings addObject:message];
     else if(self.warnings.count==256)[self.warnings addObject:@"Further metadata warnings suppressed."];
 }
