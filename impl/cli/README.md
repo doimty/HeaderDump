@@ -171,6 +171,9 @@ Missing property type metadata, invalid custom accessors and an exceeded attribu
 limit produce warnings alongside declarable fallbacks, rather than silent omissions.
 Unrepresentable selectors and selectors above the 256-argument limit are omitted
 with a specific warning; legal empty keyword pieces such as combine:: remain.
+Metadata traversal limits also report truncation: 65536 members/adoptions per
+section, 65536 collected protocols with depth 64, and one million entries in each
+top-level inventory. Missing required generated imports still fail the export.
 Zero-width `b0` bitfields remain unnamed alignment barriers in aggregate layouts;
 runtime encodings do not preserve the original bitfield signedness/storage type.
 Clang's `t`/`T` scalar encodings retain signed/unsigned `__int128` values in ivars,

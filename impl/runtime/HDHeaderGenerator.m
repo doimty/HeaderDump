@@ -111,6 +111,7 @@ static NSString *HDExternalCategories(Class cls,NSString *image,HDTypeDecoder *d
     NSMutableDictionary<NSString *,NSMutableArray<NSString *> *> *groups=[NSMutableDictionary dictionary];
     for(unsigned meta=0;meta<2;meta++){
         unsigned count=0;Method *methods=class_copyMethodList(meta?object_getClass(cls):cls,&count);
+        if(count>65536)[decoder warn:[NSString stringWithFormat:@"Category method scan for %@ exceeds 65536 entries; remaining methods were omitted.",name]];
         NSMutableSet *seen=[NSMutableSet set];
         for(unsigned i=0;methods && i<MIN(count,65536u);i++){
             const void *address=(const void *)method_getImplementation(methods[i]);
@@ -141,13 +142,16 @@ static NSArray<NSString *> *HDAdoptions(Protocol *__unsafe_unretained *protocols
     return [names sortedArrayUsingSelector:@selector(compare:)];
 }
 static NSString *HDAdoptString(NSArray *names){return names.count?[NSString stringWithFormat:@" <%@>",[names componentsJoinedByString:@", "]]:@"";}
-static void HDCollectProtocol(Protocol *p,NSMutableDictionary *all,NSUInteger depth) {
-    if(!p || depth>64)return;NSString *name=HDString(protocol_getName(p));if(!HDIdentifier(name)||all[name] || all.count>=65536)return;
+static void HDCollectProtocol(Protocol *p,NSMutableDictionary *all,NSUInteger depth,HDTypeDecoder *decoder) {
+    if(!p)return;NSString *name=HDString(protocol_getName(p));if(!HDIdentifier(name)||all[name])return;
+    if(depth>64 || all.count>=65536){[decoder warn:@"Protocol collection exceeded its depth/count limit; remaining protocols were omitted."];return;}
     all[name]=p;unsigned count=0;Protocol *__unsafe_unretained *parents=protocol_copyProtocolList(p,&count);
-    for(unsigned i=0;parents && i<MIN(count,65536u);i++)HDCollectProtocol(parents[i],all,depth+1);free(parents);
+    if(count>65536)[decoder warn:[NSString stringWithFormat:@"Protocol %@ has more than 65536 parents; remaining adoptions were omitted.",name]];
+    for(unsigned i=0;parents && i<MIN(count,65536u);i++)HDCollectProtocol(parents[i],all,depth+1,decoder);free(parents);
 }
 static NSString *HDProtocolHeader(Protocol *p,HDTypeDecoder *decoder) {
     unsigned count=0;Protocol *__unsafe_unretained *parents=protocol_copyProtocolList(p,&count);
+    if(count>65536)[decoder warn:[NSString stringWithFormat:@"Protocol %@ has more than 65536 parents; remaining adoptions were omitted.",HDString(protocol_getName(p))]];
     NSArray *adopt=HDAdoptions(parents,count);free(parents);
     NSMutableString *out=[NSMutableString string];
     for(NSString *parent in adopt)[out appendFormat:@"#import \"%@-Protocol.h\"\n",parent];
@@ -159,8 +163,10 @@ static NSString *HDProtocolHeader(Protocol *p,HDTypeDecoder *decoder) {
         [out appendString:required?@"@required\n":@"@optional\n"];
         for(unsigned instance=0;instance<2;instance++){
             objc_property_t *properties=protocol_copyPropertyList2(p,&count,required,instance);
+            if(count>65536)[decoder warn:[NSString stringWithFormat:@"Protocol %@ has more than 65536 properties in a section; remaining properties were omitted.",HDString(protocol_getName(p))]];
             for(unsigned i=0;properties && i<MIN(count,65536u);i++)[out appendString:HDProperty(properties[i],decoder,!instance)];free(properties);
             struct objc_method_description *methods=protocol_copyMethodDescriptionList(p,required,instance,&count);
+            if(count>65536)[decoder warn:[NSString stringWithFormat:@"Protocol %@ has more than 65536 methods in a section; remaining methods were omitted.",HDString(protocol_getName(p))]];
             for(unsigned i=0;methods && i<MIN(count,65536u);i++)if(methods[i].name)[out appendString:HDMethod(methods[i].name,methods[i].types,NULL,instance,decoder)];free(methods);
         }
     }
@@ -177,11 +183,13 @@ static NSString *HDClassHeader(Class cls,HDTypeDecoder *decoder,NSMutableDiction
     if(superClass && [localClasses containsObject:superName])[out appendFormat:@"#import \"%@.h\"\n",superName];
     else if(superClass && ![superName isEqualToString:@"NSObject"] && ![superName isEqualToString:@"NSProxy"])[out appendFormat:@"// Import the declaring image's header for superclass %@ before using this file.\n",HDComment(superName)];
     unsigned count=0;Protocol *__unsafe_unretained *ps=class_copyProtocolList(cls,&count);
+    if(count>65536)[decoder warn:[NSString stringWithFormat:@"Class %@ has more than 65536 protocols; remaining adoptions were omitted.",name]];
     NSArray *adopt=HDAdoptions(ps,count);
-    for(unsigned i=0;ps && i<MIN(count,65536u);i++)HDCollectProtocol(ps[i],protocols,0);free(ps);
+    for(unsigned i=0;ps && i<MIN(count,65536u);i++)HDCollectProtocol(ps[i],protocols,0,decoder);free(ps);
     for(NSString *protocol in adopt)[out appendFormat:@"#import \"%@-Protocol.h\"\n",protocol];
     [out appendFormat:@"@interface %@%@%@\n",name,superClass?[NSString stringWithFormat:@" : %@",superName]:@"",HDAdoptString(adopt)];
     Ivar *ivars=class_copyIvarList(cls,&count);
+    if(count>65536)[decoder warn:[NSString stringWithFormat:@"Class %@ has more than 65536 ivars; remaining ivars were omitted.",name]];
     if(ivars && count)[out appendString:@"{\n@protected\n"];
     for(unsigned i=0;ivars && i<MIN(count,65536u);i++){
         NSString *ivar=HDString(ivar_getName(ivars[i]));if(!HDIdentifier(ivar))continue;
@@ -192,11 +200,13 @@ static NSString *HDClassHeader(Class cls,HDTypeDecoder *decoder,NSMutableDiction
     if(ivars && count)[out appendString:@"}\n"];free(ivars);
     for(unsigned metaclass=0;metaclass<2;metaclass++){
         objc_property_t *properties=class_copyPropertyList(metaclass?object_getClass(cls):cls,&count);
+        if(count>65536)[decoder warn:[NSString stringWithFormat:@"Class %@ has more than 65536 properties in a section; remaining properties were omitted.",name]];
         for(unsigned i=0;properties && i<MIN(count,65536u);i++)[out appendString:HDProperty(properties[i],decoder,metaclass)];free(properties);
     }
     NSMutableDictionary<NSString *,NSMutableArray<NSString *> *> *categories=[NSMutableDictionary dictionary];
     for(unsigned metaclass=0;metaclass<2;metaclass++){
         Method *methods=class_copyMethodList(metaclass?object_getClass(cls):cls,&count);
+        if(count>65536)[decoder warn:[NSString stringWithFormat:@"Class %@ has more than 65536 methods in a section; remaining methods were omitted.",name]];
         NSMutableSet *seen=[NSMutableSet set];
         for(unsigned i=0;methods && i<MIN(count,65536u);i++){
             NSString *selector=HDString(sel_getName(method_getName(methods[i])));if([seen containsObject:selector])continue;[seen addObject:selector];
@@ -218,6 +228,7 @@ NSDictionary *HDGenerateHeaders(NSString *image,NSString *directory,NSError **er
     HDTypeDecoder *decoder=[HDTypeDecoder new];NSMutableDictionary *bodies=[NSMutableDictionary dictionary],*protocols=[NSMutableDictionary dictionary];
     NSMutableArray *skipped=[NSMutableArray array];NSMutableDictionary<NSString *,id> *classes=[NSMutableDictionary dictionary];
     unsigned count=0;const char **names=objc_copyClassNamesForImage(image.UTF8String,&count);
+    if(count>1000000)[decoder warn:@"Image class inventory exceeds 1000000 entries; remaining classes were omitted."];
     for(unsigned i=0;names && i<MIN(count,1000000u);i++){
         NSString *name=HDString(names[i]);
         if(!HDIdentifier(name)||[name hasPrefix:@"_Tt"]||[name hasPrefix:@"$s"]){[skipped addObject:HDDemangle(name)?:name];continue;}
@@ -228,6 +239,7 @@ NSDictionary *HDGenerateHeaders(NSString *image,NSString *directory,NSError **er
         @autoreleasepool {@try{bodies[[name stringByAppendingString:@".h"]]=HDClassHeader(classes[name],decoder,protocols,local);}@catch(NSException *exception){[skipped addObject:name];[decoder warn:HDComment(exception.reason?:@"Class metadata exception.")];}}
     }
     unsigned externalCount=0;Class __unsafe_unretained *external=objc_copyClassList(&externalCount);
+    if(externalCount>1000000)[decoder warn:@"Global class inventory exceeds 1000000 entries; the category scan was truncated."];
     for(unsigned i=0;external && i<MIN(externalCount,1000000u);i++){
         NSString *name=HDString(class_getName(external[i]));if([local containsObject:name])continue;
         @autoreleasepool {@try{
@@ -238,13 +250,14 @@ NSDictionary *HDGenerateHeaders(NSString *image,NSString *directory,NSError **er
     free(external);
     // Adopted protocols plus protocols physically residing in this image, where dladdr can attribute them.
     Protocol *__unsafe_unretained *all=objc_copyProtocolList(&count);
+    if(count>1000000)[decoder warn:@"Global protocol inventory exceeds 1000000 entries; the image protocol scan was truncated."];
     for(unsigned i=0;all && i<MIN(count,1000000u);i++){
-        Dl_info info={0};if(dladdr((__bridge const void *)all[i],&info) && [HDString(info.dli_fname) isEqualToString:image])HDCollectProtocol(all[i],protocols,0);
+        Dl_info info={0};if(dladdr((__bridge const void *)all[i],&info) && [HDString(info.dli_fname) isEqualToString:image])HDCollectProtocol(all[i],protocols,0,decoder);
     }free(all);
     // Types can refer to unadopted protocols. Resolve those too, to a bounded fixed point.
     NSMutableSet *processed=[NSMutableSet set];
     for(NSUInteger pass=0;pass<64;pass++){
-        for(NSString *name in decoder.protocols.allObjects)HDCollectProtocol(objc_getProtocol(name.UTF8String),protocols,0);
+        for(NSString *name in decoder.protocols.allObjects)HDCollectProtocol(objc_getProtocol(name.UTF8String),protocols,0,decoder);
         NSMutableSet *pending=[NSMutableSet setWithArray:protocols.allKeys];[pending minusSet:processed];if(!pending.count)break;
         for(NSString *name in [pending.allObjects sortedArrayUsingSelector:@selector(compare:)]){
             @try{bodies[[name stringByAppendingString:@"-Protocol.h"]]=HDProtocolHeader(protocols[name],decoder);}
