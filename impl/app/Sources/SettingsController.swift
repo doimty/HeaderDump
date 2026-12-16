@@ -39,7 +39,10 @@ final class SettingsController: HouseTableController {
         alert.addAction(UIAlertAction(title: L("save"), style: .default) { [weak self, weak alert] _ in
             let value = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let normalized = (value as NSString).standardizingPath
-            guard value.hasPrefix("/"), !value.contains("\n"), !value.contains("\r"), !value.contains("\0"), normalized != "/", normalized != "/var", normalized != "/var/mobile" else {
+            let hasProtocolControl = value.unicodeScalars.contains {
+                $0.value < 32 || $0.value == 127 || $0.value == 0x2028 || $0.value == 0x2029
+            }
+            guard value.hasPrefix("/"), !hasProtocolControl, normalized != "/", normalized != "/var", normalized != "/var/mobile" else {
                 self?.showError(HDError(L("invalid_output"))); return
             }
             Preferences.outputRoot = normalized; self?.tableView.reloadData()

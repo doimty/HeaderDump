@@ -40,6 +40,8 @@ archive is being written. A failed export leaves its files available for inspect
 Repeated directory-share taps while archiving are coalesced. If navigation or another
 presentation makes the page unavailable before completion, its temporary archive is
 removed without trying to present a second or invisible share sheet.
+Settings rejects protocol control characters in output paths, including pasted tabs
+and Unicode line separators, before saving a location that hdump would refuse.
 Header previews pin a nonblocking regular-file descriptor without following a final
 symlink and read at most 8 MiB + 1. Syntax colours are prepared on a cancellable serial
 background queue, refreshed for theme/text size, and capped at the first 1 MiB / 50,000
