@@ -173,7 +173,14 @@ int HDRunTool(NSString *tool,NSArray<NSString *> *arguments,NSArray<NSString *> 
     NSMutableData *diagnostics=[NSMutableData data];
     int code=HDWait(pid,timeout,channel[0],diagnostics,error);close(channel[0]);
     if(code && error && diagnostics.length){
-        NSString *text=[[NSString alloc] initWithData:diagnostics encoding:NSUTF8StringEncoding]?:[[NSString alloc] initWithData:diagnostics encoding:NSISOLatin1StringEncoding];
+        NSString *text=[[NSString alloc] initWithData:diagnostics encoding:NSUTF8StringEncoding];
+        // The retained 32 KiB prefix may end inside a multibyte UTF-8 scalar.
+        // Keep its valid prefix instead of decoding all preceding Chinese text
+        // as Latin-1. An internal encoding error still uses the fallback below.
+        if(!text && diagnostics.length==32u*1024u)
+            for(NSUInteger tail=1;tail<=3 && !text;tail++)
+                text=[[NSString alloc] initWithBytes:diagnostics.bytes length:diagnostics.length-tail encoding:NSUTF8StringEncoding];
+        if(!text)text=[[NSString alloc] initWithData:diagnostics encoding:NSISOLatin1StringEncoding];
         // Remove terminal colour sequences, then flatten control characters before
         // including the prefix inside hdump's own single ERR record.
         text=[text stringByReplacingOccurrencesOfString:@"\033\\[[0-?]*[ -/]*[@-~]" withString:@"" options:NSRegularExpressionSearch range:NSMakeRange(0,text.length)];

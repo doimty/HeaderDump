@@ -86,6 +86,8 @@ Child stdout and injected targets' stderr are suppressed. Runtime jobs are kille
 timeout returns 124. ipsw stderr is drained through a private pipe with a 32 KiB retained prefix. On
 failure, a bounded, single-line diagnostic (without ANSI colour escapes) is included
 inside hdump's ERR message; helper output never becomes independent protocol records.
+A retained prefix ending inside a UTF-8 character discards that incomplete tail before
+decoding, so earlier Chinese diagnostics remain readable within the same bound.
 A supervisor watchdog also limits local system-image runtime
 metadata exports to 30 seconds, including framework initializers that do not return. The
 worker has its own process group; cancellation allows one second for cleanup before

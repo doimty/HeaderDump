@@ -136,6 +136,10 @@ int main(void){
         error=nil;
         code=HDRunTool(@"/bin/sh",@[@"-c",@"i=0; while [ $i -lt 8192 ]; do printf '0123456789abcdef0123456789abcdef\\n' >&2; i=$((i+1)); done; exit 65"],environment,5,&error);
         Check(code==65 && error.localizedDescription.length<=4200 && [error.localizedDescription containsString:@"0123456789abcdef"],@"Drain stderr beyond its retained bound without deadlocking");
+        NSString *chinese=[@"汉" stringByPaddingToLength:11000 withString:@"汉" startingAtIndex:0];
+        NSString *script=[NSString stringWithFormat:@"printf '%%s' '%@' >&2; exit 65",chinese];error=nil;
+        code=HDRunTool(@"/bin/sh",@[@"-c",script],environment,5,&error);
+        Check(code==65 && error.code==65 && [error.localizedDescription containsString:@"汉汉汉"] && error.localizedDescription.length<=4200,@"Chinese helper diagnostics retain UTF-8 when the 32 KiB prefix cuts through a character");
         error=nil;
         code=HDRunTool(@"/bin/sh",@[@"-c",@"printf 'ERR ignored on success\\n' >&2; exit 0"],environment,5,&error);
         Check(code==0 && error==nil,@"Successful helper diagnostics cannot forge a failure");

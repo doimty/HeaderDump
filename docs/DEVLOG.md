@@ -19,6 +19,7 @@
 - 上一批已复核 static/ipsw 与 native/Go 构建入口，没有由猜测裁剪上游命令。上游 `.goreleaser.yml` 有 iOS 构建入口，SQLite/libc 有 Darwin arm64 源码，Go 1.24.2 源码允许 ios/arm64 exe/external linking；这些只说明源码路径存在，不证明完整依赖可编译。Mac fixture 编译/语义、ipsw iOS cgo、新请求位置在 sandbox 中的读取、可选 UIKit 图标 API 和注入行为仍待 CI/设备。保持 UIKit/中文/无 SwiftUI/无等宽字体，保留历史 PMAP_CS 风险事实。
 
 ## 持续完善（2026-12-16）
+- ipsw 中文诊断截断：helper stderr 保留前 32 KiB 时可能截入多字节 UTF-8，原先整段退到 Latin-1，导致前面有效中文也乱码。现在在保留上限处尝试去掉最多 3 个尾字节，恢复有效 UTF-8 前缀；内部非法编码仍用既有 fallback。现有 Mac supervisor fixture 用单次 printf 输出 33000 字节汉字、退出 65，断言具体中文/状态/长度，不启动 iOS helper。本机只做脚本/diff 和字节边界静态检查，未编译或执行 fixture。
 - RootHide rc=202 回收：本地 Dopamine-fork c2b9cfe 的 systemhook roothider_main.c 明确先 __posix_spawn_inline、保留 pidp，jbdSpawnPatchChild 失败后 SIGQUIT/SIGKILL 再返回 202。原注入 HDSpawn 已回收，但 app bridge 与 CLI re-exec worker 的错误出口未 wait。现在这两处关闭 channel 后仅对 202/有效 PID 做 waitpid（EINTR 重试），bridge 重置 PID，worker 给具体 RootHide 诊断。仅上游 fork 源码/三个 spawn 入口对照、PID/fd/返回码与 diff 静态检查，未运行 hook/设备，反复启动失败后的无 zombie 验收仍待设备。
 - CLI help 输出失败：HDUsage 原先忽略 fprintf/flush/ferror，hdump help/--help 在 stderr 断开时仍返回 0。现在帮助写入同步检查并返回 74；参数错误路径仍保留本来的 64，符合已有 list/version/dump I/O 语义。仅 stdio/返回链和 diff 静态检查，未编译/运行 CLI；关闭帮助 stderr 的实测仍待 CI/设备。
 - runtime 整数复数：j 原先只对 float/double/long double 保留 _Complex，ji/jQ 等合法整数复数被静默改成单个整数，丢失第二分量并改变布局。对照 Clang ASTContext 编码与 DeclSpec::Finish 整数复数规则，现在保留 char/short/int/long/long long 的有符号/无符号复数，非法 void/对象/指针/atomic/BOOL 分量 warning 回退。现有 decoder fixture 增加值/const 指针/聚合数组/非法组合，generator fixture 增加实际 int _Complex ivar 并纳入 clang。仅源码、shell/diff 静态检查，未编译或执行。
