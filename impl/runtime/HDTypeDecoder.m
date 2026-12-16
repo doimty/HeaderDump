@@ -40,7 +40,8 @@ NSString *HDDemangle(NSString *name) {
 @end
 
 @interface HDTypeDecoder ()
-@property(nonatomic,strong) NSMutableDictionary<NSString *,NSString *> *definitions;
+@property(nonatomic,strong) NSMutableDictionary<NSString *,NSArray<NSDictionary *> *> *definitions;
+@property(nonatomic,strong) NSMutableDictionary<NSString *,NSString *> *layouts;
 @property(nonatomic,strong) NSMutableDictionary<NSString *,NSString *> *tags;
 @property(nonatomic,strong) NSMutableArray<NSString *> *order;
 @property(nonatomic,strong,readwrite) NSMutableSet<NSString *> *classes;
@@ -49,7 +50,7 @@ NSString *HDDemangle(NSString *name) {
 @end
 @implementation HDTypeDecoder
 - (instancetype)init {
-    if((self=[super init])){_definitions=[NSMutableDictionary dictionary];_tags=[NSMutableDictionary dictionary];_order=[NSMutableArray array];_classes=[NSMutableSet set];_protocols=[NSMutableSet set];_warnings=[NSMutableArray array];}return self;
+    if((self=[super init])){_definitions=[NSMutableDictionary dictionary];_layouts=[NSMutableDictionary dictionary];_tags=[NSMutableDictionary dictionary];_order=[NSMutableArray array];_classes=[NSMutableSet set];_protocols=[NSMutableSet set];_warnings=[NSMutableArray array];}return self;
 }
 - (void)warn:(NSString *)message {
     if(self.warnings.count<256)[self.warnings addObject:message];
@@ -77,7 +78,7 @@ NSString *HDDemangle(NSString *name) {
     if(depth>64 || *cursor>=end){[self warn:@"Truncated encoding or recursion limit; represented as void *. "];return t;}
     BOOL isConst=NO,isComplex=NO;
     while(*cursor<end && **cursor && strchr("rnNoORVAj",**cursor)) {if(**cursor=='r')isConst=YES;if(**cursor=='j')isComplex=YES;(*cursor)++;}
-    if(*cursor>=end)return t;
+    if(*cursor>=end){[self warn:@"Type qualifiers have no underlying type; represented as void *. "];return t;}
     char c=*(*cursor)++;
     switch(c) {
         case 'v':t.base=@"void";break;
@@ -137,7 +138,7 @@ NSString *HDDemangle(NSString *name) {
             else {uint64_t hash=14695981039346656037ull;const char *p=start;unsigned nesting=0;do{hash^=(uint8_t)*p;hash*=1099511628211ull;if(*p==c)nesting++;else if(*p==close && nesting)nesting--;p++;}while(p<end && nesting);tag=[NSString stringWithFormat:@"HD_Anonymous_%016llx",(unsigned long long)hash];}
             NSString *kind=c=='{'?@"struct":@"union";
             if(c=='(')tag=[tag stringByAppendingString:@"_Union"];
-            self.tags[tag]=kind;t.base=tag;
+            self.tags[tag]=kind;t.base=tag;t.aggregateTag=tag;
             if(*cursor<end && **cursor=='='){
                 (*cursor)++;NSMutableArray *fields=[NSMutableArray array];NSUInteger i=0;
                 while(*cursor<end && **cursor!=close && i<4096){
@@ -147,17 +148,19 @@ NSString *HDDemangle(NSString *name) {
                     else label=[label stringByAppendingFormat:@"_%lu",(unsigned long)i];
                     HDType *field=[self parse:cursor end:end depth:depth+1];
                     if([field.base isEqualToString:@"void"] && [field.kind isEqualToString:@"scalar"])field.base=@"void * /* invalid void field */";
-                    [fields addObject:[NSString stringWithFormat:@"    %@;",[field declaration:label]]];i++;
+                    [fields addObject:@{@"name":label,@"type":field}];i++;
                     if(*cursor<=before)break;
                 }
                 if(*cursor<end && **cursor==close){
-                    NSString *definition=[NSString stringWithFormat:@"%@ %@ {\n%@\n};\n",kind,tag,[fields componentsJoinedByString:@"\n"]];
-                    if(!self.definitions[tag]){self.definitions[tag]=definition;[self.order addObject:tag];}
-                    else if(![self.definitions[tag] isEqualToString:definition])[self warn:[NSString stringWithFormat:@"Conflicting layouts for %@; kept first complete layout.",tag]];
+                    NSMutableArray *declarations=[NSMutableArray array];
+                    for(NSDictionary *field in fields)[declarations addObject:[field[@"type"] declaration:field[@"name"]]];
+                    NSString *layout=[declarations componentsJoinedByString:@";\n"];
+                    if(!self.definitions[tag]){self.definitions[tag]=fields;self.layouts[tag]=layout;[self.order addObject:tag];}
+                    else if(![self.layouts[tag] isEqualToString:layout])[self warn:[NSString stringWithFormat:@"Conflicting layouts for %@; kept first complete layout.",tag]];
                 }
             }
             if(*cursor<end && **cursor==close)(*cursor)++;else {
-                [self warn:@"Unterminated aggregate encoding; represented as void *. "];*cursor=end;t.base=@"void * /* truncated aggregate */";
+                [self warn:@"Unterminated aggregate encoding; represented as void *. "];*cursor=end;t.base=@"void * /* truncated aggregate */";t.aggregateTag=nil;
             }
             break;
         }
@@ -201,7 +204,34 @@ NSString *HDDemangle(NSString *name) {
     for(NSString *name in [self.protocols.allObjects sortedArrayUsingSelector:@selector(compare:)])[out appendFormat:@"@protocol %@;\n",name];
     for(NSString *tag in [self.tags.allKeys sortedArrayUsingSelector:@selector(compare:)])[out appendFormat:@"typedef %@ %@ %@;\n",self.tags[tag],tag,tag];
     [out appendString:@"\n"];
-    for(NSString *tag in self.order)[out appendString:self.definitions[tag]];
+    NSMutableSet *visiting=[NSMutableSet set],*emitted=[NSMutableSet set];
+    for(NSString *tag in self.order)[self emitAggregate:tag output:out visiting:visiting emitted:emitted depth:0];
     return out;
+}
+// Pointer fields only need forward declarations. Arrays retain their element's value dependency.
+- (NSString *)valueDependency:(HDType *)type {
+    if([type.kind isEqualToString:@"pointer"])return nil;
+    if([type.kind isEqualToString:@"array"])return [self valueDependency:type.child];
+    return type.aggregateTag;
+}
+- (void)emitAggregate:(NSString *)tag output:(NSMutableString *)out visiting:(NSMutableSet *)visiting emitted:(NSMutableSet *)emitted depth:(NSUInteger)depth {
+    if([emitted containsObject:tag] || !self.definitions[tag])return;
+    [visiting addObject:tag];NSMutableArray *declarations=[NSMutableArray array];
+    for(NSDictionary *field in self.definitions[tag]){
+        HDType *type=field[@"type"];NSString *name=field[@"name"],*dependency=[self valueDependency:type];
+        NSString *reason=nil;
+        if(dependency){
+            if(!self.definitions[dependency])reason=@"opaque aggregate has no complete layout";
+            else if([visiting containsObject:dependency])reason=@"aggregate has a recursive value dependency";
+            else if(depth>=64)reason=@"aggregate value dependency depth exceeds 64";
+            else [self emitAggregate:dependency output:out visiting:visiting emitted:emitted depth:depth+1];
+        }
+        if(reason){
+            [self warn:[NSString stringWithFormat:@"%@.%@: %@ (%@); represented as void *.",tag,name,reason,dependency]];
+            [declarations addObject:[NSString stringWithFormat:@"    void * %@; /* %@: %@ */",name,reason,HDComment(dependency)]];
+        }else [declarations addObject:[NSString stringWithFormat:@"    %@;",[type declaration:name]]];
+    }
+    [out appendFormat:@"%@ %@ {\n%@\n};\n",self.tags[tag],tag,[declarations componentsJoinedByString:@"\n"]];
+    [visiting removeObject:tag];[emitted addObject:tag];
 }
 @end

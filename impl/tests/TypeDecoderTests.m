@@ -49,8 +49,21 @@ int main(int argc,const char *argv[]) {
         [decoder decode:"@\"NSObject<NSCopying><NSSecureCoding>\""];
         HDCheck([decoder.classes containsObject:@"NSObject"] && [decoder.protocols containsObject:@"NSSecureCoding"],@"Object and protocol references");
 
+        // A named value field can precede its complete definition in another encoding.
+        [decoder decode:"{Container=\"child\"{Deferred}}"];
+        [decoder decode:"{Deferred=i}"];
+        header=decoder.structureHeader;
+        NSRange deferred=[header rangeOfString:@"struct HD_Deferred {"],container=[header rangeOfString:@"struct HD_Container {"];
+        HDCheck(deferred.location!=NSNotFound && container.location!=NSNotFound && deferred.location<container.location,@"Deferred value dependency is emitted first");
+        [decoder decode:"{BadCycle=\"self\"{BadCycle}}"];
+        [decoder decode:"{OpaqueOwner=\"value\"{Opaque}}"];
+        header=decoder.structureHeader;
+        HDCheck([header containsString:@"void * self_0; /* aggregate has a recursive value dependency"],@"Recursive value layout is annotated rather than emitted illegally");
+        HDCheck([header containsString:@"void * value_0; /* opaque aggregate has no complete layout"],@"Opaque value field is annotated");
+        HDCheck([header containsString:@"HD_Pair *next_3;"],@"Pointer recursion retains its original declaration");
+
         // These used to emit unterminated/invalid arrays or fabricated pointer layers.
-        for(NSString *encoding in @[@"",@"^",@"[3i",@"[0i]",@"[i]",@"[999999999999999999999999999999i]",@"[4v]",@"[4b3]",@"{Broken=i",@"b999999999999999999999999999",@"!"]){
+        for(NSString *encoding in @[@"",@"^",@"r",@"[3i",@"[0i]",@"[i]",@"[999999999999999999999999999999i]",@"[4v]",@"[4b3]",@"{Broken=i",@"b999999999999999999999999999",@"!"]){
             HDTypeDecoder *odd=[HDTypeDecoder new];
             HDType *type=[odd decode:encoding.UTF8String];
             HDCheck(odd.warnings.count>0,[NSString stringWithFormat:@"Malformed encoding must warn: %@",encoding]);
