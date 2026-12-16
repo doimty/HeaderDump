@@ -2,6 +2,7 @@
 #import "HDumpProcess.h"
 #import "HDumpFiles.h"
 #import "HDumpLaunch.h"
+#include <CommonCrypto/CommonDigest.h>
 #include <errno.h>
 #include <signal.h>
 #include <stdint.h>
@@ -58,6 +59,33 @@ static void Run(Scenario scenario,int expected,NSString *name){
     int result=HDSupervise(child,channel[0],jobs,@"",@"spawn",scenario==Timeout?0.1:5);
     if(result!=expected){fprintf(stderr,"FAIL %s: %d (expected %d)\n",name.UTF8String,result,expected);failures++;}
 }
+static void LongErrorReply(void){
+    // The prefix length makes the old 1023-byte truncation cut inside a Han
+    // character. The nonexistent path cannot launch any host/device executable.
+    NSString *path=[@"/missing/" stringByAppendingString:[@"汉" stringByPaddingToLength:700 withString:@"汉" startingAtIndex:0]];
+    NSDictionary *job=@{@"executable":path,@"requests":@[],@"session":@"/unused",@"token":@"fixture"};
+    NSData *json=[NSJSONSerialization dataWithJSONObject:job options:NSJSONWritingSortedKeys error:nil];
+    Request request={.index=0};CC_SHA256(json.bytes,(CC_LONG)json.length,request.digest);
+    int channel[2],capture[2];
+    if(socketpair(AF_UNIX,SOCK_STREAM,0,channel)!=0){failures++;return;}
+    if(pipe(capture)!=0){close(channel[0]);close(channel[1]);failures++;return;}
+    fflush(NULL);pid_t child=fork();
+    if(child==0){
+        close(channel[0]);close(capture[0]);if(setpgid(0,0)!=0)_exit(93);
+        Reply reply={0};
+        BOOL received=Transfer(channel[1],&request,sizeof(request),YES) && Transfer(channel[1],&reply,sizeof(reply),NO);
+        if(received)received=Transfer(capture[1],&reply,sizeof(reply),YES);
+        close(capture[1]);close(channel[1]);_exit(received?reply.code:91);
+    }
+    close(channel[1]);close(capture[1]);
+    if(child<0){close(channel[0]);close(capture[0]);failures++;return;}
+    int status=HDSupervise(child,channel[0],@[job],@"/unused-runtime",@"spawn",5);
+    Reply reply={0};BOOL received=Transfer(capture[0],&reply,sizeof(reply),NO);close(capture[0]);
+    Check(received && status==71 && reply.code==71,@"Long spawn error is returned through production supervisor IPC");
+    reply.message[sizeof(reply.message)-1]=0;
+    NSString *message=[[NSString alloc] initWithBytes:reply.message length:strlen(reply.message) encoding:NSUTF8StringEncoding];
+    Check(message!=nil && [message hasPrefix:@"Cannot spawn /missing/汉"] && message.length>100,@"Truncated Chinese diagnostic remains valid UTF-8 and retains its useful prefix");
+}
 int main(void){
     @autoreleasepool {
         HDInstallSignalHandlers();
@@ -68,6 +96,7 @@ int main(void){
         Run(ErrorBeforeExit,65,@"Worker failure survives a clean IPC close");
         Run(ClosedWithoutExit,71,@"Disconnected worker cannot wait forever");
         Run(Timeout,124,@"Metadata watchdog terminates worker");
+        LongErrorReply();
         NSError *error=nil;
         NSArray *environment=@[@"PATH=/usr/bin:/bin",@"LC_ALL=C"];
         int code=HDRunTool(@"/bin/sh",@[@"-c",@"printf '\\033[31mparse failed\\033[0m\\nERR forged\\n' >&2; exit 65"],environment,5,&error);

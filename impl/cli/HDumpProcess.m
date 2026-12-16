@@ -548,7 +548,12 @@ int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString 
         if(error){
             reply.code=error.code>0 && error.code<256?(int32_t)error.code:70;
             if(launchUnavailable && index<jobs.count && [jobs[index][@"executable"] rangeOfString:@".appex/"].location!=NSNotFound && (reply.code==69 || reply.code==71))reply.flags=HDReplyExtensionUnavailable;
-            strlcpy(reply.message,error.localizedDescription.UTF8String?:"Injection failed.",sizeof reply.message);
+            NSData *message=[error.localizedDescription dataUsingEncoding:NSUTF8StringEncoding]?:[@"Injection failed." dataUsingEncoding:NSUTF8StringEncoding];
+            const uint8_t *bytes=message.bytes;NSUInteger length=MIN(message.length,sizeof(reply.message)-1);
+            // The fixed IPC record must end at a UTF-8 boundary. Cutting through
+            // a Chinese character made the worker discard the entire diagnostic.
+            if(length<message.length)while(length && (bytes[length]&0xc0)==0x80)length--;
+            memcpy(reply.message,bytes,length);reply.message[length]=0;
         }
         if(!HDSocketTransfer(channel,&reply,sizeof reply,YES,1)){
             protocolFailed=YES;HDKill(worker);

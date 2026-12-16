@@ -132,6 +132,8 @@ uses a UUID session seed, and becomes close-on-exec before any target/helper spa
 Each request includes a SHA-256 digest of its canonical job JSON. The supervisor
 compares it with its original plan before launching; changed/reordered app images
 fail explicitly. Image enumeration is sorted and bounded across recursive levels.
+Fixed-size supervisor error replies truncate at a UTF-8 boundary, preserving the
+available prefix of long Chinese paths instead of discarding the whole diagnostic.
 Application image enumeration reports unreadable/changed directories and depth/image
 limits as errors, so an incomplete inventory cannot become a successful export plan.
 Absent optional Frameworks/PlugIns directories are allowed; a missing/invalid main
