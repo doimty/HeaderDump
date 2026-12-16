@@ -225,7 +225,9 @@ static int HDMain(int argc,const char *argv[]) {
     if(!output.isAbsolutePath)output=[NSFileManager.defaultManager.currentDirectoryPath stringByAppendingPathComponent:output];
     output=HDRealPath(HDHostPath(output.stringByStandardizingPath));
     if(![HDProtocolText(output) isEqualToString:output])return HDFail(HDError(64,@"Output path contains protocol control characters or exceeds 4096 characters."));
-    const char *seed=getenv("HDUMP_WORKER_SEED");hdJobSeed=seed&&strlen(seed)==36?@(seed):NSUUID.UUID.UUIDString;
+    const char *workerFD=getenv("HDUMP_WORKER_FD"),*seed=getenv("HDUMP_WORKER_SEED");
+    NSUUID *workerSeed=workerFD && seed && strnlen(seed,37)==36?[[NSUUID alloc] initWithUUIDString:@(seed)]:nil;
+    hdJobSeed=workerSeed?workerSeed.UUIDString:NSUUID.UUID.UUIDString;
     NSMutableArray *requests=[NSMutableArray array];NSArray *jobs=HDJobs(images,output,requests);
     if(![mode isEqualToString:@"runtime"])jobs=@[];
     if(jobs.count && jobs.count>4096)return HDFail(HDError(65,@"Too many injection jobs."));
@@ -237,19 +239,37 @@ static int HDMain(int argc,const char *argv[]) {
     if(cache&&[mode isEqualToString:@"ipsw"]&&!cachePath)return HDFail(HDError(66,@"dyld_shared_cache_arm64e was not found in the system or Cryptex locations."));
     // Worker side: re-executed hdump (never a bare fork(): libobjc aborts a forked child that hits +initialize).
     // The supervisor passes the resolved output path in argv, so both processes compute the same plan.
-    const char *workerFD=getenv("HDUMP_WORKER_FD");
-    if(workerFD){int fd=atoi(workerFD);unsetenv("HDUMP_WORKER_FD");if(fd<3)return HDFail(HDError(64,@"Invalid worker channel."));int code=0;@try{code=HDDumpWorker(mode,target,output,requests,jobs,cachePath,searchPath,zip,decrypt,fd);}@catch(NSException *exception){code=HDFail(HDError(70,exception.reason));}close(fd);fflush(NULL);return code;}
+    if(workerFD){
+        BOOL valid=strcmp(workerFD,"3")==0 && workerSeed!=nil;unsetenv("HDUMP_WORKER_FD");unsetenv("HDUMP_WORKER_SEED");
+        int kind=0;socklen_t length=sizeof(kind);struct sockaddr_storage peer;socklen_t peerLength=sizeof(peer);
+        if(!valid || getsockopt(3,SOL_SOCKET,SO_TYPE,&kind,&length)!=0 || kind!=SOCK_STREAM || getpeername(3,(struct sockaddr *)&peer,&peerLength)!=0 || peer.ss_family!=AF_UNIX)
+            return HDFail(HDError(64,@"Invalid worker channel or session seed."));
+        if(fcntl(3,F_SETFD,FD_CLOEXEC)<0)return HDFail(HDError(71,@"Cannot secure the worker channel."));
+        int code=0;@try{code=HDDumpWorker(mode,target,output,requests,jobs,cachePath,searchPath,zip,decrypt,3);}@catch(NSException *exception){code=HDFail(HDError(70,exception.reason));}
+        close(3);fflush(NULL);return code;
+    }
     if(!HDMonitorCancellation(&error))return HDFail(error);
     if([mode isEqualToString:@"ipsw"] && !cache && !HDPrepareStaticRequests(requests,output,YES,decrypt,&error))return HDFail(error);
     if(HDInterrupted())return HDFail(HDError(143,@"Export interrupted."));
     char self[4096];uint32_t selfSize=sizeof(self);if(_NSGetExecutablePath(self,&selfSize)!=0)return HDFail(HDError(71,@"Cannot resolve hdump executable path."));
     char *selfReal=realpath(self,NULL);NSString *selfPath=selfReal?@(selfReal):@(self);free(selfReal);
     int channel[2];if(socketpair(AF_UNIX,SOCK_STREAM,0,channel)!=0)return HDFail(HDError(71,@(strerror(errno))));
-    fcntl(channel[0],F_SETFD,FD_CLOEXEC);fcntl(channel[1],F_SETFD,FD_CLOEXEC);
+    // Keep the source socket above fd 3; a dup2(source, 3) must always clear CLOEXEC.
+    for(int i=0;i<2;i++){
+        int high=fcntl(channel[i],F_DUPFD_CLOEXEC,4);
+        if(high<0){int saved=errno;close(channel[0]);close(channel[1]);return HDFail(HDError(71,@(strerror(saved))));}
+        close(channel[i]);channel[i]=high;
+    }
     NSMutableArray<NSString *> *workerArgs=[NSMutableArray arrayWithObjects:selfPath,@"dump",@"--mode",mode,@"-o",output,@"--launcher",launcher,nil];
     if(filter)[workerArgs addObjectsFromArray:@[@"--image",filter]];if(zip)[workerArgs addObject:@"--zip"];if(decrypt)[workerArgs addObject:@"--decrypt"];[workerArgs addObjectsFromArray:@[@"--",target]];
-    size_t argCount=workerArgs.count;char **workerArgv=calloc(argCount+1,sizeof(char *));for(size_t i=0;i<argCount;i++)workerArgv[i]=strdup(workerArgs[i].fileSystemRepresentation);
+    size_t argCount=workerArgs.count;char **workerArgv=calloc(argCount+1,sizeof(char *));
     size_t envCount=0;while(environ[envCount])envCount++;char **workerEnv=calloc(envCount+3,sizeof(char *));size_t envOut=0;
+    BOOL allocated=workerArgv && workerEnv;
+    if(allocated)for(size_t i=0;i<argCount;i++){workerArgv[i]=strdup(workerArgs[i].fileSystemRepresentation);if(!workerArgv[i])allocated=NO;}
+    if(!allocated){
+        if(workerArgv)for(size_t i=0;i<argCount;i++)free(workerArgv[i]);free(workerArgv);free(workerEnv);
+        close(channel[0]);close(channel[1]);return HDFail(HDError(71,@"Cannot allocate worker arguments."));
+    }
     for(size_t i=0;i<envCount;i++)if(strncmp(environ[i],"HDUMP_WORKER_FD=",16)!=0&&strncmp(environ[i],"HDUMP_WORKER_SEED=",18)!=0)workerEnv[envOut++]=environ[i];
     workerEnv[envOut++]="HDUMP_WORKER_FD=3";char seedEnv[64];snprintf(seedEnv,sizeof seedEnv,"HDUMP_WORKER_SEED=%s",hdJobSeed.UTF8String);workerEnv[envOut++]=seedEnv;workerEnv[envOut]=NULL;
     posix_spawn_file_actions_t actions;posix_spawnattr_t attributes;

@@ -67,6 +67,9 @@ existing archives are never overwritten. Partial output is retained on failure.
 The UIKit bridge optionally supplies a socket on stdin with `HDUMP_CANCEL_STDIN=1`.
 Only the supervisor monitors it; a byte or disconnection requests the same cleanup as
 SIGTERM. Terminal invocations keep their existing stdin/signal behavior.
+Worker IPC messages use nonblocking transfers with bounded completion after poll
+readiness. The re-exec channel is validated as a connected Unix stream at fd 3,
+uses a UUID session seed, and becomes close-on-exec before any target/helper spawn.
 Runtime summaries include each requested path and a generated-header manifest.
 After injection the worker checks image order/identity, header counts, unique safe
 filenames and the presence/ownership of every nonempty .h before accepting success.

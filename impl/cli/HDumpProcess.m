@@ -50,6 +50,25 @@ static double HDClock(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);
 static BOOL HDTransfer(int fd,void *buffer,size_t size,BOOL writing){
     char *p=buffer;while(size){ssize_t n=writing?write(fd,p,size):read(fd,p,size);if(n<0&&errno==EINTR&&!hdSignal)continue;if(n<=0)return NO;p+=n;size-=(size_t)n;}return YES;
 }
+// poll readiness does not guarantee a complete stream message. Bound partial transfers
+// too so a truncated reply or worker request cannot strand either process indefinitely.
+static BOOL HDSocketTransfer(int fd,void *buffer,size_t size,BOOL writing,NSTimeInterval timeout){
+    char *cursor=buffer;double deadline=HDClock()+timeout;
+    while(size){
+        if(hdSignal){errno=EINTR;return NO;}
+        if(HDClock()>=deadline){errno=ETIMEDOUT;return NO;}
+        ssize_t count=writing?send(fd,cursor,size,MSG_DONTWAIT):recv(fd,cursor,size,MSG_DONTWAIT);
+        if(count>0){cursor+=count;size-=(size_t)count;continue;}
+        if(!count){errno=EPIPE;return NO;}
+        if(errno==EINTR)continue;
+        if(errno!=EAGAIN && errno!=EWOULDBLOCK)return NO;
+        struct pollfd event={.fd=fd,.events=writing?POLLOUT:POLLIN};
+        int ready=poll(&event,1,50);
+        if(ready<0 && errno!=EINTR)return NO;
+        if(event.revents&POLLNVAL){errno=EBADF;return NO;}
+    }
+    return YES;
+}
 static void HDKill(pid_t pid){kill(-pid,SIGKILL);kill(pid,SIGKILL);}
 static int HDWait(pid_t pid,NSTimeInterval timeout,NSError **error){
     double end=HDClock()+timeout;int status=0;
@@ -285,7 +304,7 @@ static BOOL HDRunFrontBoardJob(NSString *bundleID,NSDictionary *job,NSString *ru
 typedef struct {int32_t code;char message[1024];} HDReply;
 BOOL HDRequestInjectedJob(int channel,NSUInteger index,NSDictionary *job,NSError **error){
     uint32_t request=(uint32_t)index;HDReply reply={0};
-    if(!HDTransfer(channel,&request,sizeof request,YES)){if(error)*error=HDError(71,@"Root supervisor disconnected.");return NO;}
+    if(!HDSocketTransfer(channel,&request,sizeof request,YES,1)){if(error)*error=HDError(hdSignal?128+hdSignal:71,@"Root supervisor request interrupted or disconnected.");return NO;}
     // FrontBoard may spend 25 s launching before the runtime's 30 s completion window.
     NSUInteger previous=NSUIntegerMax;double deadline=HDClock()+65;
     NSString *container=HDContainerOutput(job);
@@ -308,13 +327,13 @@ BOOL HDRequestInjectedJob(int channel,NSUInteger index,NSDictionary *job,NSError
         if(p.revents&POLLIN)break;
         if(p.revents&(POLLHUP|POLLERR|POLLNVAL)){if(error)*error=HDError(71,@"Root supervisor disconnected.");return NO;}
     }
-    if(!HDTransfer(channel,&reply,sizeof reply,NO)){if(error)*error=HDError(71,@"Root supervisor disconnected.");return NO;}
+    if(!HDSocketTransfer(channel,&reply,sizeof reply,NO,1)){if(error)*error=HDError(hdSignal?128+hdSignal:71,@"Root supervisor reply interrupted or incomplete.");return NO;}
     reply.message[sizeof reply.message-1]=0;
     if(reply.code){if(error)*error=HDError(reply.code,@(reply.message));return NO;}return YES;
 }
 int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString *runtime,NSString *launcher,NSTimeInterval workerTimeout){
     NSUInteger nextJob=0;int status=0;double interruptedAt=0;
-    double deadline=workerTimeout>0?HDClock()+workerTimeout:0;BOOL timedOut=NO,channelOpen=YES;
+    double deadline=workerTimeout>0?HDClock()+workerTimeout:0;BOOL timedOut=NO,channelOpen=YES,protocolFailed=NO;
     if(geteuid()==0){
         gid_t group=HD_MOBILE_GID;
         if(setgroups(1,&group)!=0){
@@ -338,7 +357,10 @@ int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString 
             continue;
         }
         uint32_t index=0;
-        if(!HDTransfer(channel,&index,sizeof index,NO)){channelOpen=NO;continue;}
+        if(!HDSocketTransfer(channel,&index,sizeof index,NO,1)){
+            protocolFailed=YES;HDKill(worker);
+            while(waitpid(worker,&status,0)<0 && errno==EINTR){}break;
+        }
         NSError *error=nil;HDReply reply={0};
         if(index!=nextJob || index>=jobs.count)error=HDError(77,@"Invalid injection job index.");
         else {
@@ -360,11 +382,15 @@ int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString 
             }
         }
         if(error){reply.code=(int32_t)error.code;strlcpy(reply.message,error.localizedDescription.UTF8String,sizeof reply.message);}
-        if(!HDTransfer(channel,&reply,sizeof reply,YES)){kill(worker,SIGTERM);}
+        if(!HDSocketTransfer(channel,&reply,sizeof reply,YES,1)){
+            protocolFailed=YES;HDKill(worker);
+            while(waitpid(worker,&status,0)<0 && errno==EINTR){}break;
+        }
     }
     close(channel);
     if(timedOut){fprintf(stderr,"ERR Runtime image export exceeded %.0f seconds; its worker was terminated.\n",workerTimeout);return 124;}
     if(hdSignal){fprintf(stderr,"ERR Export interrupted.\n");return 128+hdSignal;}
+    if(protocolFailed){fprintf(stderr,"ERR Worker IPC message was interrupted or incomplete.\n");return 71;}
     if(WIFSIGNALED(status))fprintf(stderr,"ERR Output worker terminated by signal %d.\n",WTERMSIG(status));
     return WIFEXITED(status)?WEXITSTATUS(status):(WIFSIGNALED(status)?128+WTERMSIG(status):70);
 }
