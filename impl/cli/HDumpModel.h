@@ -18,7 +18,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic) BOOL encrypted;
 @end
 
-NSArray<HDumpApp *> *HDInstalledApps(NSError **error);
+NSArray<HDumpApp *> *_Nullable HDInstalledApps(NSError **error);
 NSArray<HDumpImage *> *HDSystemImages(void);
 HDumpApp *_Nullable HDResolveApp(NSString *target, NSError **error);
 NSArray<HDumpImage *> *_Nullable HDImagesForApp(HDumpApp *app, NSError **error);

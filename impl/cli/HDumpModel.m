@@ -139,26 +139,34 @@ static NSArray<NSString *> *HDAppRoots(void) {
     return roots.array;
 }
 
-static void HDWalkApps(NSString *directory, NSMutableArray<HDumpApp *> *result, NSUInteger depth) {
-    if (depth > 5 || result.count > 10000) return;
+static BOOL HDWalkApps(NSString *directory, NSMutableArray<HDumpApp *> *result, NSUInteger depth, BOOL optional, NSError **error) {
     NSString *view = HDHostPathForRead(directory);
     NSFileManager *fm = NSFileManager.defaultManager;
-    BOOL isDir = NO;
-    if (![fm fileExistsAtPath:view isDirectory:&isDir] || !isDir) return;
-    NSArray<NSString *> *entries = [[fm contentsOfDirectoryAtPath:view error:nil] sortedArrayUsingSelector:@selector(compare:)];
+    // RootHide may expose an application root through a compatibility link;
+    // roots can be resolved, while child links are still excluded below.
+    struct stat root;
+    if(stat(view.fileSystemRepresentation,&root)!=0){
+        if(optional && errno==ENOENT)return YES;
+        if(error)*error=HDError(74,[NSString stringWithFormat:@"Cannot inspect application directory %@: %s",directory,strerror(errno)]);return NO;
+    }
+    if(!S_ISDIR(root.st_mode)){if(error)*error=HDError(74,[@"Application root is not a directory: " stringByAppendingString:directory]);return NO;}
+    if(depth>5){if(error)*error=HDError(65,@"Application directories exceed 5 nested levels; refusing an incomplete app list.");return NO;}
+    NSError *readError=nil;
+    NSArray<NSString *> *entries = [[fm contentsOfDirectoryAtPath:view error:&readError] sortedArrayUsingSelector:@selector(compare:)];
+    if(!entries){if(error)*error=HDError(74,[NSString stringWithFormat:@"Cannot enumerate application directory %@: %@",directory,readError.localizedDescription?:@"Read failed"]);return NO;}
     for (NSString *entry in entries) {
-        if(result.count>=10000)break;
         if ([entry hasPrefix:@"."]) continue;
         NSString *candidate = [view stringByAppendingPathComponent:entry];
-        BOOL childDir = NO;
-        if (![fm fileExistsAtPath:candidate isDirectory:&childDir] || !childDir) continue;
-        struct stat st; if(lstat(candidate.fileSystemRepresentation,&st)!=0 || S_ISLNK(st.st_mode))continue;
+        struct stat st;
+        if(lstat(candidate.fileSystemRepresentation,&st)!=0){if(error)*error=HDError(74,[NSString stringWithFormat:@"Application entry changed or is inaccessible %@: %s",candidate,strerror(errno)]);return NO;}
+        if(!S_ISDIR(st.st_mode))continue;
         NSString *infoPath = [candidate stringByAppendingPathComponent:@"Info.plist"];
         NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:infoPath];
         if ([entry.pathExtension.lowercaseString isEqualToString:@"app"] && [info isKindOfClass:NSDictionary.class]) {
             NSString *bundleID = HDReadString(info[@"CFBundleIdentifier"], nil);
             NSString *exeName = HDExecutableName(info[@"CFBundleExecutable"]);
             if (bundleID && exeName) {
+                if(result.count>=10000){if(error)*error=HDError(65,@"Application discovery exceeds 10000 entries; refusing an incomplete app list.");return NO;}
                 HDumpApp *app = [HDumpApp new];
                 app.bundleID = bundleID;
                 app.name = HDReadString(info[@"CFBundleDisplayName"], HDReadString(info[@"CFBundleName"], bundleID));
@@ -171,25 +179,26 @@ static void HDWalkApps(NSString *directory, NSMutableArray<HDumpApp *> *result, 
             continue;
         }
         if (![entry.pathExtension.lowercaseString isEqualToString:@"framework"] && ![entry.pathExtension.lowercaseString isEqualToString:@"appex"]) {
-            HDWalkApps(candidate, result, depth + 1);
+            if(!HDWalkApps(candidate,result,depth+1,NO,error))return NO;
         }
     }
+    return YES;
 }
 
 NSArray<HDumpApp *> *HDInstalledApps(NSError **error) {
     NSMutableArray<HDumpApp *> *apps = [NSMutableArray array];
-    for (NSString *root in HDAppRoots()) HDWalkApps(root, apps, 0);
+    for (NSString *root in HDAppRoots())if(!HDWalkApps(root,apps,0,YES,error))return nil;
     NSMutableDictionary<NSString *, HDumpApp *> *unique = [NSMutableDictionary dictionary];
     for (HDumpApp *app in apps) if (!unique[app.bundleID]) unique[app.bundleID] = app;
     NSArray *sorted = [unique.allValues sortedArrayUsingComparator:^NSComparisonResult(HDumpApp *a, HDumpApp *b) {
         return [a.bundleID localizedCaseInsensitiveCompare:b.bundleID];
     }];
-    (void)error; // An empty installation list is a successful list operation.
     return sorted;
 }
 
 HDumpApp *HDResolveApp(NSString *target, NSError **error) {
-    NSArray<HDumpApp *> *apps = HDInstalledApps(nil);
+    NSError *discoveryError=nil;
+    NSArray<HDumpApp *> *apps = HDInstalledApps(&discoveryError);
     for (HDumpApp *app in apps) if ([app.bundleID isEqualToString:target] || [app.path isEqualToString:target] || ([target hasPrefix:@"/"] && [app.path isEqualToString:HDCanonicalExistingPath(target)])) return app;
     NSString *view = HDHostPathForRead(target);
     BOOL dir = NO;
@@ -207,7 +216,7 @@ HDumpApp *HDResolveApp(NSString *target, NSError **error) {
             return app;
         }
     }
-    if (error) *error = [NSError errorWithDomain:@"HeaderDump" code:4 userInfo:@{NSLocalizedDescriptionKey:[NSString stringWithFormat:@"No installed app matches '%@'.", target]}];
+    if (error) *error = discoveryError?:HDError(66,[NSString stringWithFormat:@"No installed app matches '%@'.",target]);
     return nil;
 }
 

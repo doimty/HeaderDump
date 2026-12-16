@@ -18,9 +18,14 @@ int HDArm64SliceRank(uint32_t subtype) {
     return subtype==CPU_SUBTYPE_ARM64_ALL || subtype==CPU_SUBTYPE_ARM64_V8?1:0;
 }
 NSError *HDError(NSInteger code,NSString *message) {return [NSError errorWithDomain:@"HeaderDump" code:code userInfo:@{NSLocalizedDescriptionKey:message}];}
-NSString *HDHostPath(NSString *path) {return path;}
+static NSString *applicationRoot;
+NSString *HDHostPath(NSString *path) {
+    if(applicationRoot && [@[@"/Applications",@"/private/var/containers/Bundle/Application",@"/var/containers/Bundle/Application"] containsObject:path])
+        return [applicationRoot stringByAppendingString:@"-missing"];
+    return path;
+}
 NSString *HDRealPath(NSString *path) {return path;}
-NSString *HDJBPath(const char *path) {(void)path;return nil;}
+NSString *HDJBPath(const char *path) {return strcmp(path,"/Applications")==0?applicationRoot:nil;}
 
 static NSUInteger failures;
 static void Check(BOOL ok,NSString *message) {if(!ok){fprintf(stderr,"FAIL %s\n",message.UTF8String);failures++;}}
@@ -50,6 +55,29 @@ static void Reject(NSData *data,NSString *path,NSString *reason) {
 static NSString *Directory(NSString *root,NSString *leaf){
     NSString *path=[root stringByAppendingPathComponent:leaf];
     Check([NSFileManager.defaultManager createDirectoryAtPath:path withIntermediateDirectories:YES attributes:nil error:nil],@"Create application image fixture");return path;
+}
+static void CheckAppDiscovery(NSString *root){
+    NSFileManager *fm=NSFileManager.defaultManager;
+    applicationRoot=Directory(root,@"Applications");
+    NSString *bundle=Directory(applicationRoot,@"Container/Fixture.app");
+    Check([@{@"CFBundleIdentifier":@"com.example.headerdump.discovery",@"CFBundleExecutable":@"Fixture",@"CFBundleDisplayName":@"发现样本",@"CFBundleShortVersionString":@"1.2"} writeToFile:[bundle stringByAppendingPathComponent:@"Info.plist"] atomically:YES],@"Write discovery metadata");
+    Check([Thin(CPU_SUBTYPE_ARM64_ALL,1) writeToFile:[bundle stringByAppendingPathComponent:@"Fixture"] atomically:YES],@"Write discovery executable");
+    NSError *error=nil;NSArray<HDumpApp *> *apps=HDInstalledApps(&error);BOOL found=NO;
+    for(HDumpApp *app in apps)if([app.bundleID isEqualToString:@"com.example.headerdump.discovery"]){found=app.encrypted && [app.name isEqualToString:@"发现样本"] && [app.version isEqualToString:@"1.2"];}
+    Check(found && error==nil,@"Discover app metadata and encrypted state through the RootHide application root");
+    Check([fm removeItemAtPath:applicationRoot error:nil],@"Remove discovery root");
+    error=nil;Check(HDInstalledApps(&error)!=nil && error==nil,@"A missing optional application root remains valid");
+    Check([@"not a directory" writeToFile:applicationRoot atomically:YES encoding:NSUTF8StringEncoding error:nil],@"Replace application root with a file");
+    error=nil;Check(HDInstalledApps(&error)==nil && error.code==74,@"An invalid application root cannot become a successful empty/partial list");
+    error=nil;Check(HDResolveApp(@"com.example.headerdump.discovery",&error)==nil && error.code==74,@"App resolution preserves the discovery error instead of reporting no match");
+    NSString *explicitBundle=Directory(root,@"Explicit.app");
+    Check([@{@"CFBundleExecutable":@"Fixture"} writeToFile:[explicitBundle stringByAppendingPathComponent:@"Info.plist"] atomically:YES],@"Write explicit app metadata");
+    error=nil;Check(HDResolveApp(explicitBundle,&error)!=nil && error==nil,@"An explicit app path can still resolve despite a separate discovery failure");
+    Check([fm removeItemAtPath:applicationRoot error:nil],@"Remove invalid root");
+    NSString *deep=Directory(root,@"Applications");
+    for(int i=0;i<6;i++)deep=Directory(deep,@"Nested");
+    error=nil;Check(HDInstalledApps(&error)==nil && error.code==65,@"Discovery depth limit reports an incomplete list instead of silently truncating");
+    applicationRoot=nil;
 }
 static void CheckAppImages(NSString *root){
     NSFileManager *fm=NSFileManager.defaultManager;
@@ -151,6 +179,7 @@ int main(void) {
             NSString *fifo=[root stringByAppendingPathComponent:@"fifo"];
             Check(mkfifo(fifo.fileSystemRepresentation,0600)==0 && !HDInspectMachO(fifo,NULL,NULL,NULL),@"Reject FIFO without blocking");
             CheckAppImages(root);
+            CheckAppDiscovery(root);
         } @finally {[NSFileManager.defaultManager removeItemAtPath:root error:nil];}
         fprintf(stderr,"Mach-O inspector: %s (%lu failures)\n",failures?"FAILED":"passed",(unsigned long)failures);
         return failures?1:0;

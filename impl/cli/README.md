@@ -166,6 +166,10 @@ Device validation is required for Dopamine/RootHide injection and persona suppor
 `hdump list system [--json]` lists shared-cache images and system frameworks/libraries,
 including nested frameworks. Name resolution uses this same inventory and requires a full
 path when several images share a name. App discovery includes jbroot's `/Applications`.
+Missing optional app roots are allowed; directory/read/change and discovery-limit
+errors return a failure instead of a successful empty or truncated installed-app list.
+If discovery fails, an explicitly supplied `.app` path can still resolve independently;
+an unresolved bundle identifier retains the discovery diagnostic.
 Runtime loading can invoke target initializers. Metadata cannot recover stripped
 category names, category-only properties, block/function signatures or Swift-only
 classes; unavailable information is recorded as comments/warnings. Generated

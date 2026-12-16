@@ -17,6 +17,7 @@
 - 上一批已复核 static/ipsw 与 native/Go 构建入口，没有由猜测裁剪上游命令。上游 `.goreleaser.yml` 有 iOS 构建入口，SQLite/libc 有 Darwin arm64 源码，Go 1.24.2 源码允许 ios/arm64 exe/external linking；这些只说明源码路径存在，不证明完整依赖可编译。Mac fixture 编译/语义、ipsw iOS cgo、新请求位置在 sandbox 中的读取、可选 UIKit 图标 API 和注入行为仍待 CI/设备。保持 UIKit/中文/无 SwiftUI/无等宽字体，保留历史 PMAP_CS 风险事实。
 
 ## 持续完善（2026-12-16）
+- CLI 应用发现错误：HDWalkApps 原先吞掉目录 stat/读取/条目变化和深度/数量限制，list apps 可成功返回空或残缺数组。现在可选根仅缺失时允许，其余扫描错误返回 74，超限返回 65，不再隐式截断；根兼容链接继续解析、child 链接仍跳过。无法解析的 bundle ID 保留发现错误，显式 .app 路径仍可独立解析。现有 Mac inspector fixture 隔离主机应用目录并注入临时 jbroot 根，检查中文元数据/cryptid、缺失根可用、错误根/深度超限及显式路径回退。仅目录错误/nullability/CLI 错误链、shell/diff 静态检查，未构建或执行，实际 RootHide 根目录权限与枚举待设备。
 - UIKit 扫描逐项失败：原 contentsOfDirectory 后整个 for 共用外层 catch，某个临时 ZIP/外部删除条目在 resourceValues 时消失，会提前跳过后续全部 sibling，且 NoSuchFile 被忽略后无残缺提示。现在每个条目独立 catch；消失项跳过后继续读，其他属性错误保留在既有 footer，根目录读失败仍沿原路径报告。仅 Swift 控制流/CLI 临时文件生命周期与 diff 静态检查，未运行 UI；待设备验证扫描中移除条目时其余导出仍完整可见。
 - supervisor 异常收尾：Foundation/FrontBoard 异常原先直接落到 main 的顶层 catch，虽然 FBS 内层 finally 清理了注入状态，supervisor 却未终止/reap 等待回复的输出 worker。现在监督循环捕获异常后杀 worker 进程组、reap 并返回单行 ERR/70，IPC fd 在 finally 统一关闭。现有 Mac supervisor fixture 以仅 count 抛异常的假 plan 在真实 finalization 握手触发，检查非传播/70、无未 reap 子进程和已关闭 fd；回归失败时测试自己补清理。仅控制流、fd/PID 与 shell/diff 静态检查，未编译或执行。
 - UIKit 设置路径：原 UI 仅拒绝换行/回车/NUL，而 CLI 的 HDProtocolText 还拒绝 Tab、其他 C0/DEL 和 U+2028/U+2029；粘贴内部含这些字符的绝对路径能保存却使每次导出失败。保存前统一覆盖同一控制字符集合，沿用中文错误提示、路径规范化和目录保护。仅 Swift/CLI 字符规则对应、文案/字体约束与 diff 静态检查，未执行 UI；设备需验证内部控制字符拒绝及普通中文/空格路径保存导出。

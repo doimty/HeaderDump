@@ -49,7 +49,7 @@ static NSString *HDEnclosingApp(NSString *path) {
 }
 static NSArray<HDumpImage *> *HDTargetImages(NSString *target,BOOL *cache,NSError **error) {
     *cache=NO;
-    HDumpApp *app=HDResolveApp(target,NULL);
+    NSError *appError=nil;HDumpApp *app=HDResolveApp(target,&appError);
     if(app)return HDImagesForApp(app,error);
     NSString *path=target;
     if([path.pathExtension.lowercaseString isEqualToString:@"framework"] || [path.pathExtension.lowercaseString isEqualToString:@"appex"]){
@@ -63,7 +63,7 @@ static NSArray<HDumpImage *> *HDTargetImages(NSString *target,BOOL *cache,NSErro
     if(disk)HDInspectMachO(path,&type,NULL,NULL);
     if(!disk){
         path=HDResolveSharedCacheImage(path,error);
-        if(!path){if(error && !*error)*error=HDError(66,[NSString stringWithFormat:@"No application, Mach-O, or shared-cache image matches '%@'.",target]);return nil;}
+        if(!path){if(error && !*error)*error=appError && appError.code!=66?appError:HDError(66,[NSString stringWithFormat:@"No application, Mach-O, or shared-cache image matches '%@'.",target]);return nil;}
         // A name from the system inventory can also identify a real on-disk Mach-O.
         // Decide after resolution so static mode does not send disk-only dylibs to the DSC.
         disk=HDIsMachO(path);*cache=!disk;
