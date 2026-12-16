@@ -48,10 +48,17 @@ int main(int argc,const char *argv[]) {
         HDCheck(point.location!=NSNotFound && outer.location!=NSNotFound && point.location<outer.location,@"Nested value structs are defined before their owner");
         HDCheck([header containsString:@"HD_Pair *next_3;"],@"Recursive pointers use a forward declaration");
         HDType *anonymous=[decoder decode:"{?=i^v}"];
-        HDCheck([anonymous.base hasPrefix:@"HD_Anonymous_"],@"Anonymous aggregate name");
+        HDCheck([anonymous.base hasPrefix:@"HDAnonymous_"],@"Anonymous aggregate name");
         HDCheck([anonymous.base isEqualToString:[decoder decode:"{?=i^v}"].base],@"Anonymous aggregate naming is stable");
-        [decoder decode:"(Choice=iq)"];
-        HDCheck([decoder.structureHeader containsString:@"union HD_Choice_Union {"],@"Union definition");
+        HDType *choice=[decoder decode:"(Choice=iq)"];
+        HDType *namedCollision=[decoder decode:"{Choice_Union=ff}"];
+        HDCheck(![choice.base isEqualToString:namedCollision.base],@"Union and real struct ending in _Union have distinct identities");
+        HDCheck([decoder.structureHeader containsString:@"union HDUnion_Choice {"] && [decoder.structureHeader containsString:@"struct HD_Choice_Union {"],@"Both layouts survive without overwriting their tag kind");
+        HDType *sameNameStruct=[decoder decode:"{Choice=d}"];
+        HDCheck(![choice.base isEqualToString:sameNameStruct.base],@"Struct/union tags from different source units stay distinct");
+        NSString *anonymousRaw=[@"Anonymous_" stringByAppendingString:[anonymous.base substringFromIndex:@"HDAnonymous_".length]];
+        HDType *anonymousCollision=[decoder decode:[NSString stringWithFormat:@"{%@=d}",anonymousRaw].UTF8String];
+        HDCheck(![anonymous.base isEqualToString:anonymousCollision.base],@"A named tag cannot alias an anonymous layout's generated name");
         [decoder decode:"@\"NSObject<NSCopying><NSSecureCoding>\""];
         HDCheck([decoder.classes containsObject:@"NSObject"] && [decoder.protocols containsObject:@"NSSecureCoding"],@"Object and protocol references");
 
