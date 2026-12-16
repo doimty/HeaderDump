@@ -160,6 +160,11 @@ int main(void){
         HDInstallSignalHandlers();
         Check(sigprocmask(SIG_BLOCK,NULL,&current)==0 && sigismember(&current,SIGINT)==0 && sigismember(&current,SIGTERM)==0,@"Installing cleanup handlers unblocks inherited cancellation signals");
         Check(raise(SIGTERM)==0 && HDInterrupted() && HDInterruptionStatus()==143,@"Unblocked SIGTERM reaches the production cancellation handler with status 143");
+        NSString *marker=[NSTemporaryDirectory() stringByAppendingPathComponent:[@"headerdump-cancelled-helper-" stringByAppendingString:NSUUID.UUID.UUIDString]];error=nil;
+        code=HDRunTool(@"/bin/sh",@[@"-c",@"printf unexpected > \"$1\"",@"fixture",marker],environment,5,&error);
+        Check(code==143 && error.code==143 && [error.localizedDescription containsString:@"before helper launch"],@"A pending cancellation keeps its signal status before helper launch");
+        Check(![NSFileManager.defaultManager fileExistsAtPath:marker],@"A previously cancelled job never launches the helper");
+        [NSFileManager.defaultManager removeItemAtPath:marker error:nil];
         sigprocmask(SIG_SETMASK,&original,NULL);
         fprintf(stderr,"Supervisor: %s (%lu failures)\n",failures?"FAILED":"passed",(unsigned long)failures);
         return failures?1:0;

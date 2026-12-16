@@ -105,6 +105,7 @@ static int HDWait(pid_t pid,NSTimeInterval timeout,int diagnosticFD,NSMutableDat
         struct timespec delay={.tv_sec=0,.tv_nsec=50000000};nanosleep(&delay,NULL);
     }
     HDDrainDiagnostics(diagnosticFD,diagnostics);
+    if(hdSignal){if(error)*error=HDError(HDInterruptionStatus(),@"Export interrupted.");return HDInterruptionStatus();}
     if(WIFSIGNALED(status)){int code=128+WTERMSIG(status);if(error)*error=HDError(code,[NSString stringWithFormat:@"Child terminated by signal %d.",WTERMSIG(status)]);return code;}
     int code=WIFEXITED(status)?WEXITSTATUS(status):70;
     if(code&&error)*error=HDError(code,[NSString stringWithFormat:@"Child exited with status %d.",code]);return code;
@@ -119,6 +120,7 @@ static int HDSpawn(NSString *tool,NSArray<NSString *> *arguments,NSArray<NSStrin
     // Persona spawn needs com.apple.private.persona-mgmt and a valid persona; when the kernel
     // refuses it (EPERM/EINVAL/ENOTSUP), retry once as root. The runtime dylib only reads ObjC metadata.
     for(int attempt=0;attempt<(injected?2:1);attempt++){
+    if(hdSignal){rc=ECANCELED;goto done;}
     BOOL usePersona=injected&&attempt==0;
     posix_spawnattr_t attr;posix_spawn_file_actions_t actions;
     rc=posix_spawnattr_init(&attr);if(rc)goto done;
@@ -146,17 +148,20 @@ static int HDSpawn(NSString *tool,NSArray<NSString *> *arguments,NSArray<NSStrin
     // stderr goes to a private pipe and is included only in a sanitized failure.
     if(!rc)rc=posix_spawn_file_actions_addopen(&actions,STDOUT_FILENO,"/dev/null",O_WRONLY,0);
     if(!rc)rc=diagnosticFD>=0?posix_spawn_file_actions_adddup2(&actions,diagnosticFD,STDERR_FILENO):posix_spawn_file_actions_addopen(&actions,STDERR_FILENO,"/dev/null",O_WRONLY,0);
+    if(!rc && hdSignal)rc=ECANCELED;
     if(!rc)rc=posix_spawn(pid,tool.fileSystemRepresentation,&actions,&attr,argv,env);
     posix_spawn_file_actions_destroy(&actions);posix_spawnattr_destroy(&attr);
     if(rc==202&&*pid>0){int status;while(waitpid(*pid,&status,0)<0&&errno==EINTR){}*pid=0;} // RootHide hook killed the child after jbdSpawnPatchChild failed
-    if(usePersona&&rc){fprintf(stderr,"hdump: persona spawn failed (rc=%d), retrying as root without persona\n",rc);continue;}
+    if(usePersona&&rc&&!hdSignal){fprintf(stderr,"hdump: persona spawn failed (rc=%d), retrying as root without persona\n",rc);continue;}
     break;
     }
     if(!rc&&injected&&kill(*pid,SIGCONT)!=0){rc=errno;HDKill(*pid);int status;while(waitpid(*pid,&status,0)<0&&errno==EINTR){}}
 done:
-    free(argv);free(env);if(rc&&error)*error=HDError(71,[NSString stringWithFormat:@"Cannot spawn %@: rc=%d (%@)",tool,rc,rc==202?@"RootHide jbdSpawnPatchChild failed; check jailbreakd log":@(strerror(rc))]);return rc;
+    free(argv);free(env);
+    if(rc&&error)*error=hdSignal?HDError(HDInterruptionStatus(),@"Export interrupted before child launch."):HDError(71,[NSString stringWithFormat:@"Cannot spawn %@: rc=%d (%@)",tool,rc,rc==202?@"RootHide jbdSpawnPatchChild failed; check jailbreakd log":@(strerror(rc))]);return rc;
 }
 int HDRunTool(NSString *tool,NSArray<NSString *> *arguments,NSArray<NSString *> *environment,NSTimeInterval timeout,NSError **error){
+    if(hdSignal){if(error)*error=HDError(HDInterruptionStatus(),@"Export interrupted before helper launch.");return HDInterruptionStatus();}
     int channel[2];
     if(pipe(channel)!=0){if(error)*error=HDError(71,@(strerror(errno)));return 71;}
     // Keep the pipe above stdio so the child's /dev/null actions cannot overwrite it.
@@ -169,7 +174,7 @@ int HDRunTool(NSString *tool,NSArray<NSString *> *arguments,NSArray<NSString *> 
     if(flags<0 || fcntl(channel[0],F_SETFL,flags|O_NONBLOCK)<0){int saved=errno;close(channel[0]);close(channel[1]);if(error)*error=HDError(71,@(strerror(saved)));return 71;}
     pid_t pid=0;int spawned=HDSpawn(tool,arguments,environment,NO,channel[1],&pid,error);
     close(channel[1]);
-    if(spawned){close(channel[0]);return 71;}
+    if(spawned){close(channel[0]);return hdSignal?HDInterruptionStatus():71;}
     NSMutableData *diagnostics=[NSMutableData data];
     int code=HDWait(pid,timeout,channel[0],diagnostics,error);close(channel[0]);
     if(code && error && diagnostics.length){
@@ -542,7 +547,7 @@ int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString 
                     if(!spawnCode)HDWait(pid,30,-1,nil,&error);
                     else launchUnavailable=spawnCode==202 || spawnCode==EPERM || spawnCode==EACCES || spawnCode==ENOEXEC || spawnCode==ENOTSUP;
                 }
-                if((frontboard || spawnCode) && ![launcher isEqualToString:@"spawn"]){
+                if((frontboard || spawnCode) && !hdSignal && ![launcher isEqualToString:@"spawn"]){
                     NSString *bundleID=HDAppBundleIDForExecutable(job[@"executable"]);
                     if(bundleID){
                         launchUnavailable=NO;
