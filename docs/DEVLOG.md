@@ -15,6 +15,7 @@
 - 上一批已复核 static/ipsw 与 native/Go 构建入口，没有由猜测裁剪上游命令。上游 `.goreleaser.yml` 有 iOS 构建入口，SQLite/libc 有 Darwin arm64 源码，Go 1.24.2 源码允许 ios/arm64 exe/external linking；这些只说明源码路径存在，不证明完整依赖可编译。Mac fixture 编译/语义、ipsw iOS cgo、新请求位置在 sandbox 中的读取、可选 UIKit 图标 API 和注入行为仍待 CI/设备。保持 UIKit/中文/无 SwiftUI/无等宽字体，保留历史 PMAP_CS 风险事实。
 
 ## 持续完善（2026-12-16）
+- runtime const 数组指针：Clang 把 pointee 的 r 放在外层 ^ 前；原处理只穿过 pointer，r^[3i] 到 array 就停，导出会丢 const。现在沿 pointer/array 到标量叶保留限定符并避免重复 const。现有 decoder fixture 含数组/数组指针/重复 qualifier，generator fixture 加真实 const int (*ivar)[3]，继续经 Mac 生成头文件 clang 检查。仅 Clang 源码/声明树、shell/diff 静态检查，未编译或执行。
 - FrontBoard 失败回归入口：原 supervisor fixture 会 stub 掉整个 HDLaunchAppViaFBS，无法覆盖 24a8eca 的真实清理。新增 Mac 假 FBSSystemService，直接链接 production HDumpLaunch.m；成功、NSError、提交异常、取消和 PID 查询异常均检查 PID 交接及 client send right 释放。假服务仅返回当前 PID 作身份、不启动或终止进程；新增入口由既有 host-checks.txt 归档。仅 fixture/选择子 ABI/端口权限与 shell/diff 静态检查，未编译或执行，也不替代真实 FrontBoard/RootHide 验收。
 - CLI 取消码一致性：预检/解密/FBS/收集分支原先写死 143，supervisor 尚未启动时收到 SIGINT 也返回 143，违反 128+signal 约定。共用 HDInterruptionStatus 读取既有信号状态，SIGINT 为 130、SIGTERM/UI 取消为 143；ZIP writer 的通用 BOOL 取消接口保持独立，在 CLI 调用处转换为真实信号码。现有 Mac supervisor fixture 用独立 C/POSIX child 核对 SIGINT，并保留 SIGTERM/继承屏蔽检查。仅返回链、shell/diff 静态检查，fixture 与设备取消路径未执行。
 - CLI 完成状态写失败：dump worker 原先忽略最终 OK/fflush 的失败，即使 stderr 管道已关闭仍可返回 0；SIGPIPE 的既有 ignore 使该情况走 stdio 错误而非信号。现在完成输出核对 fprintf、flush 和 sticky ferror，失败返回 74、保留已有文件；坏通道本身无法再保证送达 ERR。只做源码/worker-supervisor 返回码链与 diff 静态检查，未执行 CLI；待设备/主机验证提前关闭状态管道后的非零退出。

@@ -20,6 +20,9 @@ int main(int argc,const char *argv[]) {
         HDExpect("T",@"unsigned __int128 value");
         HDExpect("^T",@"unsigned __int128 *value");
         HDExpect("r^i",@"const int *value");
+        HDExpect("r^[3i]",@"const int (*value)[3]");
+        HDExpect("r[3i]",@"const int value[3]");
+        HDExpect("r^ri",@"const int *value");
         HDExpect("^rv",@"const void *value");
         HDExpect("[3^i]",@"int *value[3]");
         HDExpect("^[3i]",@"int (*value)[3]");

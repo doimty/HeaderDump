@@ -190,11 +190,13 @@ NSString *HDDemangle(NSString *name) {
         default:[self warn:[NSString stringWithFormat:@"Unsupported type encoding byte 0x%02x.",(unsigned char)c]];break;
     }
     if(isComplex && ([t.base isEqualToString:@"float"] || [t.base isEqualToString:@"double"] || [t.base isEqualToString:@"long double"]))t.base=[t.base stringByAppendingString:@" _Complex"];
-    if(isConst && [t.kind isEqualToString:@"pointer"]){
-        HDType *leaf=t.child;while([leaf.kind isEqualToString:@"pointer"])leaf=leaf.child;
-        if([leaf.kind isEqualToString:@"scalar"])leaf.base=[@"const " stringByAppendingString:leaf.base];
+    if(isConst){
+        // Clang emits the pointee's read-only qualifier before the outer '^'.
+        // An array stores that qualifier on its element; preserve both cases.
+        HDType *leaf=t;
+        while([leaf.kind isEqualToString:@"pointer"] || [leaf.kind isEqualToString:@"array"])leaf=leaf.child;
+        if([leaf.kind isEqualToString:@"scalar"] && ![leaf.base hasPrefix:@"const "])leaf.base=[@"const " stringByAppendingString:leaf.base];
     }
-    if(isConst && [t.kind isEqualToString:@"scalar"])t.base=[@"const " stringByAppendingString:t.base];
     return t;
 }
 - (HDType *)decode:(const char *)encoding {

@@ -154,6 +154,8 @@ Zero-width `b0` bitfields remain unnamed alignment barriers in aggregate layouts
 runtime encodings do not preserve the original bitfield signedness/storage type.
 Clang's `t`/`T` scalar encodings retain signed/unsigned `__int128` values in ivars,
 aggregates and method signatures rather than degrading to pointer-sized placeholders.
+Read-only qualifiers propagate through pointer/array layers to their leaf, including
+the `r^[3i]` encoding for a pointer to an array of const int.
 
 Device validation is required for Dopamine/RootHide injection and persona support.
 `hdump list system [--json]` lists shared-cache images and system frameworks/libraries,

@@ -45,6 +45,7 @@ typedef struct HDGeneratorAligned { char prefix; unsigned : 0; int value; } HDGe
     int _values[3];
     void (*_callback)(NSInteger);
     __int128 _wideInteger;
+    const int (*_constantValues)[3];
 }
 @property(nonatomic,copy,getter=displayTitle,setter=renameTitle:) NSString *title;
 @property(nonatomic,weak) NSObject *delegate;
@@ -113,6 +114,7 @@ int main(int argc,const char *argv[]){
         Check([classHeader containsString:@"move:(HD_HDGeneratorPoint)arg1 context:(void *)arg2"],@"Method argument and struct return decoding");
         Check([classHeader containsString:@"- (long long)combine:(long long)arg1 :(long long)arg2;"],@"Legal empty selector keyword pieces are exported");
         Check([classHeader containsString:@"__int128 _wideInteger;"] && [classHeader containsString:@"- (unsigned __int128)wideValue:(__int128)arg1;"],@"Compiler-emitted 128-bit ivar, result and argument remain scalar values");
+        Check([classHeader containsString:@"const int (*_constantValues)[3];"],@"Read-only pointer-to-array ivar preserves its element qualifier and parentheses");
         Check([classHeader containsString:@"- (void * /* invalid array return type */)hd_invalidReturn;"] && [classHeader containsString:@"- (void)hd_invalidArgument:(void * /* invalid void argument type */)arg1;"],@"Invalid runtime method types produce annotated declarable signatures");
         Check([classHeader containsString:@"void * /* unknown */ hd_invalidVoidProperty;"],@"Qualified void property uses a declarable pointer fallback");
         Check([classHeader containsString:@"+ (void)perform:(id /* block; runtime encoding omits its signature */)arg1;"],@"Block argument fallback");
