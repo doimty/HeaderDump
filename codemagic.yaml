@@ -38,7 +38,13 @@ workflows:
       - name: Native regressions (Mac host only)
         script: |
           set -euo pipefail
-          bash impl/tests/check-type-decoder.sh
+          mkdir -p "$CM_BUILD_DIR/out"
+          {
+            printf 'HeaderDump commit: '
+            git rev-parse HEAD
+            xcrun --sdk macosx clang --version
+            bash impl/tests/check-type-decoder.sh
+          } 2>&1 | tee "$CM_BUILD_DIR/out/host-checks.txt"
       - name: Build ipsw
         script: |
           set -euo pipefail
@@ -65,3 +71,4 @@ workflows:
     artifacts:
       - out/*.deb
       - out/package-check.json
+      - out/host-checks.txt
