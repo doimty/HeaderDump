@@ -461,7 +461,7 @@ BOOL HDRequestInjectedJob(int channel,NSUInteger index,NSDictionary *job,NSError
     return HDReadReply(channel,error);
 }
 int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString *runtime,NSString *launcher,NSTimeInterval workerTimeout){
-    NSUInteger nextJob=0;int status=0;double interruptedAt=0;
+    NSUInteger nextJob=0;int status=0;double interruptedAt=0,channelClosedAt=0;BOOL disconnectedStalled=NO;
     double deadline=workerTimeout>0?HDClock()+workerTimeout:0;BOOL timedOut=NO,channelOpen=YES,protocolFailed=NO,finalizing=NO;
     if(geteuid()==0){
         gid_t group=HD_MOBILE_GID;
@@ -478,15 +478,23 @@ int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString 
             if(now-interruptedAt>1)HDKill(worker);else kill(worker,SIGTERM);
         }
         pid_t done=waitpid(worker,&status,WNOHANG);if(done==worker)break;if(done<0&&errno!=EINTR){close(channel);fprintf(stderr,"ERR Cannot wait for output worker.\n");return 71;}
+        // close(3) precedes the worker's normal return. Give that return a short
+        // grace period, but do not wait forever on a disconnected app/ipsw worker.
+        if(channelClosedAt && now-channelClosedAt>=1){disconnectedStalled=YES;HDKill(worker);}
         struct pollfd p={.fd=channelOpen?channel:-1,.events=POLLIN};int ready=poll(&p,1,100);
         if(ready<0&&errno==EINTR)continue;
         if(ready<0){kill(worker,SIGTERM);continue;}
         if(!(p.revents&POLLIN)){
-            if(p.revents&(POLLHUP|POLLERR|POLLNVAL))channelOpen=NO;
+            if(p.revents&(POLLHUP|POLLERR|POLLNVAL)){channelOpen=NO;channelClosedAt=HDClock();}
             continue;
         }
+        // Unix sockets can report POLLIN for EOF. A zero-byte peek is a clean
+        // close, while a nonempty prefix still has to form a complete request.
+        char first;ssize_t available=recv(channel,&first,1,MSG_PEEK|MSG_DONTWAIT);
+        if(!available){channelOpen=NO;channelClosedAt=HDClock();continue;}
+        if(available<0 && (errno==EINTR || errno==EAGAIN || errno==EWOULDBLOCK))continue;
         HDJobRequest request={0};
-        if(!HDSocketTransfer(channel,&request,sizeof request,NO,1)){
+        if(available<0 || !HDSocketTransfer(channel,&request,sizeof request,NO,1)){
             protocolFailed=YES;HDKill(worker);
             while(waitpid(worker,&status,0)<0 && errno==EINTR){}break;
         }
@@ -540,6 +548,7 @@ int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString 
     close(channel);
     if(timedOut){fprintf(stderr,"ERR %s exceeded %.0f seconds; its worker was terminated.\n",finalizing?"Export finalization":"Runtime image export",finalizing?300.0:workerTimeout);return 124;}
     if(hdSignal){fprintf(stderr,"ERR Export interrupted.\n");return 128+hdSignal;}
+    if(disconnectedStalled){fprintf(stderr,"ERR Output worker did not exit after closing its IPC channel.\n");return 71;}
     if(protocolFailed){fprintf(stderr,"ERR Worker IPC message was interrupted or incomplete.\n");return 71;}
     if(WIFEXITED(status) && WEXITSTATUS(status)==0 && !finalizing){fprintf(stderr,"ERR Output worker exited without finalizing its export.\n");return 71;}
     if(WIFSIGNALED(status))fprintf(stderr,"ERR Output worker terminated by signal %d.\n",WTERMSIG(status));

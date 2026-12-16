@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <unistd.h>
 
 // No device launch is possible in this host fixture. The empty/pending plans below
@@ -19,7 +20,7 @@ BOOL HDLaunchAppViaFBS(NSString *bundleID,NSDictionary *environment,pid_t *pid,N
 }
 typedef struct {uint32_t index;unsigned char digest[32];} Request;
 typedef struct {int32_t code;uint32_t flags;char message[1024];} Reply;
-typedef enum {Valid,Missing,Duplicate,BadDigest,Premature,Truncated,Timeout} Scenario;
+typedef enum {Valid,Missing,Duplicate,BadDigest,Premature,Truncated,Timeout,EOFBeforeExit,ErrorBeforeExit,ClosedWithoutExit} Scenario;
 static NSUInteger failures;
 static void Check(BOOL ok,NSString *message){if(!ok){fprintf(stderr,"FAIL %s\n",message.UTF8String);failures++;}}
 static BOOL Transfer(int fd,void *bytes,size_t length,BOOL writing){
@@ -41,10 +42,14 @@ static void Run(Scenario scenario,int expected,NSString *name){
         close(channel[0]);if(setpgid(0,0)!=0)_exit(93);
         if(scenario==Missing)_exit(0);
         if(scenario==Timeout){for(;;)pause();}
+        if(scenario==ClosedWithoutExit){close(channel[1]);for(;;)pause();}
+        if(scenario==ErrorBeforeExit){close(channel[1]);struct timespec delay={.tv_nsec=250000000};nanosleep(&delay,NULL);_exit(65);}
         if(scenario==Truncated){uint32_t partial=UINT32_MAX;Transfer(channel[1],&partial,sizeof(partial),YES);close(channel[1]);_exit(0);}
         int result=Transition(channel[1],scenario==BadDigest);
         if(scenario==Duplicate && !result)result=Transition(channel[1],NO);
-        close(channel[1]);_exit(result);
+        close(channel[1]);
+        if(scenario==EOFBeforeExit){struct timespec delay={.tv_nsec=250000000};nanosleep(&delay,NULL);}
+        _exit(result);
     }
     close(channel[1]);
     if(child<0){close(channel[0]);failures++;return;}
@@ -58,6 +63,9 @@ int main(void){
         Run(Valid,0,@"Finalize then exit");Run(Missing,71,@"Zero exit without finalization");
         Run(Duplicate,77,@"Repeated finalization");Run(BadDigest,77,@"Nonzero finalization digest");
         Run(Premature,77,@"Pending injection jobs");Run(Truncated,71,@"Truncated request");
+        Run(EOFBeforeExit,0,@"Finalized worker closes IPC before returning");
+        Run(ErrorBeforeExit,65,@"Worker failure survives a clean IPC close");
+        Run(ClosedWithoutExit,71,@"Disconnected worker cannot wait forever");
         Run(Timeout,124,@"Metadata watchdog terminates worker");
         NSError *error=nil;
         NSArray *environment=@[@"PATH=/usr/bin:/bin",@"LC_ALL=C"];

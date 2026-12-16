@@ -1,5 +1,5 @@
 # DEVLOG
-## 接续检查点（2026-12-17 CST，实现已推送，外部验收阻塞）
+## 接续检查点（2026-12-17 CST，继续模块静态审计，构建/设备验收待补）
 - 分支为 `feat/v0.1`，原有实现基线 `15f9885`；最新功能提交 `24f28af` 已使用 deploy key 非 force 推送，工作区在本检查点之前干净。`main`/`origin/main` 保持 `9e51db2`，未合并；不得因原 goal 文本写 push main 而忽略 Yahel 后续更正。换机后已 fetch 核对本地/远端无领先落后。watch 23:17 提到的五份取消处理修改完整保存在 `bc173fb`；01:07 提到的 README、DEVLOG、CLI README、HeaderGeneratorTests 四份修改保存在 `490023a`，两者均为远端分支祖先，没有丢弃。
 - 本批提交：`6cd57a9` 本地 runtime watchdog、`c895bbc` 分享/预览边界、`9909cc2` 聚合依赖、`60b916b` manifest、`3653972` IPC、`ee74f18` FBS 锁、`3ecb091` Mach-O fixture、`eceff35` 注入计划 digest；随后 `8a085ee` ZIP 取消/fixture、`bc173fb` FBS/解密取消、`67ee9c1` 扩展失败分类、`c65c074` UIKit 列表/辅助功能、`0d4b9a7` 协议依赖/generator fixture、`4b57a2c` ipsw 完整路径/结果校验、`eae2850` 固定 commit/精确架构补丁。
 - 后续已推送：`b663763` 后台有界预览、`c457edc` 独立收尾期限、`dc32d88` summary/JSON 边界、`1c1a8ab` 系统图标/非阻塞路径、`40129dd` deb 来源和部署版本、`91a95e5` root-owned FrontBoard 请求、`92b0dff` ipsw SDK 隔离；各模块细节在下面持续记录。
@@ -10,6 +10,8 @@
 - 外部阻塞复核：连续三轮无法取得构建入口/证据；最新 `ls-remote` 确认 feature 为 `60291414e6ace0c9469cc64c38760c466ddf9fdd`、main 为 `9e51db215b4ad86a7142de2500ea4046c1936607`，工作区无未提交内容。`6029141` 的公开 check-runs=0、status pending/statuses=[]、releases=[]；仓库无 deb/package-check/host-checks，环境无 Codemagic 凭据变量名，工具检索无 Codemagic 或 Secure Vault 接口。没有已确认运行的 build handle，不能当作轮询中的任务。依 MATERIALS，由 supervising agent 对 feature 最新干净提交（必须包含 `24f28af`）触发 `headerdump-roothide`，提供 build ID/完整日志及 deb、package-check.json、host-checks.txt；失败则据日志修复。此处只记录外部阻塞，不将源码存在当作验收完成，不运行本机构建，不合 main；设备验收表继续保持待验证。
 
 ## 持续完善（2026-12-16）
+- supervising 02:05 CST 指示已接续：Codemagic 入口由 supervising 后续通知；此轮继续不依赖构建的模块静态审计，不重复登记同一外部阻塞，不将尚未运行的验收改写为通过。
+- supervisor 退出竞态：Unix socket 的正常 EOF 可以同时表现为 POLLIN，原先会被当作截断请求，使 worker 关闭 fd 3 后尚未退出的正常导出误报 71。现在以非阻塞 peek 区分空 EOF 与不完整消息，保留 worker 自己的非零退出码；关闭通道后仅容许一秒退出宽限，超过则杀进程组并返回 71，避免无 metadata deadline 的 app/ipsw worker 无限等待。现有 Mac fixture 增加完成握手后关闭/延迟退出、报错关闭后退出 65、关闭后停滞三条路径。仅源码/调用链、shell 语法和 diff 静态检查，fixture 未编译/运行，待 CI/设备验证。
 - 用户明确要求恢复持续工作；系统与 goal 工具现已确认 active，继续既有目标，不另建或缩小目标。
 - CLI：系统目录短名称解析后重新检查磁盘 Mach-O，避免 ipsw 把磁盘专属 dylib 误作共享缓存输入。为本地系统镜像 runtime worker 增加 supervisor 的 30 秒 watchdog，并让 worker 独立进程组；先 SIGTERM、一秒后杀进程组，超时返回 124。修正 IPC 关闭后 busy loop/无期限 wait 路径。复核调用签名和进程创建错误处理，通过 diff 检查；未运行构建或设备代码。
 - UIKit 文件交互：活动输出路径按真实路径比较，所有分享入口（含直接点 ZIP 和预览页按钮）统一检查，菜单同步禁用；归档结果返回时再次检查，失败时清理临时分享目录，拒绝特殊文件/符号链接。历史输出根路径和重复目录去重；预览通过 FileHandle 最多读取 8 MiB + 1，避免大小检查后文件增长造成无界读取。新增中英提示，静态检查通过，界面/分享仍待设备验收。
