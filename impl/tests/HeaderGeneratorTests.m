@@ -108,6 +108,11 @@ int main(int argc,const char *argv[]){
         // These implementations are never invoked; inspect their encodings only.
         Check(class_addMethod(HDGeneratorFixture.class,sel_registerName("hd_invalidReturn"),(IMP)HDInvalidReturn,"[3i]@:"),@"Register an invalid array return encoding");
         Check(class_addMethod(HDGeneratorFixture.class,sel_registerName("hd_invalidArgument:"),(IMP)HDInvalidArgument,"v@:v"),@"Register an invalid void argument encoding");
+        Check(class_addMethod(HDGeneratorFixture.class,sel_registerName("hd-badSelector"),(IMP)HDInvalidReturn,"v@:"),@"Register an unrepresentable selector identifier");
+        Check(class_addMethod(HDGeneratorFixture.class,sel_registerName("hd_missingColon:tail"),(IMP)HDInvalidArgument,"v@:@"),@"Register a selector without its final colon");
+        NSMutableString *longSelector=[NSMutableString string],*longTypes=[NSMutableString stringWithString:@"v@:"];
+        for(NSUInteger i=0;i<257;i++){[longSelector appendString:@"x:"];[longTypes appendString:@"@"];}
+        Check(class_addMethod(HDGeneratorFixture.class,sel_registerName(longSelector.UTF8String),(IMP)HDInvalidArgument,longTypes.UTF8String),@"Register a selector above the argument limit");
         objc_property_attribute_t invalidProperty[]={{"T","rv"},{"N",""}};
         Check(class_addProperty(HDGeneratorFixture.class,"hd_invalidVoidProperty",invalidProperty,2),@"Register an invalid qualified void property encoding");
         objc_property_attribute_t missingType[]={{"N",""}};
@@ -152,6 +157,8 @@ int main(int argc,const char *argv[]){
         NSString *warnings=[summary[@"warnings"] componentsJoinedByString:@"\n"];
         Check([warnings containsString:@"Object storage pointer encoding omits ARC ownership"],@"Generated headers report unavailable storage ownership instead of implying it was recovered");
         Check([warnings containsString:@"Method initClass: returns Class with an init-family name"] && [warnings containsString:@"Method __initClass returns Class with an init-family name"],@"Unavailable init-family attributes are reported with their selectors");
+        Check([warnings containsString:@"Method selector 'hd-badSelector' has an unrepresentable identifier"] && [warnings containsString:@"Method selector 'hd_missingColon:tail' cannot be represented"] && [warnings containsString:@"exceeds the 256-argument limit"],@"Skipped invalid or oversized selectors report a concrete reason");
+        Check(![classHeader containsString:@"hd-badSelector"] && ![classHeader containsString:@"hd_missingColon:tail"] && ![classHeader containsString:@"x:(id)arg1"],@"Invalid selectors do not become broken declarations");
         Check([warnings containsString:@"Property hd_missingType has no type encoding"] && [warnings containsString:@"Property hd_invalidAccessors has an invalid getter"] && [warnings containsString:@"Property hd_invalidAccessors has an invalid setter"],@"Missing type and invalid accessor metadata are reported instead of silently discarded");
         Check([classHeader containsString:@"+ (void)perform:(id /* block; runtime encoding omits its signature */)arg1;"],@"Block argument fallback");
         NSString *protocol=read(@"HDGeneratorChild-Protocol.h");

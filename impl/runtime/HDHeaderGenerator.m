@@ -57,11 +57,16 @@ static NSString *HDMethod(SEL sel,const char *encoding,Method method,BOOL instan
     NSString *selector=HDString(sel_getName(sel));
     NSArray *labels=[selector componentsSeparatedByString:@":"];
     NSUInteger arguments=labels.count-1;
-    if(!selector.length || arguments>256 || (arguments && ![selector hasSuffix:@":"]))return @"";
+    if(!selector.length || (arguments && ![selector hasSuffix:@":"])){
+        [decoder warn:[NSString stringWithFormat:@"Method selector '%@' cannot be represented as an Objective-C declaration; skipped.",HDComment(selector)]];return @"";
+    }
+    if(arguments>256){[decoder warn:[NSString stringWithFormat:@"Method selector '%@' exceeds the 256-argument limit; skipped.",HDComment(selector)]];return @"";}
     // An argument-taking selector may have empty keyword pieces, e.g. foo::.
     // Objective-C spells that method as foo:(id)a :(id)b; only nonempty pieces
     // need identifier validation. A no-argument selector still needs its name.
-    for(NSUInteger i=0;i<(arguments?:1);i++)if((!arguments || [labels[i] length]) && !HDIdentifier(labels[i]))return @"";
+    for(NSUInteger i=0;i<(arguments?:1);i++)if((!arguments || [labels[i] length]) && !HDIdentifier(labels[i])){
+        [decoder warn:[NSString stringWithFormat:@"Method selector '%@' has an unrepresentable identifier; skipped.",HDComment(selector)]];return @"";
+    }
     NSArray<HDType *> *types=[decoder decodeMethod:method?method_getTypeEncoding(method):encoding];
     if(types.count!=arguments+3){[decoder warn:[@"Inconsistent signature for " stringByAppendingString:selector]];return @"";}
     HDType *result=types[0];

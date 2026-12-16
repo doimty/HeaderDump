@@ -169,6 +169,8 @@ Available optional getter/setter method descriptions are emitted under @optional
 property attributes cannot be reconstructed from those method signatures alone.
 Missing property type metadata, invalid custom accessors and an exceeded attribute
 limit produce warnings alongside declarable fallbacks, rather than silent omissions.
+Unrepresentable selectors and selectors above the 256-argument limit are omitted
+with a specific warning; legal empty keyword pieces such as combine:: remain.
 Zero-width `b0` bitfields remain unnamed alignment barriers in aggregate layouts;
 runtime encodings do not preserve the original bitfield signedness/storage type.
 Clang's `t`/`T` scalar encodings retain signed/unsigned `__int128` values in ivars,
