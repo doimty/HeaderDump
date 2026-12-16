@@ -42,6 +42,8 @@ presentation makes the page unavailable before completion, its temporary archive
 removed without trying to present a second or invisible share sheet.
 Settings rejects protocol control characters in output paths, including pasted tabs
 and Unicode line separators, before saving a location that hdump would refuse.
+New output-folder names retain complete Unicode scalars within a UTF-8 byte budget,
+so a long Chinese app name plus mode/date/session suffix fits a filesystem component.
 Export scans continue past an entry that disappears or becomes unreadable, so cleanup
 of a temporary ZIP cannot hide later siblings. Other read failures remain in the footer.
 Header previews pin a nonblocking regular-file descriptor without following a final

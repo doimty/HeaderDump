@@ -72,7 +72,16 @@ enum Preferences {
     }
     private static var outputRootValue: String { UserDefaults.standard.string(forKey: "outputRoot") ?? defaultRoot }
     static func freshOutput(name: String, mode: DumpMode) -> String {
-        let safe = String(name.unicodeScalars.map { CharacterSet.alphanumerics.contains($0) || "-_.".unicodeScalars.contains($0) ? Character(String($0)) : "_" }.prefix(80))
+        // APFS limits a path component in bytes. Eighty Han characters plus
+        // mode/date/UUID exceed 255 bytes even though the character count fits.
+        var safe = ""; var bytes = 0
+        for scalar in name.unicodeScalars {
+            let piece = CharacterSet.alphanumerics.contains(scalar) || "-_.".unicodeScalars.contains(scalar) ? String(scalar) : "_"
+            let length = piece.utf8.count
+            guard bytes + length <= 160 else { break }
+            safe += piece; bytes += length
+        }
+        if safe.isEmpty { safe = "HeaderDump" }
         let format = DateFormatter(); format.locale = Locale(identifier: "en_US_POSIX"); format.dateFormat = "yyyyMMdd-HHmmss"
         return (outputRoot as NSString).appendingPathComponent("\(safe)-\(mode.rawValue)-\(format.string(from: Date()))-\(UUID().uuidString.prefix(6))")
     }
