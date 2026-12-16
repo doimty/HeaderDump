@@ -75,5 +75,7 @@ the extra fade. The active job locks mode selection, exposes `WARN` details, lab
 successful results with warnings without assuming an image was skipped, and offers
 Stop Export. A private socket on hdump's stdin tells its root supervisor to
 cancel and clean up; the app does not need permission to signal a setuid process.
+The cancellation send retries EINTR, so a signal cannot silently discard the
+single request after the Stop Export button enters its waiting state.
 Background time expiration uses the same cancellation path. Validate cancellation
 during direct spawn, FrontBoard fallback, and ipsw before relying on device cleanup.

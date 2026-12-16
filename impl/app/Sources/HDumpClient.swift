@@ -126,8 +126,10 @@ final class CommandHandle {
     private func signalCancellation() {
         guard input >= 0 else { return }
         var byte: UInt8 = 1
-        // A one-byte socket send cannot block. Avoid SIGPIPE if the supervisor has exited.
-        _ = send(input, &byte, 1, MSG_DONTWAIT)
+        // The bridge sets SO_NOSIGPIPE. Retry a signal-interrupted send so the
+        // UI's one cancellation request cannot be lost after disabling its button.
+        var count: Int
+        repeat { count = send(input, &byte, 1, MSG_DONTWAIT) } while count < 0 && errno == EINTR
     }
     func finish() {
         lock.lock(); defer { lock.unlock() }
