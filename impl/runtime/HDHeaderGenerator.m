@@ -137,6 +137,11 @@ static NSString *HDProtocolHeader(Protocol *p,HDTypeDecoder *decoder) {
 static NSString *HDClassHeader(Class cls,HDTypeDecoder *decoder,NSMutableDictionary *protocols,NSSet *localClasses) {
     NSString *name=HDString(class_getName(cls));Class superClass=class_getSuperclass(cls);NSString *superName=HDString(class_getName(superClass));
     NSMutableString *out=[NSMutableString string];
+    if(superClass && !HDIdentifier(superName)){
+        [out appendFormat:@"// Superclass %@ has no representable Objective-C identifier.\n",HDComment(HDDemangle(superName)?:superName)];
+        [decoder warn:[NSString stringWithFormat:@"Superclass of %@ is not an Objective-C identifier; omitted the inheritance clause.",name]];
+        superClass=Nil;
+    }
     if(superClass && [localClasses containsObject:superName])[out appendFormat:@"#import \"%@.h\"\n",superName];
     else if(superClass && ![superName isEqualToString:@"NSObject"] && ![superName isEqualToString:@"NSProxy"])[out appendFormat:@"// Import the declaring image's header for superclass %@ before using this file.\n",HDComment(superName)];
     unsigned count=0;Protocol *__unsafe_unretained *ps=class_copyProtocolList(cls,&count);

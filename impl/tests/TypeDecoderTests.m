@@ -1,0 +1,86 @@
+#import <Foundation/Foundation.h>
+#import "HDTypeDecoder.h"
+#include <stdio.h>
+#include <string.h>
+
+static NSUInteger failures;
+static void HDCheck(BOOL condition,NSString *message) {
+    if(!condition){fprintf(stderr,"FAIL %s\n",message.UTF8String);failures++;}
+}
+static void HDExpect(const char *encoding,NSString *declaration) {
+    HDTypeDecoder *decoder=[HDTypeDecoder new];
+    NSString *actual=[[decoder decode:encoding] declaration:@"value"];
+    HDCheck([actual isEqualToString:declaration],[NSString stringWithFormat:@"%s: %@ (expected %@)",encoding,actual,declaration]);
+    HDCheck(decoder.warnings.count==0,[NSString stringWithFormat:@"Unexpected warning for %s",encoding]);
+}
+int main(int argc,const char *argv[]) {
+    @autoreleasepool {
+        HDExpect("i",@"int value");
+        HDExpect("r^i",@"const int *value");
+        HDExpect("[3^i]",@"int *value[3]");
+        HDExpect("^[3i]",@"int (*value)[3]");
+        HDExpect("b7",@"unsigned int value : 7");
+        HDExpect("jd",@"double _Complex value");
+        HDExpect("@?",@"id /* block; runtime encoding omits its signature */ value");
+        HDExpect("@\"NSString<NSCopying>\"",@"NSString<NSCopying> * value");
+
+        HDTypeDecoder *decoder=[HDTypeDecoder new];
+        NSArray<HDType *> *method=[decoder decodeMethod:"v32@0:8r^i16@?24"];
+        HDCheck(method.count==5,@"Method frame/argument offsets are ignored");
+        if(method.count==5){
+            HDCheck([method[0].abstractType isEqualToString:@"void"],@"Method result");
+            HDCheck([method[3].abstractType isEqualToString:@"const int *"],@"Method pointer argument");
+        }
+        NSArray<HDType *> *registers=[decoder decodeMethod:"i24@0:8i+16"];
+        HDCheck(registers.count==4,@"Signed register offsets");
+
+        NSString *aggregate=@"{Pair=\"origin\"{Point=dd}\"samples\"[3f]\"flags\"b3\"next\"^{Pair}}";
+        HDType *pair=[decoder decode:aggregate.UTF8String];
+        NSString *header=decoder.structureHeader;
+        HDCheck([[pair declaration:@"pair"] isEqualToString:@"HD_Pair pair"],@"Named struct declaration");
+        NSRange point=[header rangeOfString:@"struct HD_Point {"],outer=[header rangeOfString:@"struct HD_Pair {"];
+        HDCheck(point.location!=NSNotFound && outer.location!=NSNotFound && point.location<outer.location,@"Nested value structs are defined before their owner");
+        HDCheck([header containsString:@"HD_Pair *next_3;"],@"Recursive pointers use a forward declaration");
+        HDType *anonymous=[decoder decode:"{?=i^v}"];
+        HDCheck([anonymous.base hasPrefix:@"HD_Anonymous_"],@"Anonymous aggregate name");
+        HDCheck([anonymous.base isEqualToString:[decoder decode:"{?=i^v}"].base],@"Anonymous aggregate naming is stable");
+        [decoder decode:"(Choice=iq)"];
+        HDCheck([decoder.structureHeader containsString:@"union HD_Choice_Union {"],@"Union definition");
+        [decoder decode:"@\"NSObject<NSCopying><NSSecureCoding>\""];
+        HDCheck([decoder.classes containsObject:@"NSObject"] && [decoder.protocols containsObject:@"NSSecureCoding"],@"Object and protocol references");
+
+        // These used to emit unterminated/invalid arrays or fabricated pointer layers.
+        for(NSString *encoding in @[@"",@"^",@"[3i",@"[0i]",@"[i]",@"[999999999999999999999999999999i]",@"[4v]",@"[4b3]",@"{Broken=i",@"b999999999999999999999999999",@"!"]){
+            HDTypeDecoder *odd=[HDTypeDecoder new];
+            HDType *type=[odd decode:encoding.UTF8String];
+            HDCheck(odd.warnings.count>0,[NSString stringWithFormat:@"Malformed encoding must warn: %@",encoding]);
+            HDCheck(![type.kind isEqualToString:@"array"],[NSString stringWithFormat:@"Malformed array survived: %@",encoding]);
+        }
+        HDCheck([[[[HDTypeDecoder new] decode:"^"] declaration:@"p"] isEqualToString:@"void * /* unknown */ p"],@"Truncated pointer falls back to one void pointer");
+        NSMutableString *deep=[NSMutableString string];for(int i=0;i<1024;i++)[deep appendString:@"^"];[deep appendString:@"i"];
+        HDTypeDecoder *bounded=[HDTypeDecoder new];[bounded decode:deep.UTF8String];
+        HDCheck(bounded.warnings.count>0,@"Deep pointer recursion is bounded");
+        NSMutableString *large=[NSMutableString string];for(int i=0;i<65536;i++)[large appendString:@"i"];
+        HDTypeDecoder *oversized=[HDTypeDecoder new];[oversized decode:large.UTF8String];
+        HDCheck(oversized.warnings.count==1,@"Oversized encoding is rejected");
+        HDCheck(!HDIdentifier(@"Module.Type") && !HDIdentifier(@"bad-name") && HDIdentifier(@"_Valid2"),@"Objective-C identifiers");
+
+        // Deterministic malformed corpus: exercise termination and bounded diagnostics.
+        const char alphabet[]="^[]{}()@\"bri?0129=v!";uint32_t state=0x4844554d;
+        for(int sample=0;sample<2000;sample++){
+            char bytes[128];size_t length=(size_t)(sample%127+1);
+            for(size_t i=0;i<length;i++){state=state*1664525u+1013904223u;bytes[i]=alphabet[state%(sizeof(alphabet)-1)];}bytes[length]=0;
+            HDTypeDecoder *odd=[HDTypeDecoder new];HDType *type=[odd decode:bytes];
+            HDCheck([type declaration:@"value"].length>0,@"Malformed corpus declaration");
+            [odd decodeMethod:bytes];HDCheck(odd.warnings.count<=257,@"Warnings are bounded");
+        }
+        if(argc==2){
+            NSString *output=@(argv[1]);
+            NSString *source=[decoder.structureHeader stringByAppendingFormat:@"\n%@;\n%@;\n",[pair declaration:@"pair"],[[decoder decode:"^[3i]"] declaration:@"arrayPointer"]];
+            NSError *error=nil;
+            HDCheck([source writeToFile:output atomically:YES encoding:NSUTF8StringEncoding error:&error],error.localizedDescription?:@"Write generated fixture");
+        }
+        fprintf(stderr,"Type decoder: %s (%lu failures)\n",failures?"FAILED":"passed",(unsigned long)failures);
+        return failures?1:0;
+    }
+}

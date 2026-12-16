@@ -4,6 +4,8 @@
 - CLI 目录发现：新增 `hdump list system [--json]`，用可选 dyld cache API 读取完整镜像路径，再合并磁盘与嵌套框架目录；按名称导出也使用同一目录，重名时明确要求完整路径。UIKit 系统页改为消费该 CLI JSON，移除桥内重复枚举。应用发现补上 jbroot `/Applications`，共享缓存路径补上 Cryptex 变体；修正无效顶层 dylib 意外改写前一个镜像宿主的情况。
 - 本模块验证：复核可选 API ABI、JSON 字段和调用链，运行 `git diff --check`；遵守 SPEC，未运行构建或设备代码。仍需 Codemagic 及 iOS 15/16 设备验证 cache 枚举和 RootHide 目录视图。
 - 审阅中的下一项：runtime 类型编码边界与完成状态；UI 按压反馈、选择/任务状态；README 非官方声明及构建/设备验收证据。既有 `--decrypt` 仍为实验性且未经本次设备验证。
+- runtime 编码边界：截断指针统一退回一个 `void *`；缺失/零/超限数组长度、缺失闭合、void/bitfield 元素不再输出错误数组声明，截断聚合类型也以注释和警告保留事实；数字解析防溢出。不可用 Objective-C 标识符表示的 Swift 父类保留注释并省略继承子句，避免产生非法接口名。
+- 增加仅由 Codemagic Mac 主机运行的 Foundation 回归程序：指针/数组优先级、方法偏移、嵌套和递归结构体、union、block、协议引用、截断/超限编码及固定的 2,000 个畸形样本；另以 clang 检查生成的聚合声明。当前环境只检查脚本语法和 diff，未编译/运行该程序，不能将这些用例记为已通过。
 
 ## 0.1.0 (2026-12-15)
 - 初版：hdump CLI（list/dump/version，runtime + ipsw 两种模式，setuid root、输出归 mobile）、libhdumpruntime 头文件生成器、HeaderDump.app（应用/系统框架/已导出/设置）、ipsw iOS 交叉编译脚本、Codemagic 工作流。

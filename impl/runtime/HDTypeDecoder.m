@@ -62,6 +62,16 @@ NSString *HDDemangle(NSString *name) {
     NSString *s=[[NSString alloc] initWithBytes:start length:(NSUInteger)(*cursor-start) encoding:NSUTF8StringEncoding]?:@"";
     if(*cursor<end)(*cursor)++;else [self warn:@"Unterminated quoted type name."];return s;
 }
+- (NSUInteger)number:(const char **)cursor end:(const char *)end limit:(NSUInteger)limit overflow:(BOOL *)overflow {
+    NSUInteger value=0;*overflow=NO;
+    while(*cursor<end && **cursor>='0' && **cursor<='9'){
+        NSUInteger digit=(NSUInteger)(**cursor-'0');
+        if(value>(limit-digit)/10){*overflow=YES;value=limit;}
+        else if(!*overflow)value=value*10+digit;
+        (*cursor)++;
+    }
+    return value;
+}
 - (HDType *)parse:(const char **)cursor end:(const char *)end depth:(NSUInteger)depth {
     HDType *t=[HDType new];
     if(depth>64 || *cursor>=end){[self warn:@"Truncated encoding or recursion limit; represented as void *. "];return t;}
@@ -96,16 +106,27 @@ NSString *HDDemangle(NSString *name) {
             else t.base=[@"id" stringByAppendingString:adopt];
             break;
         }
-        case '^':t.kind=@"pointer";t.child=[self parse:cursor end:end depth:depth+1];break;
+        case '^':
+            if(*cursor>=end){[self warn:@"Pointer encoding has no pointee; represented as void *. "];break;}
+            t.kind=@"pointer";t.child=[self parse:cursor end:end depth:depth+1];break;
         case '[': {
-            NSUInteger count=0;while(*cursor<end && **cursor>='0' && **cursor<='9'){count=MIN(1048576u,count*10+(unsigned)(**cursor-'0'));(*cursor)++;}
-            t.child=[self parse:cursor end:end depth:depth+1];
-            if(*cursor<end && **cursor==']')(*cursor)++;else [self warn:@"Unterminated array encoding."];
-            t.kind=@"array";t.count=MAX(1u,count);break;
+            BOOL overflow=NO;const char *digits=*cursor;
+            NSUInteger count=[self number:cursor end:end limit:1048576 overflow:&overflow];
+            BOOL hasCount=*cursor>digits;
+            HDType *element=[self parse:cursor end:end depth:depth+1];
+            BOOL closed=*cursor<end && **cursor==']';
+            if(closed)(*cursor)++;
+            else {*cursor=end;[self warn:@"Unterminated array encoding; represented as void *. "];}
+            if(!hasCount || !count || overflow){[self warn:@"Missing, zero, or oversized array count; represented as void *. "];break;}
+            if(!closed)break;
+            if([element.kind isEqualToString:@"bitfield"] || ([element.kind isEqualToString:@"scalar"] && [element.base isEqualToString:@"void"])){
+                [self warn:@"Invalid array element type; represented as void *. "];break;
+            }
+            t.kind=@"array";t.child=element;t.count=count;break;
         }
         case 'b': {
-            NSUInteger bits=0;while(*cursor<end && **cursor>='0' && **cursor<='9'){bits=MIN(65536u,bits*10+(unsigned)(**cursor-'0'));(*cursor)++;}
-            if(bits>0 && bits<=64){t.kind=@"bitfield";t.count=bits;}else{t.base=@"unsigned long long /* unsupported bitfield width */";[self warn:@"Invalid or oversized bitfield width."];}break;
+            BOOL overflow=NO;NSUInteger bits=[self number:cursor end:end limit:64 overflow:&overflow];
+            if(bits>0 && !overflow){t.kind=@"bitfield";t.count=bits;}else{t.base=@"unsigned long long /* unsupported bitfield width */";[self warn:@"Invalid or oversized bitfield width."];}break;
         }
         case '{':case '(': {
             const char *start=*cursor-1;char close=c=='{'?'}':')';const char *tagStart=*cursor;
@@ -135,7 +156,9 @@ NSString *HDDemangle(NSString *name) {
                     else if(![self.definitions[tag] isEqualToString:definition])[self warn:[NSString stringWithFormat:@"Conflicting layouts for %@; kept first complete layout.",tag]];
                 }
             }
-            if(*cursor<end && **cursor==close)(*cursor)++;else {[self warn:@"Unterminated aggregate encoding."];*cursor=end;}
+            if(*cursor<end && **cursor==close)(*cursor)++;else {
+                [self warn:@"Unterminated aggregate encoding; represented as void *. "];*cursor=end;t.base=@"void * /* truncated aggregate */";
+            }
             break;
         }
         case '?':t.base=@"void * /* unknown or function pointer */";break;
@@ -153,7 +176,9 @@ NSString *HDDemangle(NSString *name) {
     if(!encoding){[self warn:@"Missing type encoding."];return [HDType new];}
     size_t n=strnlen(encoding,65536);
     if(n==65536){[self warn:@"Type encoding exceeds 64 KiB."];return [HDType new];}
-    const char *p=encoding;return [self parse:&p end:encoding+n depth:0];
+    const char *p=encoding;HDType *type=[self parse:&p end:encoding+n depth:0];
+    if(p!=encoding+n)[self warn:@"Trailing bytes after a type encoding were ignored."];
+    return type;
 }
 - (NSArray<HDType *> *)decodeMethod:(const char *)encoding {
     size_t length=encoding?strnlen(encoding,65536):0;
