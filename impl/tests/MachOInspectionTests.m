@@ -84,8 +84,15 @@ static void CheckSystemDiscovery(NSString *root){
     NSString *install=@"/System/Library/Frameworks/HeaderDumpDiskFixture.framework/DiskFixtureBinary";
     error=nil;Check([HDResolveSharedCacheImage(install,&error) isEqualToString:install] && error==nil,@"An explicit system install path remains independently resolvable");
     Check([fm removeItemAtPath:frameworks error:nil],@"Remove invalid system root");
-    NSString *deep=Directory(root,@"SystemFrameworks");for(int i=0;i<9;i++)deep=Directory(deep,@"Nested");
-    error=nil;Check(HDSystemImages(&error)==nil && error.code==65,@"System depth limit reports an incomplete inventory instead of truncating it");
+    // Real iOS framework trees nest resources and XPC bundles past the depth cap;
+    // the inventory stops descending there instead of failing on device.
+    NSString *shallowRoot=Directory(root,@"SystemFrameworks");
+    Check([Thin(CPU_SUBTYPE_ARM64_ALL,0) writeToFile:[shallowRoot stringByAppendingPathComponent:@"Shallow.dylib"] atomically:YES],@"Write shallow system library beside a deep tree");
+    NSString *deep=shallowRoot;for(int i=0;i<12;i++)deep=Directory(deep,@"Nested");
+    Check([Thin(CPU_SUBTYPE_ARM64_ALL,0) writeToFile:[deep stringByAppendingPathComponent:@"TooDeep.dylib"] atomically:YES],@"Write system library past the depth cap");
+    error=nil;NSArray<HDumpImage *> *deepImages=HDSystemImages(&error);BOOL foundShallow=NO,foundTooDeep=NO;
+    for(HDumpImage *image in deepImages){if([image.path hasSuffix:@"/Shallow.dylib"])foundShallow=YES;if([image.path hasSuffix:@"/TooDeep.dylib"])foundTooDeep=YES;}
+    Check(deepImages!=nil && error==nil && foundShallow && !foundTooDeep,@"System depth limit stops descending without failing the inventory");
     systemRoots=nil;
 }
 static void CheckAppDiscovery(NSString *root){

@@ -1,5 +1,6 @@
 # DEVLOG
 ## 接续检查点（2026-12-17 CST，继续模块静态审计，构建/设备验收待补）
+- Codemagic `6b23b018`（d1d291f）：MachOInspectionTests 仍断言系统树超深要报错；改为断言超深部分被跳过、浅层镜像仍在、整体成功。
 - 真机反馈（d7b8ab3 deb）：系统框架页报 System image directories exceed 8 nested levels；应用页报「未能读取数据，因为它的格式不正确」。修复：系统树超过 8 层停止下探而非整体失败，跳过 *.lproj/_CodeSignature，深层不可读目录跳过；App 端 JSON 解码失败时显示 DecodingError 与 stdout 开头 240 字节，用于定位应用列表问题。
 - Codemagic `6b23ac1d`（f41333b）：头文件检查全部通过；Supervisor 测试编译失败：SupervisorOverrides.h 的 `#define read` 让 libdispatch 声明成 _dispatch_source_type_HDTestRead，DISPATCH_SOURCE_TYPE_READ 找不到。修复：重定义前先 include <dispatch/dispatch.h>。
 - Codemagic `6b23ab52`（bdc19d0）：HDGeneratorFixture.h 已能通过 -Werror；真 Foundation NSString 生成头报 hash 属性 unsigned long long 与 <NSObject> 的 NSUInteger 不兼容（运行时编码 Q 区分不了 long/long long）。修复：遵循 <NSObject> 的类不再重声明该协议已有的属性（hash/description/debugDescription/superclass），留注释。
