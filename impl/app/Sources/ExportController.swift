@@ -51,7 +51,9 @@ final class ExportController: HouseTableController {
         }
     }
     private func loadImages() {
-        guard let app = app, !loading else { return }; loading = true; updateJob()
+        guard let app = app, !loading else { return }
+        loading = true; loadError = nil
+        tableView.reloadSections(IndexSet(integer: 2), with: .none); updateJob()
         HDumpClient.shared.images(app) { [weak self] result in
             guard let self = self else { return }; self.loading = false
             switch result { case .success(let images): self.images = images; self.loadError = nil; self.selected = nil
@@ -61,7 +63,7 @@ final class ExportController: HouseTableController {
     }
     override func numberOfSections(in tableView: UITableView) -> Int { 3 }
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        section == 0 ? 1 : (section == 1 ? 2 : (max(images.count, 1) + (app == nil ? 0 : 1)))
+        section == 0 ? 1 : (section == 1 ? 2 : (images.isEmpty ? 1 : images.count + (app == nil ? 0 : 1)))
     }
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
         [L("target"), L("export_mode"), L("images")][section]
@@ -82,12 +84,19 @@ final class ExportController: HouseTableController {
             cell.contentView.alpha = ExportJob.shared.running ? 0.5 : 1
             return cell
         }
+        if images.isEmpty {
+            let cell = row(title: L(loading ? "loading" : "retry"), detail: loading ? nil : (loadError ?? L("no_images")), symbol: "arrow.clockwise", disclosure: false)
+            cell.isUserInteractionEnabled = !loading
+            if loading {
+                let spinner = UIActivityIndicatorView(style: .medium); spinner.startAnimating(); cell.accessoryView = spinner
+            } else { cell.accessibilityTraits.insert(.button) }
+            return cell
+        }
         if app != nil && indexPath.row == 0 {
             let cell = row(title: L("all_images"), detail: LF("item_count", images.count), symbol: "square.stack.3d.up", disclosure: false)
             markSelected(selected == nil, on: cell); return cell
         }
         let offset = app == nil ? 0 : 1
-        if images.isEmpty { return row(title: L(loading ? "loading" : "retry"), detail: loadError ?? L("no_images"), symbol: "arrow.clockwise", disclosure: false) }
         let i = indexPath.row - offset; let image = images[i]
         let status = [image.roleTitle, encryptionBadge(image.encrypted)].compactMap { $0 }.joined(separator: " · ")
         let cell = row(title: image.name, detail: "\(status)\n\(image.path)", symbol: "doc.text", disclosure: false)

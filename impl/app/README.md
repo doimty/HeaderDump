@@ -38,6 +38,10 @@ System-image refresh failures also retain the previous inventory and show the er
 alongside its cache-availability note. Only a successful refresh replaces the rows;
 an initial failure remains an empty state with Retry.
 All exports, including system frameworks, invoke `hdump dump` with an argument array.
+The app-detail image list shows one loading/retry row while empty; All Images is
+available only after images arrive. Retrying immediately clears the old error,
+shows a loading indicator and disables that row until the request finishes, so
+the page does not appear idle or keep displaying a failed request during a retry.
 App icons first use UIKit's optional application-icon lookup so asset-catalog-only
 apps can show their native icon; unavailable APIs or lookup exceptions fall back to
 bundle PNG discovery. Cached 44 pt thumbnails never change header-export behaviour.
