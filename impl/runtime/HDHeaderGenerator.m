@@ -210,6 +210,7 @@ static NSString *HDExternalCategories(Class __unsafe_unretained cls,NSString *im
 static NSArray<NSString *> *HDAdoptions(Protocol *__unsafe_unretained *protocols,unsigned count,HDTypeDecoder *decoder) {
     NSMutableArray *names=[NSMutableArray array];
     for(unsigned i=0;protocols && i<MIN(count,65536u);i++){
+        [decoder checkpoint];
         NSString *name=HDString(protocol_getName(protocols[i]));
         if(HDDeclarationIdentifier(name))[names addObject:name];
         else [decoder warn:[NSString stringWithFormat:@"Protocol name '%@' is not a declaration identifier; skipped.",HDComment(name)]];
@@ -447,12 +448,14 @@ static NSDictionary *HDGenerateHeadersBody(NSString *image,NSString *directory,H
     // Every import emitted for an adopted protocol must resolve to a generated file.
     // A bounded traversal may stop at deep/corrupt metadata; never publish broken imports.
     for(NSString *name in protocols){
+        [decoder checkpoint];
         if(!bodies[[name stringByAppendingString:@"-Protocol.h"]]){
             if(error)*error=HDError(65,@"Protocol dependency traversal exceeded its limit.");return nil;
         }
     }
     for(NSString *file in bodies){
         for(NSString *line in [bodies[file] componentsSeparatedByString:@"\n"]){
+            [decoder checkpoint];
             if(![line hasPrefix:@"#import \""] || ![line hasSuffix:@"\""])continue;
             NSString *dependency=[line substringWithRange:NSMakeRange(9,line.length-10)];
             if(!bodies[dependency]){
@@ -462,7 +465,7 @@ static NSDictionary *HDGenerateHeadersBody(NSString *image,NSString *directory,H
     }
     NSString *structs=[HDSafeName(image.lastPathComponent) stringByAppendingString:@"-Structs.h"];
     NSMutableString *preamble=[NSMutableString stringWithFormat:@"// HeaderDump %s — %@\n// Runtime metadata: category properties may be merged; private superclasses need their headers.\n#pragma once\n#import \"%@\"\n",HD_VERSION,HDComment(image),structs];
-    for(NSString *name in [protocols.allKeys sortedArrayUsingSelector:@selector(compare:)])[preamble appendFormat:@"@protocol %@;\n",name];
+    for(NSString *name in [protocols.allKeys sortedArrayUsingSelector:@selector(compare:)]){[decoder checkpoint];[preamble appendFormat:@"@protocol %@;\n",name];}
     for(NSString *file in [bodies.allKeys sortedArrayUsingSelector:@selector(compare:)]){
         [decoder checkpoint];
         NSString *text=[preamble stringByAppendingString:bodies[file]];
@@ -470,7 +473,10 @@ static NSDictionary *HDGenerateHeadersBody(NSString *image,NSString *directory,H
     }
     if(!HDWriteGeneratedHeader(decoder.structureHeader,structs,directory,error))return nil;
     NSMutableArray *files=[[bodies.allKeys sortedArrayUsingSelector:@selector(compare:)] mutableCopy];[files addObject:structs];
-    return @{@"image":image,@"classes":@(classes.count),@"protocols":@(processed.count),@"headers":@(files.count),@"files":files,@"skippedSwiftOrInvalid":skipped,@"warnings":[NSOrderedSet orderedSetWithArray:decoder.warnings].array};
+    NSDictionary *summary=@{@"image":image,@"classes":@(classes.count),@"protocols":@(processed.count),@"headers":@(files.count),@"files":files,@"skippedSwiftOrInvalid":skipped,@"warnings":[NSOrderedSet orderedSetWithArray:decoder.warnings].array};
+    // File writes and summary assembly can outlast the last metadata check.
+    // Retain partial files for inspection, but never publish expired success.
+    [decoder checkpoint];return summary;
 }
 NSDictionary *HDGenerateHeadersControlled(NSString *image,NSString *directory,BOOL (^shouldContinue)(void),NSError **error) {
     HDTypeDecoder *decoder=[HDTypeDecoder new];decoder.shouldContinue=shouldContinue;

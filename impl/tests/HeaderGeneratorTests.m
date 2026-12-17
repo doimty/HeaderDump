@@ -503,6 +503,16 @@ int main(int argc,const char *argv[]){
         NSString *cancelledRoot=[root stringByAppendingString:@"-BudgetExpired"];
         NSDictionary *expired=HDGenerateHeadersControlled(image,cancelledRoot,^BOOL{return ++budgetChecks<8;},&error);
         Check(!expired && error.code==124 && budgetChecks==8 && [error.localizedDescription containsString:@"time budget"],@"A metadata budget stops real generation between units with timeout 124 instead of partial success");
+        NSString *lateRoot=[root stringByAppendingString:@"-FinalWriteExpired"];
+        NSString *finalHeader=[lateRoot stringByAppendingPathComponent:[image.lastPathComponent stringByAppendingString:@"-Structs.h"]];
+        __block BOOL finalWriteObserved=NO;error=nil;
+        NSDictionary *lateExpired=HDGenerateHeadersControlled(image,lateRoot,^BOOL{
+            // Expire only after the actual final header is on disk. This
+            // covers the publication boundary without timing a real disk write.
+            if(access(finalHeader.fileSystemRepresentation,F_OK)==0){finalWriteObserved=YES;return NO;}
+            return YES;
+        },&error);
+        Check(!lateExpired && error.code==124 && finalWriteObserved && [NSData dataWithContentsOfFile:finalHeader].length>0,@"Budget expiration during the final write cannot return a successful manifest; emitted headers remain available");
         Check([NSFileManager.defaultManager contentsOfDirectoryAtPath:cancelledRoot error:nil].count==0,@"An early metadata timeout does not publish a partial header set");
         for(NSString *suffix in @[@"String",@"Proxy"]){
             NSString *sdkImage=[@"/fixture/Foundation" stringByAppendingString:suffix];
