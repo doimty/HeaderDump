@@ -77,6 +77,16 @@ typedef union HDGeneratorObjectUnion {
 @end
 @implementation HDGeneratorBase
 @end
+// Never message this class. Merely discovering and exporting its metadata must
+// not send retain/class/description or cause its application-defined initializer.
+static NSUInteger metadataInitializations;
+@interface HDGeneratorUninitialized : NSObject
+- (int)uninitializedValue;
+@end
+@implementation HDGeneratorUninitialized
++ (void)initialize { metadataInitializations++; }
+- (int)uninitializedValue { return 1; }
+@end
 @interface HDGeneratorFixture : HDGeneratorBase <HDGeneratorChild, NSCopying> {
     HDGeneratorPoint _point;
     HDGeneratorAligned _aligned;
@@ -348,13 +358,16 @@ int main(int argc,const char *argv[]){
             Check(class_addProtocol(HDGeneratorBase.class,initProperties),@"Adopt property-only getter protocol for production generation");
         }
         NSString *image=@(_dyld_get_image_name(0));
+        Check(metadataInitializations==0,@"The metadata-only class has not been initialized before generation");
         NSDictionary *summary=HDGenerateHeaders(image,root,&error);
+        Check(metadataInitializations==0,@"Exporting class inventory and declarations never triggers the target's +initialize");
         Check(summary!=nil,error.localizedDescription?:@"Generate fixture headers");
         if(!summary)return 1;
         NSArray *files=summary[@"files"];
         Check(files.count>4 && [NSSet setWithArray:files].count==files.count,@"Unique complete output manifest");
         for(NSString *file in files)Check([NSData dataWithContentsOfFile:[root stringByAppendingPathComponent:file]].length>0,@"Manifest references a nonempty file");
         NSString *(^read)(NSString *)=^NSString *(NSString *file){return [NSString stringWithContentsOfFile:[root stringByAppendingPathComponent:file] encoding:NSUTF8StringEncoding error:nil]?:@"";};
+        Check([read(@"HDGeneratorUninitialized.h") containsString:@"- (int)uninitializedValue;"] && metadataInitializations==0,@"An uninitialized target is exported without messaging it");
         NSString *classHeader=read(@"HDGeneratorFixture.h");
         Check(![classHeader containsString:@"#import <Foundation/Foundation.h>"] && [read(@"HDGeneratorBase.h") containsString:@"#import <objc/NSObject.h>"],@"Generated classes import the external root without predefining all Foundation classes");
         Check([classHeader containsString:@"#import \"HDGeneratorBase.h\""] && [classHeader containsString:@" : HDGeneratorBase <HDGeneratorChild, NSCopying>"],@"Superclass and protocol adoption");

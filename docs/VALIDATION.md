@@ -75,6 +75,8 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 | runtime 会话目录创建/容器清理 | mobile worker 创建 .hdump-NNN、mobile collector 完成复制并关闭 fd 后删除临时树 | 创建失败为 HeaderDump/73，收集后清理失败为 74，包含完整路径/底层原因；均 fatal，既有启动/超时/取消错误仍优先 | 源码已补，待 CI/设备 |
 | 显式 cache-only framework target | CLI fallback 复用 HDImageNameFromFrameworkPath，原 Mac inspector 只有 plist 且 executable 名不同样本 | 磁盘文件优先；无磁盘文件时依据有效 CFBundleExecutable 形成 install path，runtime/ipsw 接收相同解析结果，不能按目录名误猜镜像 | 用例/源码已补，待 CI/设备 |
 
+| 元数据扫描不初始化目标类 | 类清单仅存 NSValue 裸指针，Class 局部/参数显式 unsafe，原 Mac generator 的真实未初始化类计数与生成文件检查 | 导出前后目标 +initialize 计数均零且声明仍产出；小红书/UIScreen 样本不再因 retain 类触发主线程初始化等待 | 已接入真机 watchdog 原因修复，源码静态复核，Mac 用例未执行，待 CI/设备 |
+
 ## 构建证据（历史失败与后续接续记录）
 
 2026-12-17 从远端接入的 DEVLOG 提供了以下后续记录。本机只读审阅提交与记录，未重新运行

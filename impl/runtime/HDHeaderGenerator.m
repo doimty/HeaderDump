@@ -172,7 +172,7 @@ static NSString *HDCategory(Method method,NSString *className) {
 }
 // Public runtime APIs merge categories into the class. Attribute methods by their
 // implementation image so categories extending classes in other images are exported.
-static NSString *HDExternalCategories(Class cls,NSString *image,HDTypeDecoder *decoder) {
+static NSString *HDExternalCategories(Class __unsafe_unretained cls,NSString *image,HDTypeDecoder *decoder) {
     NSString *name=HDString(class_getName(cls));
     if(!HDDeclarationIdentifier(name) || [name hasPrefix:@"_Tt"] || [name hasPrefix:@"$s"])return nil;
     NSMutableDictionary<NSString *,NSMutableArray<NSString *> *> *groups=[NSMutableDictionary dictionary];
@@ -291,8 +291,8 @@ static NSString *HDProtocolHeader(Protocol *p,HDTypeDecoder *decoder) {
     }
     [out appendString:@"@end\n#if defined(__clang__)\n#pragma clang diagnostic pop\n#endif\n"];return out;
 }
-static NSString *HDClassHeader(Class cls,HDTypeDecoder *decoder,NSMutableDictionary *protocols,NSSet *localClasses) {
-    NSString *name=HDString(class_getName(cls));Class superClass=class_getSuperclass(cls);NSString *superName=HDString(class_getName(superClass));
+static NSString *HDClassHeader(Class __unsafe_unretained cls,HDTypeDecoder *decoder,NSMutableDictionary *protocols,NSSet *localClasses) {
+    NSString *name=HDString(class_getName(cls));Class __unsafe_unretained superClass=class_getSuperclass(cls);NSString *superName=HDString(class_getName(superClass));
     NSMutableString *out=[NSMutableString string];
     if(superClass && !HDDeclarationIdentifier(superName)){
         [out appendFormat:@"// Superclass %@ has no representable Objective-C identifier.\n",HDComment(HDDemangle(superName)?:superName)];
@@ -330,7 +330,7 @@ static NSString *HDClassHeader(Class cls,HDTypeDecoder *decoder,NSMutableDiction
         NSMutableSet *seen=[NSMutableSet set];NSString *owner=[@"Class " stringByAppendingString:name];
         Protocol *rootProtocol=objc_getProtocol("NSObject");
         BOOL adoptsRoot=NO;
-        for(Class walk=cls;rootProtocol && walk && !adoptsRoot;walk=class_getSuperclass(walk))adoptsRoot=class_conformsToProtocol(walk,rootProtocol);
+        for(Class __unsafe_unretained walk=cls;rootProtocol && walk && !adoptsRoot;walk=class_getSuperclass(walk))adoptsRoot=class_conformsToProtocol(walk,rootProtocol);
         for(unsigned i=0;properties && i<MIN(count,65536u);i++){
             // Runtime encodings cannot tell NSUInteger (unsigned long) from unsigned
             // long long. Redeclaring <NSObject>'s hash/description/... from metadata
@@ -381,7 +381,10 @@ NSDictionary *HDGenerateHeaders(NSString *image,NSString *directory,NSError **er
     if(getuid()!=HD_MOBILE_UID || geteuid()!=HD_MOBILE_UID || getgid()!=HD_MOBILE_GID || getegid()!=HD_MOBILE_GID){if(error)*error=HDError(77,@"Header generation requires mobile:mobile credentials.");return nil;}
     if(!HDPrepareOutputDirectory(directory,error))return nil;
     HDTypeDecoder *decoder=[HDTypeDecoder new];NSMutableDictionary *bodies=[NSMutableDictionary dictionary],*protocols=[NSMutableDictionary dictionary];
-    NSMutableArray *skipped=[NSMutableArray array];NSMutableDictionary<NSString *,id> *classes=[NSMutableDictionary dictionary];
+    // Class objects are runtime-owned. Retaining one through ARC or a Foundation
+    // container can send +retain and enter its +initialize (UIKit may wait for
+    // the main thread). Keep only inert pointers and use runtime C APIs below.
+    NSMutableArray *skipped=[NSMutableArray array];NSMutableDictionary<NSString *,NSValue *> *classes=[NSMutableDictionary dictionary];
     unsigned count=0;const char **names=objc_copyClassNamesForImage(image.UTF8String,&count);
     if(count>1000000)[decoder warn:@"Image class inventory exceeds 1000000 entries; remaining classes were omitted."];
     for(unsigned i=0;names && i<MIN(count,1000000u);i++){
@@ -391,11 +394,14 @@ NSDictionary *HDGenerateHeaders(NSString *image,NSString *directory,NSError **er
             if(HDIdentifier(name) && !HDDeclarationIdentifier(name))[decoder warn:[NSString stringWithFormat:@"Class name '%@' is a language keyword; skipped.",name]];
             continue;
         }
-        Class cls=objc_lookUpClass(names[i]);if(cls)classes[name]=cls;
+        Class __unsafe_unretained cls=objc_lookUpClass(names[i]);if(cls)classes[name]=[NSValue valueWithPointer:(__bridge const void *)cls];
     }free(names);
     NSSet *local=[NSSet setWithArray:classes.allKeys];
     for(NSString *name in [classes.allKeys sortedArrayUsingSelector:@selector(compare:)]){
-        @autoreleasepool {@try{bodies[[name stringByAppendingString:@".h"]]=HDClassHeader(classes[name],decoder,protocols,local);}@catch(NSException *exception){[skipped addObject:name];[decoder warn:HDComment(exception.reason?:@"Class metadata exception.")];}}
+        @autoreleasepool {@try{
+            Class __unsafe_unretained cls=(__bridge Class)[classes[name] pointerValue];
+            bodies[[name stringByAppendingString:@".h"]]=HDClassHeader(cls,decoder,protocols,local);
+        }@catch(NSException *exception){[skipped addObject:name];[decoder warn:HDComment(exception.reason?:@"Class metadata exception.")];}}
     }
     unsigned externalCount=0;Class __unsafe_unretained *external=objc_copyClassList(&externalCount);
     if(externalCount>1000000)[decoder warn:@"Global class inventory exceeds 1000000 entries; the category scan was truncated."];
