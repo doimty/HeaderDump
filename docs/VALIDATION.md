@@ -94,6 +94,11 @@ Mac 七类回归和设备验收仍未运行；没有新的构建 ID/产物证据
 重复 T/G/S 的首项处理和具体诊断、预览页内读取状态均已提交；新增 Mac generator 用例
 仍待执行，页面切换后的错误显示仍待设备验证，不据静态结果关闭验收项。
 
+截至 `a9e592f` 再次通过同范围全量静态检查（workflow 两个触发分支也已核对，双语键仍为 79）。
+ZIP 空目录、属性隐式 dealloc getter、已导出总览实时 footer 和 JSON 错误分类均已逐模块推送；
+新增 Mac 用例未编译/执行，界面行为未上机，没有 package verifier 或 deb 产出证据，
+不据静态检查关闭 CI/设备验收项。
+
 ## 设备取证（待录入）
 
 保持目标设备 iPhone14,3、iOS15.1.1、Dopamine RootHide/TrollStore 环境，记录 RootHide 版本。
