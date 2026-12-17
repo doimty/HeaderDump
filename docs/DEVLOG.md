@@ -1,5 +1,6 @@
 # DEVLOG
 ## 接续检查点（2026-12-17 CST，继续模块静态审计，构建/设备验收待补）
+- Codemagic `6b23a8ab`（fcbcd7a）：打印生成头确认生成器输出正确；Header generator 唯一失败是测试越界判断——最后一个补出的 getter 紧贴 `\n@end`，`NSMaxRange<initEnd` 应为 `<=`。已修测试，失败时仍打印协议头。
 - Codemagic `6b23a57b`（05ed63a）：decoder、inspector 通过；ZIP writer 3 项失败。原因同上：NSDirectoryEnumerator 返回 /private/var 规范路径，根目录前缀未规范化，任何含文件的目录都报“unexpected path”（iOS 的 /var/mobile 同样会中）。修复：HDWriteZipForDirectory 在拒绝末级符号链接之后对根目录 realpath。待复验。
 - Codemagic `6b23a323`（bc44730）：类型解码通过，Mach-O inspector 8 项失败。原因：fixture 用 NSURL 解析临时目录会去掉 /private，而 inspector 统一 realpath，宿主路径对不上；产品侧主程序宿主也未规范化，显式 /var 路径时可能把同一 App 拆成两个注入任务。修复：fixture 改用 realpath；HDImagesForApp 以规范化主程序路径作为全部镜像宿主。待复验。
 - 最新功能提交 `a684437`，已先把上一批检查点保存/推送为 `cedaead`，再逐模块提交/非 force 推送 `4663bc6` mobile runtime 会话目录创建/容器收集后清理错误 73/74、`a684437` 显式 cache-only framework 使用 plist executable 名。后者复用原系统枚举 helper，原 Mac inspector fixture 补“无磁盘 binary、目录名与 executable 不同”断言；Apple 编译/执行仍待 CI。沿已有实现继续审查，未重写模块或丢弃工作。
