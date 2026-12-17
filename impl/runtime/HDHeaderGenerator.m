@@ -378,7 +378,7 @@ static NSString *HDClassHeader(Class __unsafe_unretained cls,HDTypeDecoder *deco
     for(unsigned metaclass=0;metaclass<2;metaclass++){
         Method *methods=class_copyMethodList(metaclass?object_getClass(cls):cls,&count);
         if(count>65536)[decoder warn:[NSString stringWithFormat:@"Class %@ has more than 65536 methods in a section; remaining methods were omitted.",name]];
-        NSMutableSet *seen=[NSMutableSet set];
+        NSMutableSet *seen=[NSMutableSet set],*declared=[NSMutableSet set];
         for(unsigned i=0;methods && i<MIN(count,65536u);i++){
             NSString *selector=HDString(sel_getName(method_getName(methods[i])));if([seen containsObject:selector])continue;[seen addObject:selector];
             [decoder checkpoint];
@@ -394,6 +394,10 @@ static NSString *HDClassHeader(Class __unsafe_unretained cls,HDTypeDecoder *deco
                 line=fallback;
                 [decoder warn:[NSString stringWithFormat:@"Property getter %@ has an incompatible init-family result; recovered its declaration from property metadata with objc_method_family(none).",selector]];
             }else line=HDMethod(method_getName(methods[i]),NULL,methods[i],!metaclass,decoder,cls);
+            // A malformed method entry can be skipped by HDMethod. It must not
+            // suppress a property's required ARC getter declaration below.
+            if(!line.length)continue;
+            [declared addObject:selector];
             NSString *category=HDCategory(methods[i],name);
             // At the primary @end Clang creates property getters that are not
             // declared in that same container. Keep an existing getter here so
@@ -408,9 +412,10 @@ static NSString *HDClassHeader(Class __unsafe_unretained cls,HDTypeDecoder *deco
         // would be incompatible with init when the source family attribute is absent.
         for(NSString *getter in [propertyGetters[metaclass].allKeys sortedArrayUsingSelector:@selector(compare:)]){
             NSString *fallback=propertyGetters[metaclass][getter];
-            if(fallback.length && ![seen containsObject:getter]){
-                [out appendFormat:@"// Getter declaration recovered from property metadata; no runtime method entry.\n%@",fallback];
-                [decoder warn:[NSString stringWithFormat:@"Property getter %@ has an incompatible init-family result and no runtime method entry; used objc_method_family(none).",getter]];
+            if(fallback.length && ![declared containsObject:getter]){
+                NSString *reason=[seen containsObject:getter]?@"runtime method signature was omitted":@"no runtime method entry";
+                [out appendFormat:@"// Getter declaration recovered from property metadata; %@.\n%@",reason,fallback];
+                [decoder warn:[NSString stringWithFormat:@"Property getter %@ has an incompatible init-family result and %@; used objc_method_family(none).",getter,reason]];
             }
         }
     }

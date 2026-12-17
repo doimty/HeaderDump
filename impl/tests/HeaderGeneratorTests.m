@@ -135,6 +135,8 @@ static void *HDMetadataRetain(void *object,SEL selector){(void)selector;metadata
 @property(nonatomic,readonly) NSString *initDynamicText;
 @property(nonatomic,readonly,getter=__initDynamicText) NSString *dynamicText;
 @property(nonatomic,readonly) NSString *initImplementedText;
+@property(nonatomic,readonly) Class initInvalidClass;
+@property(nonatomic,readonly,getter=__initInvalidText) NSString *invalidText;
 @property(nonatomic,readonly) NSString<NSCopying> *initQualifiedText;
 @property(nonatomic,readonly) HDGeneratorUninitialized *initUninitialized;
 @property(nonatomic,readonly) HDGeneratorUnknownResult *initUnknownResult;
@@ -149,6 +151,8 @@ static void *HDMetadataRetain(void *object,SEL selector){(void)selector;metadata
 - (NSString *)initDynamicText __attribute__((objc_method_family(none)));
 - (NSString *)__initDynamicText __attribute__((objc_method_family(none)));
 - (NSString *)initImplementedText __attribute__((objc_method_family(none)));
+- (Class)initInvalidClass __attribute__((objc_method_family(none)));
+- (NSString *)__initInvalidText __attribute__((objc_method_family(none)));
 - (NSString<NSCopying> *)initQualifiedText __attribute__((objc_method_family(none)));
 - (HDGeneratorUninitialized *)initUninitialized __attribute__((objc_method_family(none)));
 - (HDGeneratorPoint)move:(HDGeneratorPoint)point context:(void *)context;
@@ -166,7 +170,7 @@ static void *HDMetadataRetain(void *object,SEL selector){(void)selector;metadata
 + (void)perform:(void (^)(void))completion;
 @end
 @implementation HDGeneratorFixture
-@dynamic initDynamicClass, dynamicClass, initDynamicText, dynamicText, initQualifiedText, initUninitialized, initUnknownResult, initBase, initPeer, initDescendant, initDynamicAny, initializeText;
+@dynamic initDynamicClass, dynamicClass, initDynamicText, dynamicText, initInvalidClass, invalidText, initQualifiedText, initUninitialized, initUnknownResult, initBase, initPeer, initDescendant, initDynamicAny, initializeText;
 - (NSString *)initImplementedText{return @"fixture";}
 + (NSString *)initClassText{return @"fixture";}
 - (NSString *)protocolTitle{return self.title;}
@@ -358,6 +362,9 @@ int main(int argc,const char *argv[]){
         Check(implementedResult && strcmp(implementedResult,"@")==0,@"A real unrelated-object getter loses its named result and explicit family attribute in the runtime method encoding");free(implementedResult);
         // Runtime-registered metadata need not obey source language type rules.
         // These implementations are never invoked; inspect their encodings only.
+        Check(class_addMethod(HDGeneratorFixture.class,sel_registerName("initInvalidClass"),(IMP)HDInvalidArgument,"#@:i"),@"Register a Class/init getter whose signature has an extra argument");
+        Check(class_addMethod(HDGeneratorFixture.class,sel_registerName("__initInvalidText"),(IMP)HDInvalidArgument,"@@:i"),@"Register an erased named-object getter whose signature has an extra argument");
+        Check(method_getNumberOfArguments(class_getInstanceMethod(HDGeneratorFixture.class,sel_registerName("initInvalidClass")))==3 && method_getNumberOfArguments(class_getInstanceMethod(HDGeneratorFixture.class,sel_registerName("__initInvalidText")))==3,@"Both malformed getter signatures reach the production argument-count rejection without being invoked");
         Check(class_addMethod(HDGeneratorFixture.class,sel_registerName("hd_invalidReturn"),(IMP)HDInvalidReturn,"[3i]@:"),@"Register an invalid array return encoding");
         Check(class_addMethod(HDGeneratorFixture.class,sel_registerName("hd_invalidArgument:"),(IMP)HDInvalidArgument,"v@:v"),@"Register an invalid void argument encoding");
         Check(class_addMethod(HDGeneratorFixture.class,sel_registerName("hd-badSelector"),(IMP)HDInvalidReturn,"v@:"),@"Register an unrepresentable selector identifier");
@@ -553,6 +560,11 @@ int main(int argc,const char *argv[]){
             Check([primary containsString:declaration] && [classHeader componentsSeparatedByString:declaration].count==2,@"Class/init dynamic properties get one declarable annotated getter before the primary @end");
         }
         Check([primary containsString:@"// Getter declaration recovered from property metadata; no runtime method entry."],@"Property-only getter declarations explain their metadata source");
+        for(NSArray<NSString *> *entry in @[@[@"initInvalidClass",@"Class"],@[@"__initInvalidText",@"NSString *"]]){
+            NSString *declaration=[NSString stringWithFormat:@"- (%@)%@ __attribute__((objc_method_family(none))) /* ARC method family unavailable */;",entry[1],entry[0]];
+            Check([primary containsString:declaration] && [classHeader componentsSeparatedByString:declaration].count==2,@"An omitted inconsistent getter method cannot hide the accepted property's ARC recovery declaration");
+        }
+        Check(PropertyCount(primary,@"initInvalidClass")==1 && PropertyCount(primary,@"invalidText")==1 && [primary containsString:@"// Getter declaration recovered from property metadata; runtime method signature was omitted."],@"Malformed getter recovery preserves property metadata and explains why its signature was replaced");
         for(NSString *getter in @[@"initDynamicText",@"__initDynamicText",@"initImplementedText"]){
             NSString *declaration=[NSString stringWithFormat:@"- (NSString *)%@ __attribute__((objc_method_family(none))) /* ARC method family unavailable */;",getter];
             Check([primary containsString:declaration] && [classHeader componentsSeparatedByString:declaration].count==2,@"Unrelated named-object init getters preserve the property's result and one ARC family fallback before the primary @end, with or without a method entry");
@@ -575,6 +587,9 @@ int main(int argc,const char *argv[]){
         Check([classHeader containsString:@"getter=hd_recoveredGetter"] && [classHeader containsString:@"setter=hd_recoveredSetter:"],@"Malformed accessor metadata does not hide a later valid accessor");
         Check([classHeader containsString:@"readonly, assign) int hd_readonlySetter; // readonly metadata also names setter=hd_ignoredSetter:"] && [classHeader containsString:@"readonly, assign) int hd_dynamicReadonly; // @dynamic; readonly metadata also names setter=hd_dynamicSetter:"],@"Readonly properties retain conflicting setter metadata only in comments, regardless of attribute order");
         NSString *warnings=[summary[@"warnings"] componentsJoinedByString:@"\n"];
+        for(NSString *getter in @[@"initInvalidClass",@"__initInvalidText"]){
+            Check([warnings containsString:[@"Inconsistent signature for " stringByAppendingString:getter]] && [warnings containsString:[NSString stringWithFormat:@"Property getter %@ has an incompatible init-family result and runtime method signature was omitted",getter]],@"Malformed getter diagnostics retain both signature failure and property-based ARC recovery");
+        }
         NSString *initHeader=read(@"HDGeneratorInitProperties-Protocol.h");
         Check(PropertyCount(initHeader,@"initProtocolClass")==2 && PropertyCount(initHeader,@"protocolClass")==1 && [initHeader containsString:@"getter=__initProtocolClass"],@"Protocol property-only recovery preserves property metadata and separate class/instance properties");
         NSRange initEnd=[initHeader rangeOfString:@"\n@end\n" options:NSBackwardsSearch];
