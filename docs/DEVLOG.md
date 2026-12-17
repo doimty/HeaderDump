@@ -1,5 +1,6 @@
 # DEVLOG
 ## 接续检查点（2026-12-17 CST，继续模块静态审计，构建/设备验收待补）
+- 真机反馈：FrontBoard createClientPort 返回空时改用无端口 openApplication:options:withResult:（加密应用运行时导出）；.cxx_destruct/.cxx_construct 静默跳过；list 接 head 的 EPIPE 不再报错；ipsw 空输出提示改为说明伞框架无类。
 - 审查后统一放宽：应用映像列表超过 10 层/子目录不可读/条目消失改为跳过（跳过 *.lproj、_CodeSignature），系统列表条目消失也跳过。顶层目录坏仍报错。
 - 真机 JSON 解码失败根因：@(crypt!=0) 序列化成数字 0/1，Swift 期望 Bool。CLI 改输出 true/false，App 解码兼容 0/1/null。
 - 应用发现放宽回初版行为：根目录坏仍报错；子目录超过 5 层、不可读或条目消失则跳过，不再让整个应用列表失败。测试同步。

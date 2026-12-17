@@ -35,7 +35,7 @@ static BOOL HDStaticHeadersExist(NSString *output,NSError **error) {
         found=YES;
     }
     if(enumerationError){if(error)*error=enumerationError;return NO;}
-    if(!found){if(error)*error=HDError(65,@"ipsw succeeded but generated no headers. Check its class-dump flag compatibility.");return NO;}
+    if(!found){if(error)*error=HDError(65,@"ipsw found no Objective-C classes to dump. Umbrella frameworks such as UIKit hold none (try UIKitCore).");return NO;}
     return YES;
 }
 

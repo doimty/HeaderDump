@@ -36,7 +36,7 @@ static BOOL HDPrintJSON(id object,NSError **error) {
     NSData *data=[NSJSONSerialization dataWithJSONObject:object options:NSJSONWritingPrettyPrinted|NSJSONWritingSortedKeys error:error];
     if(!data)return NO;
     BOOL ok=fwrite(data.bytes,1,data.length,stdout)==data.length && fputc('\n',stdout)!=EOF && fflush(stdout)==0;
-    if(!ok && error)*error=HDError(74,@"Cannot write JSON output.");return ok;
+    if(!ok && error)*error=HDError(errno==EPIPE?141:74,@"Cannot write JSON output.");return ok;
 }
 static NSDictionary *HDAppJSON(HDumpApp *app) {
     return @{@"bundleID":app.bundleID,@"name":app.name,@"version":app.version,@"path":app.path,@"executable":app.executable,@"encrypted":app.encrypted?:NSNull.null};
@@ -244,9 +244,10 @@ static int HDMain(int argc,const char *argv[]) {
         else if([what isEqualToString:@"images"] && pos.count==1){BOOL cache=NO;NSArray *images=HDTargetImages(pos[0],&cache,&error);if(!images)return HDFail(error);for(HDumpImage *image in images)[items addObject:HDImageJSON(image)];}
         else return HDFail(HDError(64,@"Use list apps|system [--json] or list images <bundle-id|.app> [--json]."));
         if(!HDSetMobileCredentials(&error))return HDFail(error);
-        if(json){if(!HDPrintJSON(items,&error))return HDFail(error?:HDError(74,@"Cannot write JSON."));}
+        // A reader that quit early (hdump list ... | head) is not an error.
+        if(json){if(!HDPrintJSON(items,&error))return error.code==141?0:HDFail(error?:HDError(74,@"Cannot write JSON."));}
         else for(NSDictionary *item in items){if(item[@"bundleID"])printf("%s\t%s\t%s\t%s\t%s\t%s\n",[HDProtocolText(item[@"bundleID"]) UTF8String],[HDProtocolText(item[@"name"]) UTF8String],[HDProtocolText(item[@"version"]) UTF8String],[HDProtocolText(item[@"path"]) UTF8String],[HDProtocolText(item[@"executable"]) UTF8String],HDEncryptionLabel(item[@"encrypted"]));else printf("%s\t%s\t%s\t%s\n",[HDProtocolText(item[@"kind"]) UTF8String],[HDProtocolText(item[@"name"]) UTF8String],[HDProtocolText(item[@"path"]) UTF8String],HDEncryptionLabel(item[@"encrypted"]));}
-        if(fflush(stdout)!=0 || ferror(stdout))return HDFail(HDError(74,@"Cannot write list output."));
+        if(fflush(stdout)!=0 || ferror(stdout))return errno==EPIPE?0:HDFail(HDError(74,@"Cannot write list output."));
         return 0;
     }
     if(![command isEqualToString:@"dump"]){HDUsage();return HDFail(HDError(64,@"Unknown command."));}

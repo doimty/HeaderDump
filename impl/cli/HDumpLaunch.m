@@ -52,9 +52,12 @@ BOOL HDLaunchAppViaFBS(NSString *bundleID,NSDictionary<NSString *,NSString *> *e
     void *lib=dlopen("/System/Library/PrivateFrameworks/FrontBoardServices.framework/FrontBoardServices",RTLD_NOW);
     Class cls=objc_getClass("FBSSystemService");
     SEL shared=sel_registerName("sharedService"),open=sel_registerName("openApplication:options:clientPort:withResult:"),port=sel_registerName("createClientPort");
+    SEL openNoPort=sel_registerName("openApplication:options:withResult:");
     if(!cls || ![cls respondsToSelector:shared]){if(error)*error=HDError(69,@"FrontBoardServices is unavailable.");return NO;}
     id service=((id(*)(id,SEL))objc_msgSend)(cls,shared);
-    if(!service || ![service respondsToSelector:open] || ![service respondsToSelector:port]){if(error)*error=HDError(69,@"FBSSystemService does not support openApplication.");return NO;}
+    BOOL portAPI=service && [service respondsToSelector:open] && [service respondsToSelector:port];
+    BOOL noPortAPI=service && [service respondsToSelector:openNoPort];
+    if(!portAPI && !noPortAPI){if(error)*error=HDError(69,@"FBSSystemService does not support openApplication.");return NO;}
     // A fresh process is needed for the runtime constructor and tweak-loader filter.
     pid_t old=HDFBSPid(service,bundleID);
     if(old>0){
@@ -70,8 +73,10 @@ BOOL HDLaunchAppViaFBS(NSString *bundleID,NSDictionary<NSString *,NSString *> *e
         HDFBSKey(lib,"FBSDebugOptionKeyEnvironment",@"__Environment"):environment,
         HDFBSKey(lib,"FBSDebugOptionKeyArguments",@"__Arguments"):@[],
     };
-    mach_port_t client=((mach_port_t(*)(id,SEL))objc_msgSend)(service,port);
-    if(client==MACH_PORT_NULL){if(error)*error=HDError(71,@"Cannot create a FrontBoard launch client port.");return NO;}
+    // On device (RootHide, root from a terminal) createClientPort returns
+    // MACH_PORT_NULL; the port-less openApplication:options:withResult: works there.
+    mach_port_t client=portAPI?((mach_port_t(*)(id,SEL))objc_msgSend)(service,port):MACH_PORT_NULL;
+    if(client==MACH_PORT_NULL && !noPortAPI){if(error)*error=HDError(71,@"Cannot create a FrontBoard launch client port.");return NO;}
     dispatch_semaphore_t done=dispatch_semaphore_create(0);NSLock *completionLock=[NSLock new];
     __block NSError *launchError=nil;
     void (^result)(NSError *)=^(NSError *e){
@@ -81,7 +86,8 @@ BOOL HDLaunchAppViaFBS(NSString *bundleID,NSDictionary<NSString *,NSString *> *e
         dispatch_semaphore_signal(done);
     };
     @try{
-        ((void(*)(id,SEL,id,id,mach_port_t,id))objc_msgSend)(service,open,bundleID,options,client,result);
+        if(client!=MACH_PORT_NULL)((void(*)(id,SEL,id,id,mach_port_t,id))objc_msgSend)(service,open,bundleID,options,client,result);
+        else ((void(*)(id,SEL,id,id,id))objc_msgSend)(service,openNoPort,bundleID,options,result);
         BOOL answered=NO;double deadline=HDFBSClock()+20;
         while(!HDInterrupted() && HDFBSClock()<deadline){
             if(dispatch_semaphore_wait(done,dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC/10))==0){answered=YES;break;}
@@ -103,6 +109,6 @@ BOOL HDLaunchAppViaFBS(NSString *bundleID,NSDictionary<NSString *,NSString *> *e
         // a process. Hand the currently observed new PID to the caller's cleanup
         // before its FrontBoard lock is released; late callbacks never kill a PID.
         @try{if(*pid<=0){pid_t current=HDFBSPid(service,bundleID);if(current>0 && current!=old)*pid=current;}}
-        @finally{mach_port_deallocate(mach_task_self(),client);}
+        @finally{if(client!=MACH_PORT_NULL)mach_port_deallocate(mach_task_self(),client);}
     }
 }

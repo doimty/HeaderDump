@@ -127,6 +127,8 @@ static NSSet<NSString *> *HDObjectPropertySetters(objc_property_t *properties,un
 }
 static NSString *HDMethod(SEL sel,const char *encoding,Method method,BOOL instance,HDTypeDecoder *decoder) {
     NSString *selector=HDString(sel_getName(sel));
+    // Compiler-generated ivar ctor/dtor; never declared in headers, not worth a warning.
+    if([selector isEqualToString:@".cxx_destruct"] || [selector isEqualToString:@".cxx_construct"])return @"";
     NSArray *labels=[selector componentsSeparatedByString:@":"];
     NSUInteger arguments=labels.count-1;
     if(!selector.length || (arguments && ![selector hasSuffix:@":"])){
