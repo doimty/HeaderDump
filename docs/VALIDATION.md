@@ -100,6 +100,10 @@ ZIP 空目录、属性隐式 dealloc getter、已导出总览实时 footer 和 J
 新增 Mac 用例未编译/执行，界面行为未上机，没有 package verifier 或 deb 产出证据，
 不据静态检查关闭 CI/设备验收项。
 
+截至 `c23e0e2` 同范围全量静态检查再次通过，新增详情页重试即时加载和对象数组方法参数
+ownership 回退已推送。后者补充直接/嵌套/Class/命名对象数组的生成协议，以及真实对象数组
+方法的原有 clang 检查入口；均未编译/执行，相关语义与 UI 操作仍待 CI/设备，验收状态不变。
+
 ## 设备取证（待录入）
 
 保持目标设备 iPhone14,3、iOS15.1.1、Dopamine RootHide/TrollStore 环境，记录 RootHide 版本。
