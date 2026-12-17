@@ -149,6 +149,14 @@ The supervisor terminates the new PID observed before cancellation and
 removes its request/tweak through the normal finally cleanup. A late callback has no
 process side effects after the cross-process lock is released; FrontBoard has no
 verified API here to withdraw a launch already submitted to the service.
+Completion collection waits for an observed PID to disappear and remain absent
+for one second; an early done marker cannot make the supervisor kill a live
+finalizer before its last deadline check. If launch returns no PID, the marker
+must remain present for one second, and disappearance resets that fallback grace.
+Normal confirmed completion sends no further kill to the old PID. Cancellation
+and the 60-second export deadline still terminate a known-live target. This
+reduces collection races; the marker protocol and concurrent watchdog exit are
+not atomic and still require device validation.
 A separate Mac fixture drives this production launcher with a fake FBSSystemService:
 success, NSError, submission/PID exceptions and cancellation check PID handoff and
 Mach send-right release through both selectors. Valid/null/missing port APIs and

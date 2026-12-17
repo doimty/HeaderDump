@@ -1,4 +1,9 @@
 # DEVLOG
+## 模块：FrontBoard 等待 finalizer 退出再收集（2026-12-17 CST）
+- 从干净同步 `39fd13f` 接续，复查 `6206701` 端到端确认CLI原在done首次出现时立即break/SIGKILL目标；目标此时仍可能执行最后期限检查/撤标记/失败改写，根进程会把活的finalizer终止在成功状态。因此仅增加runtime写后guard不能覆盖该collector触发条件。
+- 提取小函数HDFrontBoardOutputSettled共用于生产loop：有PID时done不代替进程退出，只有kill(pid,0)的ESRCH持续一秒才放行；活着/EPERM等不能视为退出且重置等待。无可观察PID时标记需持续一秒，撤标记重置。已确认结束时清零旧PID，不再对已退出身份发SIGKILL；取消/60秒仍沿原kill/finally/清理路径，worker继续校验token/summary/done/实际headers。
+- 原Mac supervisor fixture由CI精确抽取生产判断函数、只替换probe与显式时间，覆盖live+done/长时间done仍live/EPERM/ESRCH一秒边界/退出状态后又live重置/退出无done/无PID标记消失与重发/PID0绝不probe；保留原supervisor/launcher原生入口，不运行任何iOS目标。全量静态suite通过5Python/4shell/8heredoc/4plist、workflow6段与工具链/分支/产物、81双语键/92引用、UIKit/字体、8Markdown/链接、九类fixture、Objective-C括号/diff；另实际执行抽取并核对逐字一致、探测/宽限/重置边界接入及生产调用/清理顺序，未编译执行。本改动缩小有PID收集竞争，不原子化无PID标记/并发watchdog退出；VALIDATION继续待CI/设备，新deb/两报告/原机复验必须覆盖本模块，不重触发旧成功构建、不合main。
+
 ## 最新接续检查点（2026-12-17 CST，feat/v0.1）
 - 本轮从干净同步 `475793b` 接续，已逐模块deploy key非force推送 `6206701`（done真实写盘后检查同一25秒期限，撤旧标记再改写失败；两个新边界，总21个host子进程场景）、`70b17b8`（CLI同级ZIP及.UUID.tmp完整组件预算；九个长名样本和独立CRC/解包校验接入）。两个模块各有DEVLOG/VALIDATION和用法说明，原存量实现/提交均保留。
 - 全量本地静态检查通过5Python AST、4shell/postinst、7Python heredoc、4plist/entitlements、workflow6脚本/机型/Xcode16.4/feature与main触发/3产物、81双语键/92lookup、UIKit/字体、8Markdown/README链接、九类native入口/五启动/两watchdog/取消与syntax gates、Objective-C括号和diff。额外实际执行CI文本抽取并比对生产finalizer+runner逐字一致、核对21场景及marker撤下顺序；计算九个ZIP样本字节长度/Unicode边界/临时文件≤255/目的唯一，并确认app自动名称≤192仍沿原ZIP保护路径。本机没有调用clang/swiftc/Go构建、未执行原生fixture/实包解压/UI或设备代码。

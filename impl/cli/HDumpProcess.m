@@ -419,6 +419,16 @@ static BOOL HDPrepareFrontBoardJob(NSString *bundleID,NSDictionary *job,NSString
     if(![plist writeToFile:filter options:NSDataWritingAtomic error:&failure]){if(error)*error=HDError(74,[NSString stringWithFormat:@"Cannot write FrontBoard filter %@: %@",filter,failure.localizedDescription?:@"Write failed."]);return NO;}
     return HDFBSAttributes(filter,0644,0,0,error);
 }
+static BOOL HDFrontBoardOutputSettled(pid_t pid,BOOL marker,double now,double *settledAt){
+    // done can be withdrawn/replaced by the injected finalizer's last deadline
+    // check. Never kill a known-live target just because that marker appeared.
+    BOOL stopped=pid>0?(kill(pid,0)<0 && errno==ESRCH):marker;
+    if(!stopped){*settledAt=0;return NO;}
+    // With no observable PID, allow a marker's final rewrite to settle too.
+    // A vanished marker resets this fallback instead of preserving stale state.
+    if(!*settledAt)*settledAt=now;
+    return now-*settledAt>=1;
+}
 static BOOL HDRunFrontBoardJob(NSString *bundleID,NSDictionary *job,NSString *runtime,NSString *json,NSError **error){
     int lock=HDLockFrontBoard(error);if(lock<0)return NO;
     pid_t pid=0;BOOL ok=NO;
@@ -435,13 +445,13 @@ static BOOL HDRunFrontBoardJob(NSString *bundleID,NSDictionary *job,NSString *ru
         for(;;){
             if(hdSignal)break;
             if(!container)container=HDAppDataContainer(bundleID);
+            BOOL marker=NO;
             if(container){
                 base=HDHostPath([container stringByAppendingPathComponent:[NSString stringWithFormat:@"tmp/hdump-%@",job[@"token"]]]);
-                if([NSFileManager.defaultManager fileExistsAtPath:[base stringByAppendingPathComponent:@"session/done.json"]]){finished=YES;break;}
+                marker=[NSFileManager.defaultManager fileExistsAtPath:[base stringByAppendingPathComponent:@"session/done.json"]];
             }
             double now=HDClock();
-            if(pid>0 && !exitedAt && kill(pid,0)<0 && errno==ESRCH)exitedAt=now;
-            if(exitedAt && now-exitedAt>=1){finished=YES;break;}
+            if(HDFrontBoardOutputSettled(pid,marker,now,&exitedAt)){finished=YES;pid=0;break;}
             if(now>=end)break;
             struct timespec delay={.tv_sec=0,.tv_nsec=50000000};nanosleep(&delay,NULL);
         }

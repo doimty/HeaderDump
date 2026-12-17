@@ -33,6 +33,42 @@ typedef struct {int32_t code;uint32_t flags;char message[1024];} Reply;
 typedef enum {Valid,Missing,Duplicate,BadDigest,Premature,Truncated,Timeout,EOFBeforeExit,ErrorBeforeExit,ClosedWithoutExit,PollInterrupted,PollFailure} Scenario;
 static NSUInteger failures;
 static void Check(BOOL ok,NSString *message){if(!ok){fprintf(stderr,"FAIL %s\n",message.UTF8String);failures++;}}
+static BOOL frontBoardAlive;
+static int frontBoardProbeError;
+static NSUInteger frontBoardProbes;
+static int HDCompletionProbe(pid_t pid,int signal){
+    Check(pid==4242 && signal==0,@"Completion readiness only probes the observed PID; no process is signalled");frontBoardProbes++;
+    if(frontBoardAlive)return 0;
+    errno=frontBoardProbeError;return -1;
+}
+// The exact production decision is compiled here as well as in HDumpProcess.m.
+// Only process liveness is controlled; times are explicit deterministic inputs.
+#define kill HDCompletionProbe
+#include "HDFrontBoardCompletion.inc"
+#undef kill
+static void FrontBoardCompletion(void){
+    double settled=0;frontBoardProbes=0;frontBoardAlive=YES;frontBoardProbeError=ESRCH;
+    Check(!HDFrontBoardOutputSettled(4242,YES,100,&settled) && settled==0,@"A done marker cannot release a known-live target while its finalizer is still running");
+    Check(!HDFrontBoardOutputSettled(4242,YES,102,&settled) && settled==0,@"Marker age cannot replace observed process exit");
+    frontBoardAlive=NO;frontBoardProbeError=EPERM;
+    Check(!HDFrontBoardOutputSettled(4242,YES,103,&settled) && settled==0,@"An inaccessible process is not presumed to have exited");
+    frontBoardProbeError=ESRCH;
+    Check(!HDFrontBoardOutputSettled(4242,YES,104,&settled) && settled==104,@"Observed process exit starts the existing one-second collection grace");
+    Check(!HDFrontBoardOutputSettled(4242,YES,104.999,&settled),@"Collection does not start before the exit grace expires");
+    Check(HDFrontBoardOutputSettled(4242,YES,105,&settled),@"Stable process exit permits collection after the grace");
+    Check(frontBoardProbes==6,@"The real completion decision checks known-PID liveness even when a marker is present");
+    frontBoardAlive=YES;
+    Check(!HDFrontBoardOutputSettled(4242,YES,106,&settled) && settled==0,@"A live probe clears prior exit state instead of collecting from a still-running PID");
+    frontBoardAlive=NO;
+    settled=0;
+    Check(!HDFrontBoardOutputSettled(4242,NO,110,&settled) && HDFrontBoardOutputSettled(4242,NO,111,&settled),@"An exited target without a marker still reaches worker validation instead of waiting sixty seconds");
+    NSUInteger probes=frontBoardProbes;settled=0;
+    Check(!HDFrontBoardOutputSettled(0,NO,120,&settled) && settled==0,@"An unavailable PID without a marker cannot complete");
+    Check(!HDFrontBoardOutputSettled(0,YES,121,&settled) && settled==121,@"An unavailable PID uses a bounded marker grace instead of immediate collection");
+    Check(!HDFrontBoardOutputSettled(0,NO,121.5,&settled) && settled==0,@"A withdrawn marker resets the unavailable-PID grace");
+    Check(!HDFrontBoardOutputSettled(0,YES,122,&settled) && !HDFrontBoardOutputSettled(0,YES,122.999,&settled) && HDFrontBoardOutputSettled(0,YES,123,&settled),@"A replacement marker needs its own complete grace before collection");
+    Check(frontBoardProbes==probes,@"Missing-PID fallback never sends a process-group probe to PID zero");
+}
 static const char *const cancelledSpawnPath="/fixture/HeaderDumpCancelled.app/HeaderDumpCancelled";
 static pid_t cancelledSpawnPID;
 static NSUInteger cancelledSpawnCalls,cancelledSpawnResumes;
@@ -400,6 +436,7 @@ int main(int argc,const char *argv[]){
         HDInstallSignalHandlers();
         struct sigaction childDisposition={0};
         Check(sigaction(SIGCHLD,NULL,&childDisposition)==0 && childDisposition.sa_handler==SIG_DFL && !(childDisposition.sa_flags&SA_NOCLDWAIT),@"Cleanup setup restores waitable children after inherited SIGCHLD ignore");
+        FrontBoardCompletion();
         Run(Valid,0,@"Finalize then exit");Run(Missing,71,@"Zero exit without finalization");
         Run(Duplicate,77,@"Repeated finalization");Run(BadDigest,77,@"Nonzero finalization digest");
         Run(Premature,77,@"Pending injection jobs");Run(Truncated,71,@"Truncated request");

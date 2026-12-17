@@ -50,9 +50,18 @@ env -u SDKROOT "$compiler" -isysroot "$sdk" -x objective-c-header -fobjc-arc -fb
   "$work/header-fixtures-FoundationProxy/NSProxy.h"
 env -u SDKROOT "$compiler" -isysroot "$sdk" -x objective-c-header -fobjc-arc -fblocks \
   -fsyntax-only -Werror "$work/header-fixtures-LongHeaders/HDGeneratorLongHeaderChild.h"
+# Extract the completion decision only; the fixture never launches FrontBoard.
+python3 - "$impl/cli/HDumpProcess.m" "$work/HDFrontBoardCompletion.inc" <<'FRONTBOARD_COMPLETION'
+from pathlib import Path
+import sys
+source = Path(sys.argv[1]).read_text()
+start = source.index('static BOOL HDFrontBoardOutputSettled(')
+end = source.index('static BOOL HDRunFrontBoardJob(', start)
+Path(sys.argv[2]).write_text(source[start:end])
+FRONTBOARD_COMPLETION
 env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
   -include "$impl/tests/host/SupervisorOverrides.h" \
-  -I"$impl/tests/host" -I"$impl/cli" "$impl/tests/SupervisorTests.m" \
+  -I"$impl/tests/host" -I"$impl/cli" -I"$work" "$impl/tests/SupervisorTests.m" \
   "$impl/cli/HDumpProcess.m" "$impl/cli/HDumpFiles.m" -framework Foundation -lz -o "$work/check-supervisor"
 "$work/check-supervisor"
 for scenario in byte eof eintr eagain reset; do
