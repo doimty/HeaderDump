@@ -60,12 +60,11 @@ static void HDRunInjectedDump(NSString *output,id requests,NSString *nonce,BOOL 
     // This timer is independent of the metadata queue: a runtime API that never
     // returns must not strand the app. The supervisor remains the final backstop.
     dispatch_queue_t timerQueue=dispatch_queue_create("com.doimty.headerdump.deadline",DISPATCH_QUEUE_SERIAL);
-    dispatch_source_t watchdog=dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER,0,0,timerQueue);
-    if(!watchdog){HDFinishInjectedDump(session,nonce,nil,HDError(71,@"Cannot create injected export deadline monitor."));return;}
     __block BOOL metadataStarted=NO;
-    dispatch_source_set_event_handler(watchdog, ^{
+    dispatch_source_t watchdog=HDCreateInjectionWatchdog(timerQueue, ^{
         HDFinishInjectedDump(session,nonce,nil,HDError(124,metadataStarted?@"Injected metadata export exceeded 25 seconds; retry with --image.":@"Application did not complete launch within 30 seconds."));
     });
+    if(!watchdog){HDFinishInjectedDump(session,nonce,nil,HDError(71,@"Cannot create injected export deadline monitor."));return;}
     dispatch_source_set_timer(watchdog,dispatch_time(DISPATCH_TIME_NOW,30*NSEC_PER_SEC),DISPATCH_TIME_FOREVER,NSEC_PER_SEC/10);
     dispatch_resume(watchdog);
     HDAfterInjectionLaunch(^{@autoreleasepool {

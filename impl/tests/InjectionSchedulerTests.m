@@ -5,6 +5,7 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 static atomic_int calls;
 static atomic_bool ranOnMain;
@@ -16,6 +17,18 @@ static void Pump(NSTimeInterval seconds){
 }
 int main(int argc,const char *argv[]){
     @autoreleasepool {
+        if(argc==2 && (strcmp(argv[1],"watchdog-stall")==0 || strcmp(argv[1],"watchdog-return")==0)){
+            BOOL stall=strcmp(argv[1],"watchdog-stall")==0;
+            static dispatch_source_t watchdog;
+            dispatch_queue_t queue=dispatch_queue_create("com.doimty.headerdump.fixture-deadline",DISPATCH_QUEUE_SERIAL);
+            watchdog=HDCreateInjectionWatchdog(queue, ^{
+                if(stall){for(;;)pause();} // Model a blocked JSON/file operation.
+                // A finalizer that already claimed completion returns here.
+            });
+            if(!watchdog)return 71;
+            dispatch_source_set_timer(watchdog,dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC/100),DISPATCH_TIME_FOREVER,0);
+            dispatch_resume(watchdog);dispatch_main();
+        }
         if(argc!=2 || (strcmp(argv[1],"extension")!=0 && strcmp(argv[1],"application")!=0 && strcmp(argv[1],"late")!=0))return 64;
         BOOL extension=strcmp(argv[1],"extension")==0,late=strcmp(argv[1],"late")==0;
         HDObserveInjectionLaunch(!extension);

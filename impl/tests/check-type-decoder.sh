@@ -65,6 +65,14 @@ env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
 for scenario in application late extension; do
   "$work/check-injection-scheduler" "$scenario"
 done
+python3 - "$work/check-injection-scheduler" <<'CHECK_INJECTION_DEADLINE'
+import subprocess
+import sys
+for scenario in ('watchdog-stall', 'watchdog-return'):
+    result = subprocess.run([sys.argv[1], scenario], timeout=5)
+    assert result.returncode == 124, (scenario, result.returncode)
+    print('Injection hard deadline: ' + scenario + ' passed', flush=True)
+CHECK_INJECTION_DEADLINE
 env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
   -Dgeteuid=HDTestGetEUID \
   -I"$impl/tests/host" -I"$impl/cli" "$impl/tests/JSONFileTests.m" "$impl/cli/HDumpFiles.m" \

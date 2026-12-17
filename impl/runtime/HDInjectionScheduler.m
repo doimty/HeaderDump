@@ -1,6 +1,7 @@
 #import "HDInjectionScheduler.h"
 #import <CoreFoundation/CoreFoundation.h>
 #import <dispatch/dispatch.h>
+#include <unistd.h>
 
 static dispatch_queue_t hdLaunchGate,hdMetadataQueue;
 static BOOL hdLaunchReady,hdTaskStarted;
@@ -49,4 +50,16 @@ void HDAfterInjectionLaunch(dispatch_block_t task) {
         if(hdTaskStarted || hdPendingTask)return;
         hdPendingTask=[task copy];HDStartReadyTask();
     });
+}
+dispatch_source_t HDCreateInjectionWatchdog(dispatch_queue_t queue,dispatch_block_t reportTimeout) {
+    dispatch_source_t source=dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER,0,0,queue);
+    if(!source)return nil;
+    dispatch_queue_t terminationQueue=dispatch_queue_create("com.doimty.headerdump.hard-deadline",DISPATCH_QUEUE_SERIAL);
+    dispatch_source_set_event_handler(source, ^{
+        // Arm this before any Foundation call or finalizer lock/claim. The
+        // diagnostic path can itself block in JSON encoding or filesystem I/O.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC),terminationQueue, ^{_exit(124);});
+        reportTimeout();
+    });
+    return source;
 }
