@@ -73,7 +73,11 @@ BOOL HDPrepareStaticRequests(NSMutableArray<NSDictionary *> *requests,NSString *
             int saved=errno;seteuid(uid);setegid(gid);if(error)*error=HDError(77,[NSString stringWithFormat:@"Cannot prepare mobile output: %s",strerror(saved)]);return NO;
         }
         @try{
-            ready=HDPrepareOutputDirectory(view,error) && [fm createDirectoryAtPath:directory withIntermediateDirectories:NO attributes:@{NSFilePosixPermissions:@0755} error:error];
+            if(HDPrepareOutputDirectory(view,error)){
+                NSError *failure=nil;
+                ready=[fm createDirectoryAtPath:directory withIntermediateDirectories:NO attributes:@{NSFilePosixPermissions:@0755} error:&failure];
+                if(!ready && error)*error=HDError(73,[NSString stringWithFormat:@"Cannot create static working directory %@: %@",directory,failure.localizedDescription?:@"Creation failed."]);
+            }
         }@finally{
             if(uid==0 && (seteuid(uid)!=0 || setegid(gid)!=0)){ready=NO;if(error)*error=HDError(77,@"Cannot restore root supervisor credentials for FairPlay decryption.");}
         }
@@ -84,7 +88,8 @@ BOOL HDPrepareStaticRequests(NSMutableArray<NSDictionary *> *requests,NSString *
         if(lstat(path.fileSystemRepresentation,&st)!=0 || !S_ISDIR(st.st_mode) || st.st_uid!=HD_MOBILE_UID || st.st_gid!=HD_MOBILE_GID){if(error)*error=HDError(73,@"Static output must be a mobile:mobile directory without a final symlink.");return NO;}
     }
     // Before the worker runs, only the supervisor's scratch directory may be present.
-    NSArray *entries=[fm contentsOfDirectoryAtPath:view error:error];if(!entries)return NO;
+    NSError *failure=nil;NSArray *entries=[fm contentsOfDirectoryAtPath:view error:&failure];
+    if(!entries){if(error)*error=HDError(74,[NSString stringWithFormat:@"Cannot read static output directory %@: %@",view,failure.localizedDescription?:@"Read failed."]);return NO;}
     if(entries.count!=1 || ![entries[0] isEqualToString:@".hdump-decrypted"]){if(error)*error=HDError(73,@"Static output changed before the worker started; choose a new -o directory.");return NO;}
     for(NSUInteger i=0;i<requests.count;i++){
         if(HDInterrupted()){if(error)*error=HDError(HDInterruptionStatus(),@"Export interrupted during static preparation.");return NO;}
