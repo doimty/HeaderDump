@@ -23,7 +23,7 @@ env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
 python3 "$impl/tests/check-zip.py" "$work/zip-fixtures"
 env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
   -Dgetuid=HDTestGetUID -Dgeteuid=HDTestGetEUID -Dgetgid=HDTestGetGID -Dgetegid=HDTestGetEGID \
-  -Dobjc_copyClassNamesForImage=HDTestCopyClassNamesForImage \
+  -include "$impl/tests/host/GeneratorOverrides.h" \
   -I"$impl/cli" -I"$impl/runtime" \
   "$impl/tests/HeaderGeneratorTests.m" "$impl/runtime/HDHeaderGenerator.m" \
   "$impl/runtime/HDTypeDecoder.m" -framework Foundation -o "$work/check-generator"

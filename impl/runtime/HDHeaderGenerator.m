@@ -25,7 +25,7 @@ static BOOL HDWriteGeneratedHeader(NSString *text,NSString *file,NSString *direc
     if(error)*error=HDError(74,[NSString stringWithFormat:@"Cannot write header %@: %@",file,failure.localizedDescription?:@"Write failed."]);
     return NO;
 }
-static NSString *HDProperty(objc_property_t property,HDTypeDecoder *decoder,BOOL classProperty,NSMutableSet<NSString *> *seen,NSString *owner) {
+static NSString *HDProperty(objc_property_t property,HDTypeDecoder *decoder,BOOL classProperty,NSMutableSet<NSString *> *seen,NSString *owner,NSMutableSet<NSString *> *getters) {
     NSString *name=HDString(property_getName(property));
     if(!HDDeclarationIdentifier(name)){[decoder warn:[NSString stringWithFormat:@"Property name '%@' is not a declaration identifier; skipped.",HDComment(name)]];return @"";}
     // Categories merge their property tables into the class without removing
@@ -95,6 +95,7 @@ static NSString *HDProperty(objc_property_t property,HDTypeDecoder *decoder,BOOL
         [decoder warn:[NSString stringWithFormat:@"Property %@ uses instance getter dealloc; ARC requires void, so its declaration was retained only in a comment.",name]];
         return [@"// Omitted under ARC (dealloc getter must return void): " stringByAppendingString:line];
     }
+    [getters addObject:getter];
     return line;
 }
 static NSString *HDMethod(SEL sel,const char *encoding,Method method,BOOL instance,HDTypeDecoder *decoder) {
@@ -225,7 +226,7 @@ static NSString *HDProtocolHeader(Protocol *p,HDTypeDecoder *decoder) {
         for(unsigned instance=0;instance<2;instance++){
             objc_property_t *properties=protocol_copyPropertyList2(p,&count,required,instance);
             if(count>65536)[decoder warn:[NSString stringWithFormat:@"Protocol %@ has more than 65536 properties in a section; remaining properties were omitted.",HDString(protocol_getName(p))]];
-            for(unsigned i=0;properties && i<MIN(count,65536u);i++)[out appendString:HDProperty(properties[i],decoder,!instance,seenProperties[instance],owner)];free(properties);
+            for(unsigned i=0;properties && i<MIN(count,65536u);i++)[out appendString:HDProperty(properties[i],decoder,!instance,seenProperties[instance],owner,nil)];free(properties);
             struct objc_method_description *methods=protocol_copyMethodDescriptionList(p,required,instance,&count);
             if(count>65536)[decoder warn:[NSString stringWithFormat:@"Protocol %@ has more than 65536 methods in a section; remaining methods were omitted.",HDString(protocol_getName(p))]];
             for(unsigned i=0;methods && i<MIN(count,65536u);i++){
@@ -273,11 +274,12 @@ static NSString *HDClassHeader(Class cls,HDTypeDecoder *decoder,NSMutableDiction
         [out appendFormat:@"    %@; // offset %td\n",[type declaration:ivar],ivar_getOffset(ivars[i])];
     }
     if(ivars && count)[out appendString:@"}\n"];free(ivars);
+    NSArray<NSMutableSet<NSString *> *> *propertyGetters=@[[NSMutableSet set],[NSMutableSet set]];
     for(unsigned metaclass=0;metaclass<2;metaclass++){
         objc_property_t *properties=class_copyPropertyList(metaclass?object_getClass(cls):cls,&count);
         if(count>65536)[decoder warn:[NSString stringWithFormat:@"Class %@ has more than 65536 properties in a section; remaining properties were omitted.",name]];
         NSMutableSet *seen=[NSMutableSet set];NSString *owner=[@"Class " stringByAppendingString:name];
-        for(unsigned i=0;properties && i<MIN(count,65536u);i++)[out appendString:HDProperty(properties[i],decoder,metaclass,seen,owner)];free(properties);
+        for(unsigned i=0;properties && i<MIN(count,65536u);i++)[out appendString:HDProperty(properties[i],decoder,metaclass,seen,owner,propertyGetters[metaclass])];free(properties);
     }
     NSMutableDictionary<NSString *,NSMutableArray<NSString *> *> *categories=[NSMutableDictionary dictionary];
     for(unsigned metaclass=0;metaclass<2;metaclass++){
@@ -288,7 +290,12 @@ static NSString *HDClassHeader(Class cls,HDTypeDecoder *decoder,NSMutableDiction
             NSString *selector=HDString(sel_getName(method_getName(methods[i])));if([seen containsObject:selector])continue;[seen addObject:selector];
             NSString *line=HDMethod(method_getName(methods[i]),NULL,methods[i],!metaclass,decoder);
             NSString *category=HDCategory(methods[i],name);
-            if(category){if(!categories[category])categories[category]=[NSMutableArray array];[categories[category] addObject:line];}
+            // At the primary @end Clang creates property getters that are not
+            // declared in that same container. Keep an existing getter here so
+            // its recovered ARC attributes apply before any later categories.
+            if(category && [propertyGetters[metaclass] containsObject:selector])
+                [out appendFormat:@"// Merged property getter; category %@ recovered from an exported implementation symbol.\n%@",category,line];
+            else if(category){if(!categories[category])categories[category]=[NSMutableArray array];[categories[category] addObject:line];}
             else [out appendString:line];
         }free(methods);
     }

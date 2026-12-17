@@ -1,4 +1,5 @@
 #undef objc_copyClassNamesForImage
+#undef dladdr
 #import <Foundation/Foundation.h>
 #import "HDHeaderGenerator.h"
 #import "HDumpFiles.h"
@@ -121,12 +122,41 @@ typedef struct HDGeneratorObjectStorage { id __unsafe_unretained *items; } HDGen
 @implementation HDGeneratorFixture (HeaderDumpPropertyRedeclaration)
 @dynamic title, totalCount;
 @end
+@interface HDGeneratorFixture (HeaderDumpGetterFixture)
+@property(nonatomic,readonly) Class initCategoryClass;
+@property(nonatomic,readonly,getter=__initCategoryClass) Class categoryClass;
+- (Class)initCategoryClass __attribute__((objc_method_family(none)));
+- (Class)__initCategoryClass __attribute__((objc_method_family(none)));
++ (Class)initCategoryClass;
+- (NSInteger)hd_categoryOnlyMethod;
+@end
+@implementation HDGeneratorFixture (HeaderDumpGetterFixture)
+- (Class)initCategoryClass{return NSObject.class;}
+- (Class)__initCategoryClass{return NSString.class;}
++ (Class)initCategoryClass{return NSProxy.class;}
+- (NSInteger)hd_categoryOnlyMethod{return 3;}
+@end
 @interface NSObject (HeaderDumpFixture)
 - (void)hd_fixtureExtra;
 @end
 @implementation NSObject (HeaderDumpFixture)
 - (void)hd_fixtureExtra{}
 @end
+
+static const void *categoryDefaultGetter,*categoryCustomGetter,*categoryClassMethod,*categoryOtherMethod;
+static NSUInteger recoveredGetterSymbols;
+int HDTestDladdr(const void *address,Dl_info *info) {
+    int result=dladdr(address,info);
+    if(!result)return result;
+    // Only symbol attribution is fixed here: all four IMPs and their metadata
+    // come from the real category above. Do not depend on local-symbol export
+    // choices of the Mac linker to exercise category recovery deterministically.
+    if(address==categoryDefaultGetter){info->dli_sname="-[HDGeneratorFixture(HeaderDumpGetterFixture) initCategoryClass]";recoveredGetterSymbols++;}
+    else if(address==categoryCustomGetter){info->dli_sname="-[HDGeneratorFixture(HeaderDumpGetterFixture) __initCategoryClass]";recoveredGetterSymbols++;}
+    else if(address==categoryClassMethod)info->dli_sname="+[HDGeneratorFixture(HeaderDumpGetterFixture) initCategoryClass]";
+    else if(address==categoryOtherMethod)info->dli_sname="-[HDGeneratorFixture(HeaderDumpGetterFixture) hd_categoryOnlyMethod]";
+    return result;
+}
 
 static NSUInteger failures;
 static void Check(BOOL ok,NSString *message){if(!ok){fprintf(stderr,"FAIL %s\n",message.UTF8String);failures++;}}
@@ -144,6 +174,11 @@ int main(int argc,const char *argv[]){
         NSString *root=@(argv[1]);NSError *error=nil;
         // Keep class/protocol metadata live before asking for the executable's image.
         Check([HDGeneratorFixture totalCount]==1 && @protocol(HDGeneratorChild)!=nil,@"Register fixture metadata");
+        categoryDefaultGetter=(const void *)method_getImplementation(class_getInstanceMethod(HDGeneratorFixture.class,@selector(initCategoryClass)));
+        categoryCustomGetter=(const void *)method_getImplementation(class_getInstanceMethod(HDGeneratorFixture.class,@selector(__initCategoryClass)));
+        categoryClassMethod=(const void *)method_getImplementation(class_getClassMethod(HDGeneratorFixture.class,@selector(initCategoryClass)));
+        categoryOtherMethod=(const void *)method_getImplementation(class_getInstanceMethod(HDGeneratorFixture.class,@selector(hd_categoryOnlyMethod)));
+        Check(categoryDefaultGetter && categoryCustomGetter && categoryClassMethod && categoryOtherMethod,@"Category regression uses real getter and unrelated method implementations");
         // Runtime-registered metadata need not obey source language type rules.
         // These implementations are never invoked; inspect their encodings only.
         Check(class_addMethod(HDGeneratorFixture.class,sel_registerName("hd_invalidReturn"),(IMP)HDInvalidReturn,"[3i]@:"),@"Register an invalid array return encoding");
@@ -278,6 +313,16 @@ int main(int argc,const char *argv[]){
         Check([classHeader containsString:@"- (void)consumeObjects:(id __unsafe_unretained /* ARC ownership unavailable */ [3])arg1;"],@"Compiler-emitted object array parameters retain bounds and declarable ARC ownership");
         Check([classHeader containsString:@"- (Class)initClass:(long long)arg1 __attribute__((objc_method_family(none))) /* ARC method family unavailable */;"] && [classHeader containsString:@"- (Class)__initClass __attribute__((objc_method_family(none))) /* ARC method family unavailable */;"],@"Class-returning init names retain a declarable ARC family fallback even after leading underscores");
         Check([classHeader containsString:@"- (Class)initializeFixture;"] && [classHeader containsString:@"+ (Class)initClass;"],@"Lowercase init continuations and class methods do not acquire an instance-init fallback");
+        NSRange primaryEnd=[classHeader rangeOfString:@"\n@end\n"];
+        NSString *primary=primaryEnd.location==NSNotFound?@"":[classHeader substringToIndex:primaryEnd.location];
+        NSString *categories=primaryEnd.location==NSNotFound?@"":[classHeader substringFromIndex:NSMaxRange(primaryEnd)];
+        Check(recoveredGetterSymbols>=2 && PropertyCount(primary,@"initCategoryClass")==1 && PropertyCount(primary,@"categoryClass")==1,@"Category properties remain in the primary interface and symbol recovery is exercised");
+        for(NSString *getter in @[@"initCategoryClass",@"__initCategoryClass"]){
+            NSString *declaration=[NSString stringWithFormat:@"- (Class)%@ __attribute__((objc_method_family(none))) /* ARC method family unavailable */;",getter];
+            Check([primary containsString:declaration] && ![categories containsString:declaration] && [classHeader componentsSeparatedByString:declaration].count==2,@"Default and custom property getters retain their ARC annotation exactly once before the primary @end");
+        }
+        Check([primary containsString:@"// Merged property getter; category HeaderDumpGetterFixture recovered from an exported implementation symbol."],@"Relocated getters preserve category provenance");
+        Check([categories containsString:@"@interface HDGeneratorFixture (HeaderDumpGetterFixture)"] && [categories containsString:@"- (long long)hd_categoryOnlyMethod;"] && [categories containsString:@"+ (Class)initCategoryClass;"] && ![primary containsString:@"+ (Class)initCategoryClass;"],@"Unrelated methods and a class method sharing an instance getter's selector remain in their category");
         NSString *deallocHeader=read(@"HDGeneratorDeallocMetadata-Protocol.h");
         Check([deallocHeader containsString:@"// Omitted under ARC (dealloc must return void): - (int)dealloc;"] && ![deallocHeader containsString:@"\n- (int)dealloc;"],@"Invalid instance dealloc result remains readable without becoming an illegal ARC declaration");
         Check([deallocHeader containsString:@"// Omitted under ARC (dealloc getter must return void): @property (nonatomic, readonly, assign) int dealloc; // @dynamic"] && [deallocHeader containsString:@"// Omitted under ARC (dealloc getter must return void): @property (nonatomic, readonly, getter=dealloc, assign) id hd_deallocGetter;"],@"Default and custom instance dealloc getters retain their property metadata only in comments, including dynamic metadata");
