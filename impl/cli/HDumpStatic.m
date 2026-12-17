@@ -26,7 +26,9 @@ static BOOL HDStaticHeadersExist(NSString *output,NSError **error) {
         if(lstat(entry.path.fileSystemRepresentation,&st)!=0 || (!S_ISDIR(st.st_mode) && !S_ISREG(st.st_mode)) || st.st_uid!=HD_MOBILE_UID || st.st_gid!=HD_MOBILE_GID){
             if(error)*error=HDError(74,@"ipsw output contains an inaccessible, linked, special, or incorrectly owned entry.");return NO;
         }
-        if(![entry.pathExtension.lowercaseString isEqualToString:@"h"])continue;
+        // ipsw nests headers under the image name, which may itself end in .h.
+        // Directories remain traversable; only regular .h files count as output.
+        if(S_ISDIR(st.st_mode) || ![entry.pathExtension.lowercaseString isEqualToString:@"h"])continue;
         int fd=open(entry.path.fileSystemRepresentation,O_RDONLY|O_NOFOLLOW|O_CLOEXEC|O_NONBLOCK);
         struct stat opened;
         BOOL valid=fd>=0 && fstat(fd,&opened)==0 && S_ISREG(opened.st_mode) && opened.st_dev==st.st_dev && opened.st_ino==st.st_ino && opened.st_uid==HD_MOBILE_UID && opened.st_gid==HD_MOBILE_GID && opened.st_size>0;

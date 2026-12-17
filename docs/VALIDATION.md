@@ -49,6 +49,7 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 | 输出目录创建/读取失败 | HDPrepareOutputDirectory；原 Mac files/JSON fixture 仅替换初始 geteuid 查询，真实文件分别阻挡目录自身/祖先 | 创建失败为 HeaderDump/73，完整路径/底层原因可见且原文件保留；读取失败为 HeaderDump/74；权限与已有非空目录仍拒绝 | 创建用例已写，待 CI；读取失败待 CI/设备 |
 | 静态准备工作目录错误 | HDPrepareStaticRequests 自身的 .hdump-decrypted 创建与 worker 起始目录读取 | 失败分别为 HeaderDump/73、74，保留路径/底层原因；创建失败后恢复 supervisor 凭据，默认加密拒绝仍发生在创建前 | 源码已补，待 CI/设备 |
 | 静态 Mach-O、共享缓存 | `HDumpStatic.m` + 固定 ipsw flags | 未加密文件、fat slice、缓存镜像生成有效 .h | 待设备 |
+| ipsw 产物中的 .h 目录 | HDStaticHeadersExist 先验证条目类型，目录继续递归、仅普通 .h 校验计数 | 镜像名以 .h 结尾仍可接受目录内有效头；空 .h 目录不能算成功，链接/特殊/错误归属保持拒绝，非空普通头继续 inode/owner 检查 | 源码静态复核通过，未执行，待设备 |
 | ipsw 头文件写入失败 | 固定上游 writeHeader 精确补丁 objc-header-write-errors，UPSTREAM 与 Check package 要求四项补丁来源 | 普通写失败携带路径并返回非零，部分 .h 不能变成 OK；文件名过长重试仍可成功、重试失败仍传播，短文件名遇完整路径过长不越界，helper stderr 保留具体原因 | 固定源码补丁应用/分支静态核验通过，未 Go 编译/执行，待 CI/设备 |
 | 加密默认拒绝 | supervisor 与 re-exec worker 都解析 `--decrypt` | 不带 flag 得到指定 ERR 且不解密；UI 提示改用运行时 | 待设备 |
 | 实验性 FairPlay staging | `HDumpDecrypt.m` | 运行中拒绝、最近 bundle/SC_Info 缺失/链接拒绝、全新 vnode、清理、mobile 0644/cryptid=0 | 历史 panic；缓解未验证 |
