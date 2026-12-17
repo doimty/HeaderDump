@@ -211,6 +211,14 @@ cache-only framework executable 名解析已逐模块推送，原 inspector fixt
 
 ## 设备取证（待录入）
 
+截至 `a2b8981`，本批 runtime 清单/完成状态与 UIKit 名称/快照清理修复已逐模块推送，
+再次通过全量静态检查：5 Python AST、4 shell/postinst、3 heredoc、4 plist、6 workflow
+脚本/指定工具链/分支/3 artifacts、81 双语键/格式/69 个直接引用键（92 次）、UIKit/字体、
+8 Markdown/README 链接、7 类原生入口/三份 host-only Overrides 和本批 diff。
+新增 JSON 回归已接入原 production files fixture，未编译执行；UI 改动未上机。
+静态顺序/长度/调用链检查不能证明异常 manifest 回归、分享交互、签名或 deb 通过，
+对应验收保持待 CI/设备，没有重触发已成功构建。
+
 截至 `037eec9` 再次通过同范围全量静态检查：5 Python AST、4 shell/postinst、3 heredoc、
 4 plist/entitlements、6 workflow 脚本/工具链/分支/3 artifacts、81 双语键/格式/69 个直接引用键
 （92 次调用）、UIKit/字体、8 Markdown/README 链接、7 类原生入口、三份 host-only Overrides、
