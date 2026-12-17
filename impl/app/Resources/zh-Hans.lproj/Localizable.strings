@@ -57,6 +57,7 @@
 "export_confirm" = "通过 hdump 导出所选头文件？";
 "filza_missing" = "无法打开 Filza，请确认已安装。";
 "archive_failed" = "无法创建 ZIP 压缩包。";
+"archive_failed_for" = "无法为“%@”创建 ZIP：%@";
 "actions" = "操作";
 "share_zip" = "分享 ZIP";
 "share_header" = "分享头文件";

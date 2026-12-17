@@ -81,6 +81,7 @@ final class ExportsController: HouseTableController, UISearchResultsUpdating {
     private var items: [ExportItem] = []; private var filtered: [ExportItem] = []
     private var loading = false; private var reloadPending = false; private var errorMessage: String?
     private var deletionError: String?
+    private var archiveError: String?
     private var lastRunning: Bool?
     private var archiving = false
     private var filterRevision = 0
@@ -189,16 +190,16 @@ final class ExportsController: HouseTableController, UISearchResultsUpdating {
         filterQueue.addOperation(operation)
     }
     private func displayResults() {
-        tableView.reloadData(); showEmpty(filtered.isEmpty ? (deletionError ?? errorMessage ?? L(items.isEmpty ? "no_exports" : "no_results")) : nil)
+        tableView.reloadData(); showEmpty(filtered.isEmpty ? (archiveError ?? deletionError ?? errorMessage ?? L(items.isEmpty ? "no_exports" : "no_results")) : nil)
     }
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { filtered.count }
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         let job = ExportJob.shared
         let location = directory.map { Paths.real($0.path) }
             ?? ((job.running ? "\(job.title) · \(job.message)\n" : "") + Preferences.outputRoot)
-        // Scan results must not erase a deletion failure that arrived offscreen.
+        // Scan results must not erase an operation failure that arrived offscreen.
         // Historical root errors also remain visible alongside available files.
-        return [deletionError, errorMessage, location].compactMap { $0 }.joined(separator: "\n\n")
+        return [archiveError, deletionError, errorMessage, location].compactMap { $0 }.joined(separator: "\n\n")
     }
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let item = filtered[indexPath.row]
@@ -238,7 +239,7 @@ final class ExportsController: HouseTableController, UISearchResultsUpdating {
     private func shareArchive(_ url: URL) {
         guard !archiving else { return }
         guard ExportFiles.canDelete(url) else { showError(HDError(L("export_in_progress"))); return }
-        archiving = true
+        archiveError = nil; displayResults(); archiving = true
         let spinner = UIActivityIndicatorView(style: .medium); spinner.startAnimating()
         navigationItem.titleView = spinner
         ExportFiles.archive(url) { [weak self] result in
@@ -247,21 +248,24 @@ final class ExportsController: HouseTableController, UISearchResultsUpdating {
             }
             self.archiving = false
             self.navigationItem.titleView = nil
-            // A directory archive can finish after navigation or another action.
-            // Only the visible page may present its result; every abandoned
-            // temporary snapshot must still be removed.
-            guard self.isViewLoaded, self.view.window != nil,
-                  self.navigationController?.topViewController === self,
-                  self.presentedViewController == nil else {
-                if case .success(let archive) = result { ExportFiles.removeTemporaryShare(archive) }; return
-            }
+            let canPresent = self.isViewLoaded && self.view.window != nil
+                && self.navigationController?.topViewController === self
+                && self.presentedViewController == nil
             switch result {
             case .success(let archive):
+                // A directory archive can finish after navigation or another
+                // presentation. Discard its temporary snapshot in that case.
+                guard canPresent else { ExportFiles.removeTemporaryShare(archive); return }
                 guard ExportFiles.canDelete(url) else {
                     ExportFiles.removeTemporaryShare(archive); self.showError(HDError(L("export_in_progress"))); return
                 }
                 self.share(archive)
-            case .failure(let error): self.showError(error)
+            case .failure(let error):
+                let message = LF("archive_failed_for", url.lastPathComponent, error.localizedDescription)
+                self.archiveError = message; self.displayResults()
+                // Keep an offscreen failure visible on return, independently
+                // of a later successful scan or another presented controller.
+                if canPresent { self.showError(HDError(message)) }
             }
         }
     }

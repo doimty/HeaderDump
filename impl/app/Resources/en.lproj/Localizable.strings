@@ -57,6 +57,7 @@
 "export_confirm" = "Export the selected headers using hdump?";
 "filza_missing" = "Filza could not be opened. Check that it is installed.";
 "archive_failed" = "The ZIP archive could not be created.";
+"archive_failed_for" = "Could not create a ZIP for “%@”: %@";
 "actions" = "Actions";
 "share_zip" = "Share ZIP";
 "share_header" = "Share Header";
