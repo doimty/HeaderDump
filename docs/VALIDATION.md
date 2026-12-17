@@ -162,6 +162,12 @@ union ownership 与聚合对象/字段引号边界已逐模块推送。新增真
 及 decoder 边界用例沿原 clang gates，均未编译执行；没有新构建或设备证据，原 CI
 NSString fixture 修复与这些增量继续待实际 Mac 日志，不据静态通过关闭验收项。
 
+截至 `98f3ae1` 同范围全量静态检查通过，文案增至 81 个双语键、69 个字面量引用。
+协议属性的缺失 Class/init getter、后台分享归档错误与 helper 诊断 read 错误收尾已
+逐模块推送。原 Mac generator/supervisor 入口包含真实动态协议/pipe/shell 回归，尚未
+编译执行；UI 未上机。静态语法/引用/输出顺序检查不能证明 Apple 编译或设备行为，
+没有新 build ID、deb 或包检查结果，原失败修复与新增项目均继续待 CI/设备验收。
+
 ## 设备取证（待录入）
 
 保持目标设备 iPhone14,3、iOS15.1.1、Dopamine RootHide/TrollStore 环境，记录 RootHide 版本。
