@@ -60,6 +60,10 @@ New output-folder names retain complete Unicode scalars within a UTF-8 byte budg
 so a long Chinese app name plus mode/date/session suffix fits a filesystem component.
 Export scans continue past an entry that disappears or becomes unreadable, so cleanup
 of a temporary ZIP cannot hide later siblings. Other read failures remain in the footer.
+The visible overview footer updates its active job title/progress on each changed
+status notification, including while the job remains running. It resizes the footer
+without rescanning files or replacing rows; directory action availability still
+changes only when the running state changes.
 An opened directory that is removed externally reports its read error when refreshed;
 only overview roots that have not been created yet are treated as absent normally.
 Export-folder searches use the same cancellable background filtering and revision

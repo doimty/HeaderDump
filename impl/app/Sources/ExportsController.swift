@@ -100,8 +100,18 @@ final class ExportsController: HouseTableController, UISearchResultsUpdating {
     override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); updateActions(); reload() }
     @objc private func updateActions() {
         let running = ExportJob.shared.running
-        guard lastRunning != running else { return }; lastRunning = running
-        if directory != nil { navigationItem.rightBarButtonItem?.menu = UIMenu(children: directoryActions()) }
+        if lastRunning != running {
+            lastRunning = running
+            if directory != nil { navigationItem.rightBarButtonItem?.menu = UIMenu(children: directoryActions()) }
+        }
+        // Progress changes while running remains true. Refresh the visible
+        // overview footer without rescanning files or replacing its rows.
+        guard directory == nil, isViewLoaded, view.window != nil,
+              let footer = tableView.footerView(forSection: 0) else { return }
+        let text = tableView(tableView, titleForFooterInSection: 0)
+        guard footer.textLabel?.text != text else { return }
+        footer.textLabel?.text = text
+        UIView.performWithoutAnimation { tableView.beginUpdates(); tableView.endUpdates() }
     }
     @objc private func reload() {
         // Settings/export notifications can arrive while the filesystem is being
