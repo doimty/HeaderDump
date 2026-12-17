@@ -17,6 +17,7 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 | 应用发现与 list apps JSON | CLI 含 jbroot 应用目录、Mach-O 加密检查；Mac inspector 临时应用根/缺失根/错误类型/加密三态 fixture | Mac fixture 通过；设备对比安装应用、版本/路径/可执行文件/cryptid；加密/明文分别 true/false，程序缺失或无效为 null/unknown 且 UI 明确未知；坏根/数量超限失败，深层不可读/条目消失/超过深度跳过且其他应用仍可见 | 已接入真机 JSON/遍历修复，最新行为待 CI/设备 |
 | list images 主程序、Framework、PlugIns、dylib | `HDumpModel.m` + Mac production inspector fixture，含扩展根目录库/嵌套扩展最近宿主/4096 映像边界 | Mac fixture 通过，设备样本目录逐项对比并验证注入分组 | 用例已写，待 CI/设备 |
 | 完整共享缓存及嵌套框架发现、名称与路径解析 | `hdump list system --json`、Mac inspector 隔离系统根/错误/深度 fixture | Mac fixture 通过；缓存专属镜像、重名、完整路径、iOS 15/16 Cryptex 样本；坏根/数量超限明确失败，过深/不可读子树和消失条目跳过且浅层镜像仍可见 | 已接入真机深目录修复，最新行为待 CI/设备 |
+| 目录递归前消失或替换 | HDWalkApps/HDSearchSystemTree 在 depth>0 的入口 stat 容错，原 Mac inspector 的 HDHostPath seam 指向真实缺失/普通文件 | 父层观察目录后、递归前消失或变普通文件不会抹去应用/系统 sibling，坏顶层根仍 74，数量上限仍失败 | 源码/用例已补，静态复核通过，待 CI/设备 |
 | runtime 系统镜像、本地动态库 | `HDDumpImages` + dlopen；本地 worker 状态流/普通日志隔离，Mac files/JSON 捕获用例 | Mac 隔离/真实状态/写失败回归通过；UIKitCore、磁盘 dylib 的 .h、Structs.h 与 summary；目标库初始化噪声不伪造 UI 状态或填满 stdout | 用例已写，待 CI/设备 |
 | runtime 加载失败诊断 | 原路径优先，HDHostPath 不同时回退，每次立即捕获 dlerror 并恢复 assertion handler | 成功加载/生成保持可用，两个不同路径都失败时 ERR/69 携带各自原因，无 host 转换时不重复加载；异常退出仍恢复原 handler | 待设备 |
 | runtime 加密应用与扩展 | 挂起启动、注入、FrontBoard 临时 tweak 回退，三个 spawn 入口均回收 rc=202 的已创建子进程 | App Store 样本主程序/框架成功；扩展成功或启动受限 WARN/skipped；计划/IPC/清单错误必须 fatal；反复 rc=202 后无僵尸子进程 | 待设备；历史直接 spawn rc=202 |

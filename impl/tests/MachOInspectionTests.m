@@ -22,7 +22,11 @@ int HDArm64SliceRank(uint32_t subtype) {
 NSError *HDError(NSInteger code,NSString *message) {return [NSError errorWithDomain:@"HeaderDump" code:code userInfo:@{NSLocalizedDescriptionKey:message}];}
 static NSString *applicationRoot;
 static NSDictionary<NSString *,NSString *> *systemRoots;
+// The parent observes a real directory; only the recursive read sees the
+// missing/replaced path. No runtime API or stat implementation is substituted.
+static NSString *changingSubtree,*changedView;
 NSString *HDHostPath(NSString *path) {
+    if(changingSubtree && [path isEqualToString:changingSubtree])return changedView;
     if(applicationRoot && [@[@"/Applications",@"/private/var/containers/Bundle/Application",@"/var/containers/Bundle/Application"] containsObject:path])
         return [applicationRoot stringByAppendingString:@"-missing"];
     for(NSString *root in systemRoots)
@@ -78,6 +82,16 @@ static void CheckSystemDiscovery(NSString *root){
         if([image.path containsString:@"/Linked.framework/"])foundLink=YES;
     }
     Check(images!=nil && error==nil && foundFramework && foundLibrary && !foundLink,@"System discovery keeps framework install names and disk dylibs, tolerates missing optional roots and ignores child links");
+    Directory(frameworks,@"Changing");
+    NSString *replacement=[root stringByAppendingPathComponent:@"SystemReplacement"];
+    Check([@"replaced directory" writeToFile:replacement atomically:YES encoding:NSUTF8StringEncoding error:nil],@"Create non-directory system replacement");
+    changingSubtree=@"/System/Library/Frameworks/Changing";
+    for(NSString *view in @[[root stringByAppendingPathComponent:@"MissingSystemSubtree"],replacement]){
+        changedView=view;error=nil;images=HDSystemImages(&error);BOOL keptLibrary=NO;
+        for(HDumpImage *image in images)if([image.path isEqualToString:@"/System/Library/Frameworks/HeaderDumpDiskFixture.dylib"])keptLibrary=YES;
+        Check(images!=nil && error==nil && keptLibrary,@"A nested system directory disappearing or becoming a file before recursion preserves sibling images");
+    }
+    changingSubtree=nil;changedView=nil;
     Check([fm removeItemAtPath:frameworks error:nil] && [@"not a directory" writeToFile:frameworks atomically:YES encoding:NSUTF8StringEncoding error:nil],@"Replace system root with a file");
     error=nil;Check(HDSystemImages(&error)==nil && error.code==74,@"An invalid system root cannot return a successful partial inventory");
     error=nil;Check(HDResolveSharedCacheImage(@"HeaderDumpDiskFixture",&error)==nil && error.code==74,@"Short image names preserve discovery errors because uniqueness is unknown");
@@ -104,6 +118,15 @@ static void CheckAppDiscovery(NSString *root){
     NSError *error=nil;NSArray<HDumpApp *> *apps=HDInstalledApps(&error);BOOL found=NO;
     for(HDumpApp *app in apps)if([app.bundleID isEqualToString:@"com.example.headerdump.discovery"]){found=app.encrypted.boolValue && [app.name isEqualToString:@"发现样本"] && [app.version isEqualToString:@"1.2"];}
     Check(found && error==nil,@"Discover app metadata and encrypted state through the RootHide application root");
+    changingSubtree=Directory(applicationRoot,@"Changing");
+    NSString *replacement=[root stringByAppendingPathComponent:@"AppReplacement"];
+    Check([@"replaced directory" writeToFile:replacement atomically:YES encoding:NSUTF8StringEncoding error:nil],@"Create non-directory application replacement");
+    for(NSString *view in @[[root stringByAppendingPathComponent:@"MissingAppSubtree"],replacement]){
+        changedView=view;error=nil;apps=HDInstalledApps(&error);BOOL keptApp=NO;
+        for(HDumpApp *app in apps)if([app.bundleID isEqualToString:@"com.example.headerdump.discovery"])keptApp=YES;
+        Check(apps!=nil && error==nil && keptApp,@"A nested application directory disappearing or becoming a file before recursion preserves other apps");
+    }
+    changingSubtree=nil;changedView=nil;
     NSString *executable=[bundle stringByAppendingPathComponent:@"Fixture"];
     Check([Thin(CPU_SUBTYPE_ARM64_ALL,0) writeToFile:executable atomically:YES],@"Replace executable with a clear image");
     HDumpApp *resolved=HDResolveApp(@"com.example.headerdump.discovery",&error);

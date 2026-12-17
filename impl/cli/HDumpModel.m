@@ -146,10 +146,10 @@ static BOOL HDWalkApps(NSString *directory, NSMutableArray<HDumpApp *> *result, 
     // roots can be resolved, while child links are still excluded below.
     struct stat root;
     if(stat(view.fileSystemRepresentation,&root)!=0){
-        if(optional && errno==ENOENT)return YES;
+        if(depth>0 || (optional && errno==ENOENT))return YES;
         if(error)*error=HDError(74,[NSString stringWithFormat:@"Cannot inspect application directory %@: %s",directory,strerror(errno)]);return NO;
     }
-    if(!S_ISDIR(root.st_mode)){if(error)*error=HDError(74,[@"Application root is not a directory: " stringByAppendingString:directory]);return NO;}
+    if(!S_ISDIR(root.st_mode)){if(depth>0)return YES;if(error)*error=HDError(74,[@"Application root is not a directory: " stringByAppendingString:directory]);return NO;}
     // Device containers hold deep, protected and churning subtrees. Like the first
     // build that worked on device, skip what cannot be read below a root instead
     // of hiding every installed app; a broken root itself is still an error.
@@ -413,10 +413,10 @@ static BOOL HDSearchSystemTree(NSString *path, NSMutableDictionary<NSString *,HD
     NSFileManager *fm = NSFileManager.defaultManager;
     struct stat root;
     if(stat(view.fileSystemRepresentation,&root)!=0){
-        if(optional && errno==ENOENT)return YES;
+        if(depth>0 || (optional && errno==ENOENT))return YES;
         if(error)*error=HDError(74,[NSString stringWithFormat:@"Cannot inspect system directory %@: %s",path,strerror(errno)]);return NO;
     }
-    if(!S_ISDIR(root.st_mode)){if(error)*error=HDError(74,[@"System image root is not a directory: " stringByAppendingString:path]);return NO;}
+    if(!S_ISDIR(root.st_mode)){if(depth>0)return YES;if(error)*error=HDError(74,[@"System image root is not a directory: " stringByAppendingString:path]);return NO;}
     // Real iOS framework trees nest resources, XPC services and bundles well past
     // eight levels. Images live near the top; stop descending instead of failing
     // the whole inventory (the shared-cache list is already complete).
