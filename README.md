@@ -38,6 +38,8 @@ category 属性被 runtime 合并进主类时，其已有 getter 声明与属性
 
 `id *`、`NSObject **` 等指向对象存储的指针，其 ARC ownership 不在 runtime 编码中。导出为显式 `__unsafe_unretained` 并附注释与警告，便于 ARC 下声明和阅读；该限定是回退值，不能据此认定原始源码采用相同的内存管理语义。
 
+union 内的对象成员也不保留 ownership。为使 union 及其按值参数/返回值可在 ARC 下声明，导出头对 union 及其按值包含的数组、struct 中的对象成员使用同样的注释回退；普通指针指向的独立 struct 不随之改变。该处理保留编码中的类型布局，不能恢复原始内存管理方式。
+
 ## 命令行
 
 在 NewTerm 或 SSH 的 mobile/root 会话运行：

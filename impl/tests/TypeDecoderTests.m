@@ -138,6 +138,12 @@ int main(int argc,const char *argv[]) {
         HDCheck([decoder.structureHeader containsString:@"union HDUnion_Choice {"] && [decoder.structureHeader containsString:@"struct HD_Choice_Union {"],@"Both layouts survive without overwriting their tag kind");
         HDType *sameNameStruct=[decoder decode:"{Choice=d}"];
         HDCheck(![choice.base isEqualToString:sameNameStruct.base],@"Struct/union tags from different source units stay distinct");
+        HDType *objectUnion=[decoder decode:"(ObjectChoice=\"named\"@\"NSString\"\"block\"@?\"objects\"[2@]\"class\"#\"payload\"{UnionPayload=\"value\"@}\"pointer\"^{UnionPointerOnly=\"value\"@}\"object\"@)"];
+        header=decoder.structureHeader;
+        HDCheck([header containsString:@"id __unsafe_unretained /* ARC ownership unavailable */ object_6;"] && [header containsString:@"NSString * __unsafe_unretained /* ARC ownership unavailable */ named_0;"] && [header containsString:@"id /* block; runtime encoding omits its signature */ __unsafe_unretained /* ARC ownership unavailable */ block_1;"] && [header containsString:@"id __unsafe_unretained /* ARC ownership unavailable */ objects_2[2];"],@"Union object, named object, block and array storage preserve declarable ownership fallbacks");
+        HDCheck([header containsString:@"Class class_3;"] && [header containsString:@"struct HD_UnionPayload {\n    id __unsafe_unretained /* ARC ownership unavailable */ value_0;"] && [header containsString:@"struct HD_UnionPointerOnly {\n    id value_0;"],@"Union ownership recovery follows nested value aggregates but leaves Class and ordinary pointer-only aggregates alone");
+        HDCheck([decoder.structureHeader isEqualToString:header],@"Repeated shared-header snapshots do not duplicate union ownership annotations");
+        HDCheck([[decoder.warnings componentsJoinedByString:@"\n"] containsString:@"Union object field encoding omits ARC ownership"],@"Union storage recovery reports unavailable metadata");
         NSString *anonymousRaw=[@"Anonymous_" stringByAppendingString:[anonymous.base substringFromIndex:@"HDAnonymous_".length]];
         HDType *anonymousCollision=[decoder decode:[NSString stringWithFormat:@"{%@=d}",anonymousRaw].UTF8String];
         HDCheck(![anonymous.base isEqualToString:anonymousCollision.base],@"A named tag cannot alias an anonymous layout's generated name");
@@ -239,6 +245,7 @@ int main(int argc,const char *argv[]) {
             [arrayProtocol appendString:@"@end\n"];
             NSMutableString *declarations=[NSMutableString stringWithFormat:@"\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n",[pair declaration:@"pair"],[[decoder decode:"^[3i]"] declaration:@"arrayPointer"],[bitfieldPointer declaration:@"bitfieldPointer"],[pointerArray declaration:@"pointerArray"],[opaque declaration:@"opaqueValue"],[opaqueArray declaration:@"opaqueArray"],[opaquePointer declaration:@"opaquePointer"],[[decoder decode:"^?"] declaration:@"callback"],[[decoder decode:"^^?"] declaration:@"callbackPointer"],[[decoder decode:"[2^?]"] declaration:@"callbacks"]];
             [declarations appendString:arrayProtocol];
+            [declarations appendFormat:@"\n%@;\n%@ HDDecoderObjectUnionRoundTrip(%@ value);\n",[objectUnion declaration:@"objectUnion"],objectUnion.abstractType,objectUnion.abstractType];
             [declarations appendFormat:@"\n%@;\n%@;\n",[opaqueAtomicPointer declaration:@"opaqueAtomicPointer"],[atomicOpaquePointer declaration:@"atomicOpaquePointer"]];
             [declarations appendFormat:@"\n%@;\n",[keywordObject declaration:@"keywordObject"]];
             [declarations appendFormat:@"\n%@;\n%@;\n",[partialProtocols declaration:@"partialProtocols"],[noisyProtocols declaration:@"noisyProtocols"]];

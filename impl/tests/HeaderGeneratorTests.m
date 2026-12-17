@@ -46,6 +46,14 @@ BOOL HDPrepareOutputDirectory(NSString *path,NSError **error){
 typedef struct HDGeneratorPoint { double x; double y; } HDGeneratorPoint;
 typedef struct HDGeneratorAligned { char prefix; unsigned : 0; int value; } HDGeneratorAligned;
 typedef struct HDGeneratorObjectStorage { id __unsafe_unretained *items; } HDGeneratorObjectStorage;
+typedef struct HDGeneratorUnionPayload { id __unsafe_unretained value; } HDGeneratorUnionPayload;
+typedef union HDGeneratorObjectUnion {
+    NSObject * __unsafe_unretained named;
+    id __unsafe_unretained objects[2];
+    HDGeneratorUnionPayload payload;
+    NSInteger integer;
+    id __unsafe_unretained object;
+} HDGeneratorObjectUnion;
 @protocol HDGeneratorParent
 - (NSInteger)requiredValue;
 @end
@@ -75,6 +83,7 @@ typedef struct HDGeneratorObjectStorage { id __unsafe_unretained *items; } HDGen
     NSObject * __unsafe_unretained *_namedObjectStorage;
     id __unsafe_unretained (*_objectRows)[3];
     HDGeneratorObjectStorage _storage;
+    HDGeneratorObjectUnion _objectUnion;
 }
 @property(nonatomic,copy,getter=displayTitle,setter=renameTitle:) NSString *title;
 @property(nonatomic,weak) NSObject *delegate;
@@ -93,6 +102,7 @@ typedef struct HDGeneratorObjectStorage { id __unsafe_unretained *items; } HDGen
 - (unsigned __int128)wideValue:(__int128)value;
 - (void)readObject:(id __autoreleasing *)object;
 - (void)consumeObjects:(id __unsafe_unretained [3])objects;
+- (HDGeneratorObjectUnion)unionValue:(HDGeneratorObjectUnion)value;
 - (Class)initClass:(NSInteger)value __attribute__((objc_method_family(none)));
 - (Class)__initClass __attribute__((objc_method_family(none)));
 - (Class)initializeFixture;
@@ -114,6 +124,7 @@ typedef struct HDGeneratorObjectStorage { id __unsafe_unretained *items; } HDGen
 - (unsigned __int128)wideValue:(__int128)value{return (unsigned __int128)value;}
 - (void)readObject:(id __autoreleasing *)object{(void)object;}
 - (void)consumeObjects:(id __unsafe_unretained [3])objects{(void)objects;}
+- (HDGeneratorObjectUnion)unionValue:(HDGeneratorObjectUnion)value{return value;}
 - (Class)initClass:(NSInteger)value{(void)value;return NSObject.class;}
 - (Class)__initClass{return NSObject.class;}
 - (Class)initializeFixture{return NSObject.class;}
@@ -317,6 +328,7 @@ int main(int argc,const char *argv[]){
         Check([classHeader containsString:@"id __unsafe_unretained /* ARC ownership unavailable */ *objectStorage;"] && [classHeader containsString:@"- (id __unsafe_unretained /* ARC ownership unavailable */ *)objectStorage;"] && [classHeader containsString:@"- (void)readObject:(id __unsafe_unretained /* ARC ownership unavailable */ *)arg1;"] && [structs containsString:@"id __unsafe_unretained /* ARC ownership unavailable */ *items_0;"],@"The same ownership fallback covers properties, method parameters/results and aggregate fields");
         Check([classHeader containsString:@"- (void * /* invalid array return type */)hd_invalidReturn;"] && [classHeader containsString:@"- (void)hd_invalidArgument:(void * /* invalid void argument type */)arg1;"],@"Invalid runtime method types produce annotated declarable signatures");
         Check([classHeader containsString:@"- (void)consumeObjects:(id __unsafe_unretained /* ARC ownership unavailable */ [3])arg1;"],@"Compiler-emitted object array parameters retain bounds and declarable ARC ownership");
+        Check([classHeader containsString:@"HDUnion_HDGeneratorObjectUnion _objectUnion;"] && [classHeader containsString:@"- (HDUnion_HDGeneratorObjectUnion)unionValue:(HDUnion_HDGeneratorObjectUnion)arg1;"] && [structs containsString:@"id __unsafe_unretained /* ARC ownership unavailable */ object_4;"] && [structs containsString:@"id __unsafe_unretained /* ARC ownership unavailable */ objects_1[2];"] && [structs containsString:@"id __unsafe_unretained /* ARC ownership unavailable */ value_0;"],@"Real union ivar and by-value method preserve their layouts without inferred strong union members");
         Check([classHeader containsString:@"- (Class)initClass:(long long)arg1 __attribute__((objc_method_family(none))) /* ARC method family unavailable */;"] && [classHeader containsString:@"- (Class)__initClass __attribute__((objc_method_family(none))) /* ARC method family unavailable */;"],@"Class-returning init names retain a declarable ARC family fallback even after leading underscores");
         Check([classHeader containsString:@"- (Class)initializeFixture;"] && [classHeader containsString:@"+ (Class)initClass;"],@"Lowercase init continuations and class methods do not acquire an instance-init fallback");
         NSRange primaryEnd=[classHeader rangeOfString:@"\n@end\n"];
@@ -361,6 +373,7 @@ int main(int argc,const char *argv[]){
         Check([warnings containsString:@"Method selector '_Atomic:' has an unrepresentable identifier"] && [warnings containsString:@"Method selector '__attribute__' has an unrepresentable identifier"] && [warnings containsString:@"Property hd_keywordAccessors has an invalid getter"] && [warnings containsString:@"Property hd_keywordAccessors has an invalid setter"],@"Invalid keyword selectors and accessors report concrete diagnostics");
         Check([warnings containsString:@"Object storage pointer encoding omits ARC ownership"],@"Generated headers report unavailable storage ownership instead of implying it was recovered");
         Check([warnings containsString:@"Object array parameter encoding omits ARC ownership"],@"Generated method arrays report unavailable element ownership");
+        Check([warnings containsString:@"Union object field encoding omits ARC ownership"],@"Generated union signatures explain the ownership fallback");
         Check([warnings containsString:@"Method initClass: returns Class with an init-family name"] && [warnings containsString:@"Method __initClass returns Class with an init-family name"],@"Unavailable init-family attributes are reported with their selectors");
         Check([warnings containsString:@"Property getter initDynamicClass returns Class with an init-family name and has no runtime method entry"] && [warnings containsString:@"Property getter __initDynamicClass returns Class with an init-family name and has no runtime method entry"],@"Property-only ARC fallbacks report each missing runtime getter");
         Check([warnings containsString:@"Method selector 'hd-badSelector' has an unrepresentable identifier"] && [warnings containsString:@"Method selector 'hd_missingColon:tail' cannot be represented"] && [warnings containsString:@"exceeds the 256-argument limit"],@"Skipped invalid or oversized selectors report a concrete reason");
