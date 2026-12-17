@@ -65,6 +65,7 @@ static void CheckSystemDiscovery(NSString *root){
     systemRoots=@{@"/System/Library/Frameworks":frameworks,@"/System/Library/PrivateFrameworks":[root stringByAppendingPathComponent:@"MissingPrivate"],@"/usr/lib":[root stringByAppendingPathComponent:@"MissingLibraries"]};
     NSString *framework=Directory(frameworks,@"HeaderDumpDiskFixture.framework");
     Check([@{@"CFBundleExecutable":@"DiskFixtureBinary"} writeToFile:[framework stringByAppendingPathComponent:@"Info.plist"] atomically:YES],@"Write system framework metadata without an on-disk binary");
+    Check(HDExecutableForBundle(framework)==nil && [HDImageNameFromFrameworkPath(framework) isEqualToString:@"DiskFixtureBinary"],@"A cache-only framework still resolves its declared executable name when the bundle name differs");
     Check([Thin(CPU_SUBTYPE_ARM64_ALL,0) writeToFile:[frameworks stringByAppendingPathComponent:@"HeaderDumpDiskFixture.dylib"] atomically:YES],@"Write disk system library fixture");
     NSString *linked=[frameworks stringByAppendingPathComponent:@"Linked.framework"];
     Check(symlink(framework.fileSystemRepresentation,linked.fileSystemRepresentation)==0,@"Create linked system child");

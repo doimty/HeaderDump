@@ -55,6 +55,7 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 | 后台分享归档失败 | 独立 archiveError、空态/footer、目录名/底层原因双语文案 | 切页/切 Tab/其他呈现后返回仍能读取失败，扫描成功不清除、下次归档清除；成功但不可呈现的临时 ZIP 仍清理，仅可见栈顶且无其他呈现时弹错误 | 待设备 |
 | 中文开源说明与非官方声明 | README、MIT LICENSE、模块文档 | 文档与实际行为一致、上游许可随包 | 源码已补；随包证据待 CI |
 | runtime 会话目录创建/容器清理 | mobile worker 创建 .hdump-NNN、mobile collector 完成复制并关闭 fd 后删除临时树 | 创建失败为 HeaderDump/73，收集后清理失败为 74，包含完整路径/底层原因；均 fatal，既有启动/超时/取消错误仍优先 | 源码已补，待 CI/设备 |
+| 显式 cache-only framework target | CLI fallback 复用 HDImageNameFromFrameworkPath，原 Mac inspector 只有 plist 且 executable 名不同样本 | 磁盘文件优先；无磁盘文件时依据有效 CFBundleExecutable 形成 install path，runtime/ipsw 接收相同解析结果，不能按目录名误猜镜像 | 用例/源码已补，待 CI/设备 |
 
 ## 构建证据（一次失败已记录，修复待复验）
 

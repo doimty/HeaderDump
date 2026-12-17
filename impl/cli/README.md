@@ -296,7 +296,10 @@ and properties that use a different getter retain their declarations.
 Device validation is required for Dopamine/RootHide injection and persona support.
 `hdump list system [--json]` lists shared-cache images and system frameworks/libraries,
 including nested frameworks. Name resolution uses this same inventory and requires a full
-path when several images share a name. System directory/read/change and depth/count
+install path when several images match. An explicit `.framework` path first tries
+its on-disk executable, then uses its validated `CFBundleExecutable` name for a
+cache-only install path. A missing plist falls back to the bundle's basename.
+System directory/read/change and depth/count
 errors fail explicitly instead of returning a successful partial inventory; short-name
 resolution preserves those errors, while an explicit system install path can still resolve.
 Missing optional roots and unavailable optional cache APIs retain the disk-inventory fallback.

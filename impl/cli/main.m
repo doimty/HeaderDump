@@ -63,7 +63,7 @@ static NSArray<HDumpImage *> *HDTargetImages(NSString *target,BOOL *cache,NSErro
         NSString *bundle=path;
         path=HDExecutableForBundle(HDHostPath(bundle));
         if(!path && [bundle.pathExtension.lowercaseString isEqualToString:@"framework"])
-            path=[bundle stringByAppendingPathComponent:bundle.lastPathComponent.stringByDeletingPathExtension];
+            path=[bundle stringByAppendingPathComponent:HDImageNameFromFrameworkPath(HDHostPath(bundle))];
         if(!path){if(error)*error=HDError(66,@"Bundle has no readable executable.");return nil;}
     }
     BOOL disk=HDIsMachO(path);uint32_t type=0;
