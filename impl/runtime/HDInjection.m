@@ -16,6 +16,8 @@
 #import <dispatch/dispatch.h>
 
 static atomic_bool hdFinished;
+static char *hdOutputEnvironment,*hdImagesEnvironment,*hdTokenEnvironment;
+static BOOL hdContainerEnvironment;
 static double HDInjectionClock(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return t.tv_sec+t.tv_nsec/1e9;}
 static void HDFinishInjectedDump(NSString *directory,NSString *nonce,NSArray *results,NSError *error) {
     if(atomic_exchange(&hdFinished,true))return;
@@ -82,7 +84,7 @@ static void HDRunInjectedDump(NSString *output,id requests,NSString *nonce,BOOL 
 // Runs asynchronously after the constructor returned. Only an explicit
 // environment or a fresh request for this bundle activates metadata work.
 static void HDPrepareInjectedEntry(void) {
-    const char *out=getenv("HDUMP_OUT");
+    const char *out=hdOutputEnvironment;
     if(!out){
         CFBundleRef main=CFBundleGetMainBundle();CFStringRef identifier=main?CFBundleGetIdentifier(main):NULL;
         if(!identifier || !CFStringGetLength(identifier))return;
@@ -108,17 +110,17 @@ static void HDPrepareInjectedEntry(void) {
         }
         return;
     }
-    const char *images=getenv("HDUMP_IMAGES"),*token=getenv("HDUMP_TOKEN"),*container=getenv("HDUMP_CONTAINER_OUT");
+    const char *images=hdImagesEnvironment,*token=hdTokenEnvironment;
     if(!images || !token)return;
     @autoreleasepool {
-        BOOL containerOut=container && strcmp(container,"1")==0;
+        BOOL containerOut=hdContainerEnvironment;
         size_t imageLength=strnlen(images,128*1024+1);
         NSString *output=strnlen(out,PATH_MAX)<PATH_MAX?[NSString stringWithUTF8String:out]:nil;
         NSString *nonce=strnlen(token,129)<=128?[NSString stringWithUTF8String:token]:nil;
         NSData *json=imageLength<=128*1024?[NSData dataWithBytes:images length:imageLength]:nil;
         id requests=json?[NSJSONSerialization JSONObjectWithData:json options:0 error:nil]:nil;
-        unsetenv("DYLD_INSERT_LIBRARIES");unsetenv("HDUMP_OUT");unsetenv("HDUMP_IMAGES");unsetenv("HDUMP_TOKEN");
-        if(containerOut)unsetenv("HDUMP_CONTAINER_OUT");
+        free(hdOutputEnvironment);free(hdImagesEnvironment);free(hdTokenEnvironment);
+        hdOutputEnvironment=NULL;hdImagesEnvironment=NULL;hdTokenEnvironment=NULL;
         HDRunInjectedDump(output,requests,nonce,containerOut);
     }
 }
@@ -128,7 +130,16 @@ __attribute__((constructor)) static void HDInjectedEntry(void) {
     // class inventory, dlopen or dump on dyld's initializer. A root fallback
     // must still drop credentials before allowing the target's main() to run.
     @autoreleasepool {
-        if(getenv("HDUMP_OUT") && !HDSetMobileCredentials(NULL))_exit(77);
+        const char *out=getenv("HDUMP_OUT");
+        if(out){
+            const char *images=getenv("HDUMP_IMAGES"),*token=getenv("HDUMP_TOKEN"),*container=getenv("HDUMP_CONTAINER_OUT");
+            if(!images || !token || strnlen(out,PATH_MAX)>=PATH_MAX || strnlen(images,128*1024+1)>128*1024 || strnlen(token,129)>128)_exit(65);
+            hdOutputEnvironment=strdup(out);hdImagesEnvironment=strdup(images);hdTokenEnvironment=strdup(token);
+            hdContainerEnvironment=container && strcmp(container,"1")==0;
+            unsetenv("DYLD_INSERT_LIBRARIES");unsetenv("HDUMP_OUT");unsetenv("HDUMP_IMAGES");unsetenv("HDUMP_TOKEN");unsetenv("HDUMP_CONTAINER_OUT");
+            if(!hdOutputEnvironment || !hdImagesEnvironment || !hdTokenEnvironment)_exit(71);
+            if(!HDSetMobileCredentials(NULL))_exit(77);
+        }
         CFBundleRef main=CFBundleGetMainBundle();CFURLRef bundle=main?CFBundleCopyBundleURL(main):NULL;
         BOOL application=NO;
         if(bundle){CFStringRef extension=CFURLCopyPathExtension(bundle);application=extension && CFStringCompare(extension,CFSTR("app"),kCFCompareCaseInsensitive)==kCFCompareEqualTo;if(extension)CFRelease(extension);CFRelease(bundle);}
