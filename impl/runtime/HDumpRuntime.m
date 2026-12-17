@@ -39,10 +39,11 @@ static NSString *HDLoadedImage(NSString *requested) {
     }
     return nil;
 }
-NSArray<NSDictionary *> *HDDumpImages(NSArray<NSDictionary *> *requests,HDProgress progress,NSError **error) {
+static NSArray<NSDictionary *> *HDDumpRequestedImages(NSArray<NSDictionary *> *requests,HDProgress progress,BOOL loadedOnly,BOOL (^shouldContinue)(void),NSError **error) {
     if(![requests isKindOfClass:NSArray.class] || !requests.count || requests.count>4096){if(error)*error=HDError(65,@"Expected 1–4096 image requests.");return nil;}
     NSMutableArray *results=[NSMutableArray array];
     for(id entry in requests){
+        if(shouldContinue && !shouldContinue()){if(error)*error=HDError(124,@"Injected metadata export exceeded its time budget; retry with --image.");return nil;}
         if(![entry isKindOfClass:NSDictionary.class]){if(error)*error=HDError(65,@"Invalid image request object.");return nil;}
         NSDictionary *request=entry;
         @autoreleasepool {
@@ -50,6 +51,7 @@ NSArray<NSDictionary *> *HDDumpImages(NSArray<NSDictionary *> *requests,HDProgre
             if(![path isKindOfClass:NSString.class] || !path.length || ![directory isKindOfClass:NSString.class] || !directory.isAbsolutePath){if(error)*error=HDError(65,@"Invalid image request.");return nil;}
             if(progress)progress(results.count,requests.count,path.lastPathComponent);
             NSString *loaded=HDLoadedImage(path);
+            if(!loaded && loadedOnly){if(error)*error=HDError(69,[NSString stringWithFormat:@"Image is not loaded after application launch: %@. Use --mode ipsw for on-disk images.",path]);return nil;}
             if(!loaded){
                 // Shared-cache install names are rootfs names; on-disk jb images need the host view.
                 NSString *first=nil,*fallback=nil,*host=HDHostPath(path);
@@ -63,10 +65,16 @@ NSArray<NSDictionary *> *HDDumpImages(NSArray<NSDictionary *> *requests,HDProgre
                 loaded=HDLoadedImage(path);
                 if(!loaded){if(error)*error=HDError(69,[NSString stringWithFormat:@"Loaded image not registered with dyld: %@",path]);return nil;}
             }
-            NSDictionary *result=HDGenerateHeaders(loaded,HDHostPath(directory),error);if(!result)return nil;
+            NSDictionary *result=HDGenerateHeadersControlled(loaded,HDHostPath(directory),shouldContinue,error);if(!result)return nil;
             NSMutableDictionary *summary=[result mutableCopy];summary[@"requestedPath"]=path;
             [results addObject:summary];if(progress)progress(results.count,requests.count,path.lastPathComponent);
         }
     }
     return results;
+}
+NSArray<NSDictionary *> *HDDumpImages(NSArray<NSDictionary *> *requests,HDProgress progress,NSError **error) {
+    return HDDumpRequestedImages(requests,progress,NO,nil,error);
+}
+NSArray<NSDictionary *> *HDDumpLoadedImages(NSArray<NSDictionary *> *requests,HDProgress progress,BOOL (^shouldContinue)(void),NSError **error) {
+    return HDDumpRequestedImages(requests,progress,YES,shouldContinue,error);
 }

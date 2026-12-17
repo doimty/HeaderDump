@@ -16,6 +16,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic,strong,readonly) NSMutableSet<NSString *> *classes;
 @property(nonatomic,strong,readonly) NSMutableSet<NSString *> *protocols;
 @property(nonatomic,strong,readonly) NSMutableArray<NSString *> *warnings;
+@property(nonatomic,copy,nullable) BOOL (^shouldContinue)(void);
+- (void)checkpoint;
 - (HDType *)decode:(nullable const char *)encoding;
 - (NSArray<HDType *> *)decodeMethod:(nullable const char *)encoding;
 - (void)warn:(NSString *)message;

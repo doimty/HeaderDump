@@ -49,10 +49,19 @@ Works on encrypted App Store apps because classes are read from the live process
 - App main executable and its frameworks/appex: launch the app suspended with posix_spawn
   (POSIX_SPAWN_START_SUSPENDED, or via FBSystemService/LSApplicationWorkspace openApplication and wait) with env
   DYLD_INSERT_LIBRARIES=<jbroot path of libhdumpruntime.dylib> and HDUMP_OUT=<dir>, HDUMP_IMAGES=<list>;
-  the dylib's constructor waits for the main image to be mapped, dumps every requested image to HDUMP_OUT,
-  writes a done marker + json summary, then exit(0). Under Dopamine the jailbreak's spawn hook honours
+  the dylib's constructor only registers launch observation and queues request preparation; it must not
+  synchronously walk runtime metadata. After UIApplication launch completion/activation has returned
+  through the main queue (or an extension's main run loop first becomes idle), a serial background
+  queue dumps requested already-loaded images to HDUMP_OUT, writes a done marker + json summary,
+  then _exit(0). Never retain/message target Class objects or dlopen unloaded target images while
+  enumerating metadata. This overrides the original constructor-time dump design after Yahel's
+  discover 9.59.1 / iOS15.1.1 startup watchdog 0x8BADF00D report (UIScreen initialize wait).
+  Under Dopamine the jailbreak's spawn hook honours
   DYLD_INSERT_LIBRARIES for root-spawned processes; also support the fallback of a RootHide tweak-style
-  filter is NOT needed. Timeout 30 s in hdump, then kill.
+  filter is NOT needed. Wait for launch <=30 s; injected metadata has a 20 s cooperative budget,
+  checks 32-unit batches and yields after roughly 5 ms of work and has an independent 25 s watchdog. hdump kills an unfinished
+  injected process after 60 s (FrontBoard submission waits separately, worker IPC <=100 s).
+  Local non-injected system exports retain the 30 s metadata watchdog.
 - Header generator (shared): classes with superclass, adopted protocols, ivars (type decoding incl. structs, blocks,
   pointers, bitfields), properties with attributes (nonatomic, copy, weak, readonly, getter=, setter=),
   class/instance methods with decoded type encodings, categories where available, protocols (required/optional,

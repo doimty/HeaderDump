@@ -430,7 +430,7 @@ static BOOL HDRunFrontBoardJob(NSString *bundleID,NSDictionary *job,NSString *ru
         // but FrontBoard debug environments can still carry DYLD_INSERT_LIBRARIES.
         NSString *injected=[HDTweaksDirectory stringByAppendingPathComponent:[HDTweakName stringByAppendingString:@".dylib"]];
         if(!HDLaunchAppViaFBS(bundleID,@{@"DYLD_INSERT_LIBRARIES":injected},&pid,error))return NO;
-        NSString *container=nil,*base=nil;double end=HDClock()+30,exitedAt=0;BOOL finished=NO;
+        NSString *container=nil,*base=nil;double end=HDClock()+60,exitedAt=0;BOOL finished=NO;
         for(;;){
             if(hdSignal)break;
             if(!container)container=HDAppDataContainer(bundleID);
@@ -447,7 +447,7 @@ static BOOL HDRunFrontBoardJob(NSString *bundleID,NSDictionary *job,NSString *ru
         if(pid>0){kill(pid,SIGKILL);pid=0;}
         if(hdSignal || !finished){
             BOOL started=base && [NSFileManager.defaultManager fileExistsAtPath:base];
-            NSString *message=hdSignal?@"Export interrupted.":(started?@"FrontBoard-launched app did not finish within 30 seconds.":[NSString stringWithFormat:@"HeaderDump runtime was not loaded into %@. Enable tweak injection for this app in your jailbreak manager, or use --mode ipsw.",bundleID]);
+            NSString *message=hdSignal?@"Export interrupted.":(started?@"FrontBoard-launched app did not finish launch and metadata export within 60 seconds.":[NSString stringWithFormat:@"HeaderDump runtime was not loaded into %@. Enable tweak injection for this app in your jailbreak manager, or use --mode ipsw.",bundleID]);
             if(error)*error=HDError(hdSignal?128+hdSignal:124,message);return NO;
         }
         // The unprivileged worker collects the container after this reply.
@@ -503,8 +503,9 @@ BOOL HDRequestInjectedJob(int channel,NSUInteger index,NSDictionary *job,NSError
     HDJobRequest request={.index=(uint32_t)index};
     if(!HDJobDigest(job,request.digest,error))return NO;
     if(!HDSocketTransfer(channel,&request,sizeof request,YES,1)){if(error)*error=HDError(hdSignal?128+hdSignal:71,@"Root supervisor request interrupted or disconnected.");return NO;}
-    // FrontBoard may spend 25 s launching before the runtime's 30 s completion window.
-    NSUInteger previous=NSUIntegerMax;double deadline=HDClock()+65;
+    // FrontBoard may spend 25 s submitting launch, then the target waits for
+    // startup before its background metadata budget. Keep IPC outside both.
+    NSUInteger previous=NSUIntegerMax;double deadline=HDClock()+100;
     NSString *container=HDContainerOutput(job);
     for(;;){
         struct pollfd p={.fd=channel,.events=POLLIN};int ready=poll(&p,1,100);
@@ -597,7 +598,7 @@ int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString 
                 pid_t pid=0;BOOL frontboard=[launcher isEqualToString:@"fbs"];int spawnCode=0;
                 if(!frontboard){
                     spawnCode=HDSpawn(HDHostPath(job[@"executable"]),@[],env,YES,-1,&pid,&error);
-                    if(!spawnCode)HDWait(pid,30,-1,nil,&error);
+                    if(!spawnCode)HDWait(pid,60,-1,nil,&error);
                     else launchUnavailable=spawnCode==202 || spawnCode==EPERM || spawnCode==EACCES || spawnCode==ENOEXEC || spawnCode==ENOTSUP;
                 }
                 if((frontboard || spawnCode) && !hdSignal && ![launcher isEqualToString:@"spawn"]){

@@ -76,6 +76,7 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 | 显式 cache-only framework target | CLI fallback 复用 HDImageNameFromFrameworkPath，原 Mac inspector 只有 plist 且 executable 名不同样本 | 磁盘文件优先；无磁盘文件时依据有效 CFBundleExecutable 形成 install path，runtime/ipsw 接收相同解析结果，不能按目录名误猜镜像 | 用例/源码已补，待 CI/设备 |
 
 | 元数据扫描不初始化目标类 | 类清单仅存 NSValue 裸指针，Class 局部/参数显式 unsafe，原 Mac generator 的真实未初始化类计数与生成文件检查 | 导出前后目标 +initialize 计数均零且声明仍产出；小红书/UIScreen 样本不再因 retain 类触发主线程初始化等待 | 已接入真机 watchdog 原因修复，源码静态复核，Mac 用例未执行，待 CI/设备 |
+| 注入启动完成后后台导出 | HDInjectionScheduler 的通知/主队列返回/扩展 idle 门控，HDInjection 异步准备、loaded-only 导出、分片预算/独立 watchdog；Mac scheduler 三场景与 generator 预算用例 | constructor/启动通知栈不 dump，后台恰一次且主线程继续响应；不主动初始化 UIKit 或加载新 target 镜像，20s 协作/25s 独立/启动30s/CLI60s/IPC100s 超时状态正确，discover 9.59.1 原场景不再 0x8BADF00D；对应 deb/检查报告与设备复验 | 真实崩溃已记录并接入修复/回归；仅静态复核，新原生用例未执行，待 CI/设备 |
 
 ## 构建证据（历史失败与后续接续记录）
 

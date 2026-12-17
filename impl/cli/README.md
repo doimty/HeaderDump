@@ -99,8 +99,12 @@ or discovery/write error; an in-progress filesystem API must return first.
 The help command checks its stderr output as well and returns 74 if it cannot be written.
 Dump completion also checks the stderr protocol stream. Failed status writes return
 74 while retaining generated files; an ERR cannot be delivered through a broken stream.
-Child stdout and injected targets' stderr are suppressed. Runtime jobs are killed after
-30 seconds; ipsw has a 300-second limit. Cancellation returns 128 + signal and
+Child stdout and injected targets' stderr are suppressed. Injected targets wait up
+to 30 seconds for app launch (extensions wait for their main run loop), then dump
+on a serial utility queue with a 20-second cooperative metadata budget and a
+25-second independent watchdog. The supervisor kills an unfinished injected target
+after 60 seconds; FrontBoard has its separate launch submission wait, and worker
+IPC permits 100 seconds. ipsw has a 300-second limit. Cancellation returns 128 + signal and
 timeout returns 124. ipsw stderr is drained through a private pipe with a 32 KiB retained prefix. On
 failure, a bounded, single-line diagnostic (without ANSI colour escapes) is included
 inside hdump's ERR message; helper output never becomes independent protocol records.
@@ -357,3 +361,16 @@ category names, category-only properties, block/function signatures or Swift-onl
 classes; unavailable information is recorded as comments/warnings. Generated
 headers referencing private superclasses or external category owners require
 those declaring headers. ipsw must support `class-dump --headers --output --arch`.
+
+Injected metadata never runs synchronously from the dyld constructor. The constructor
+registers launch/active notifications without messaging UIApplication/UIScreen and
+queues request preparation; root fallback drops to mobile before app main runs.
+Launch completion returns through the main queue before metadata starts in the
+background. Target Class objects are held only as inert pointers, not retained in
+Foundation collections. The generator checks the injected deadline between metadata
+units and checks batches every 32 units and yields after roughly 5 ms of work. Target-side export inspects loaded images only;
+unloaded images fail clearly with a suggestion to use ipsw rather than dlopen and
+run more target initializers. The app actually launches and is terminated when the
+export finishes. This fixes the observed construction-time UIScreen initialize
+wait structurally; the discover 9.59.1 / iOS15.1.1 case still needs the new deb's
+build evidence and device retest.

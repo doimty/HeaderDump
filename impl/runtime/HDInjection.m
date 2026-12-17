@@ -1,5 +1,6 @@
 #import "HDumpRuntime.h"
 #import "HDumpFiles.h"
+#import "HDInjectionScheduler.h"
 #import <CoreFoundation/CoreFoundation.h>
 #import <mach-o/dyld.h>
 #import <roothide.h>
@@ -9,10 +10,32 @@
 #include <limits.h>
 #include <math.h>
 #include <sys/stat.h>
+#include <stdatomic.h>
+#include <stdbool.h>
+#include <time.h>
+#import <dispatch/dispatch.h>
+
+static atomic_bool hdFinished;
+static double HDInjectionClock(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return t.tv_sec+t.tv_nsec/1e9;}
+static void HDFinishInjectedDump(NSString *directory,NSString *nonce,NSArray *results,NSError *error) {
+    if(atomic_exchange(&hdFinished,true))return;
+    NSInteger failureCode=[error.domain isEqualToString:@"HeaderDump"] && error.code>0 && error.code<256?error.code:70;
+    NSDictionary *summary=@{@"ok":@(results!=nil),@"token":nonce,@"images":results?:@[],@"error":error.localizedDescription?:@"",@"errorCode":results?@0:@(failureCode)};
+    NSData *encoded=[NSJSONSerialization dataWithJSONObject:summary options:NSJSONWritingPrettyPrinted|NSJSONWritingSortedKeys error:&error];
+    if(!encoded || encoded.length>HD_JSON_SUMMARY_LIMIT){
+        error=error?:HDError(65,@"Injected header manifest exceeds the 64 MiB summary limit; retry with --image to export fewer images.");
+        failureCode=[error.domain isEqualToString:@"HeaderDump"] && error.code>0 && error.code<256?error.code:70;
+        results=nil;summary=@{@"ok":@NO,@"token":nonce,@"images":@[],@"error":error.localizedDescription?:@"Cannot encode injected summary.",@"errorCode":@(failureCode)};
+        encoded=[NSJSONSerialization dataWithJSONObject:summary options:NSJSONWritingSortedKeys error:nil];
+    }
+    BOOL wrote=encoded && [encoded writeToFile:[directory stringByAppendingPathComponent:@"summary.json"] options:NSDataWritingAtomic error:nil];
+    if(wrote)wrote=HDWriteJSON(@{@"token":nonce,@"ok":@(results!=nil)},[directory stringByAppendingPathComponent:@"done.json"],NULL);
+    _exit(wrote && results?0:70);
+}
 
 static void HDRunInjectedDump(NSString *output,id requests,NSString *nonce,BOOL containerOut) {
     NSString *directory=output?HDHostPath(output):nil;
-    NSError *error=nil;NSArray *results=nil;
+    NSError *error=nil;
     if(!directory.isAbsolutePath || !nonce.length || ![requests isKindOfClass:NSArray.class] || [requests count]==0 || [requests count]>4096 || !HDSetMobileCredentials(&error))_exit(65);
     NSString *base=nil;NSMutableArray *remapped=containerOut?[NSMutableArray array]:nil;
     if(containerOut){
@@ -31,30 +54,34 @@ static void HDRunInjectedDump(NSString *output,id requests,NSString *nonce,BOOL 
         if(![HDRealPath(HDHostPath(request[@"output"])) hasPrefix:root])_exit(65);
     }
     if(containerOut)requests=remapped;
-    // dyld maps the main image before dependent initializers. Check it explicitly; never run app main().
-    const char *mainImage=_dyld_get_image_name(0);
-    if(!mainImage || !*mainImage)error=HDError(69,@"dyld has not registered the main executable.");
-    if(!error){@try{results=HDDumpImages(requests,^(NSUInteger done,NSUInteger total,NSString *item){
-        HDWriteJSON(@{@"done":@(done),@"total":@(total),@"item":item},[directory stringByAppendingPathComponent:@"progress.json"],NULL);
-    },&error);}@catch(NSException *exception){error=HDError(70,exception.reason);}}
-    NSInteger failureCode=[error.domain isEqualToString:@"HeaderDump"] && error.code>0 && error.code<256?error.code:70;
-    NSDictionary *summary=@{@"ok":@(results!=nil),@"token":nonce,@"images":results?:@[],@"error":error.localizedDescription?:@"",@"errorCode":results?@0:@(failureCode)};
-    NSData *encoded=[NSJSONSerialization dataWithJSONObject:summary options:NSJSONWritingPrettyPrinted|NSJSONWritingSortedKeys error:&error];
-    if(!encoded || encoded.length>HD_JSON_SUMMARY_LIMIT){
-        error=error?:HDError(65,@"Injected header manifest exceeds the 64 MiB summary limit; retry with --image to export fewer images.");
-        failureCode=[error.domain isEqualToString:@"HeaderDump"] && error.code>0 && error.code<256?error.code:70;
-        results=nil;summary=@{@"ok":@NO,@"token":nonce,@"images":@[],@"error":error.localizedDescription?:@"Cannot encode injected summary.",@"errorCode":@(failureCode)};
-        encoded=[NSJSONSerialization dataWithJSONObject:summary options:NSJSONWritingSortedKeys error:nil];
-    }
-    BOOL wrote=encoded && [encoded writeToFile:[directory stringByAppendingPathComponent:@"summary.json"] options:NSDataWritingAtomic error:nil];
-    if(wrote)wrote=HDWriteJSON(@{@"token":nonce,@"ok":@(results!=nil)},[directory stringByAppendingPathComponent:@"done.json"],NULL);
-    // Keep the failure transport at 70 so the worker reads the validated marker
-    // for its detailed errorCode. Avoid target atexit handlers after atomic I/O.
-    _exit(wrote && results?0:70);
+    NSArray *plan=[requests copy];NSString *session=[directory copy];
+    // This timer is independent of the metadata queue: a runtime API that never
+    // returns must not strand the app. The supervisor remains the final backstop.
+    dispatch_queue_t timerQueue=dispatch_queue_create("com.doimty.headerdump.deadline",DISPATCH_QUEUE_SERIAL);
+    dispatch_source_t watchdog=dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER,0,0,timerQueue);
+    if(!watchdog){HDFinishInjectedDump(session,nonce,nil,HDError(71,@"Cannot create injected export deadline monitor."));return;}
+    __block BOOL metadataStarted=NO;
+    dispatch_source_set_event_handler(watchdog, ^{
+        HDFinishInjectedDump(session,nonce,nil,HDError(124,metadataStarted?@"Injected metadata export exceeded 25 seconds; retry with --image.":@"Application did not complete launch within 30 seconds."));
+    });
+    dispatch_source_set_timer(watchdog,dispatch_time(DISPATCH_TIME_NOW,30*NSEC_PER_SEC),DISPATCH_TIME_FOREVER,NSEC_PER_SEC/10);
+    dispatch_resume(watchdog);
+    HDAfterInjectionLaunch(^{@autoreleasepool {
+        // Serialize timer reconfiguration; no main-thread work is performed.
+        dispatch_sync(timerQueue, ^{metadataStarted=YES;dispatch_source_set_timer(watchdog,dispatch_time(DISPATCH_TIME_NOW,25*NSEC_PER_SEC),DISPATCH_TIME_FOREVER,NSEC_PER_SEC/10);});
+        double deadline=HDInjectionClock()+20;
+        NSError *failure=nil;NSArray *summaries=nil;
+        @try{summaries=HDDumpLoadedImages(plan,^(NSUInteger done,NSUInteger total,NSString *item){
+            HDWriteJSON(@{@"done":@(done),@"total":@(total),@"item":item},[session stringByAppendingPathComponent:@"progress.json"],NULL);
+        },^BOOL{return !atomic_load(&hdFinished) && HDInjectionClock()<deadline;},&failure);}
+        @catch(NSException *exception){failure=HDError(70,exception.reason);}
+        HDFinishInjectedDump(session,nonce,summaries,failure);
+    }});
 }
 
-// Only an explicit environment or a fresh request for this bundle activates the library.
-__attribute__((constructor)) static void HDInjectedEntry(void) {
+// Runs asynchronously after the constructor returned. Only an explicit
+// environment or a fresh request for this bundle activates metadata work.
+static void HDPrepareInjectedEntry(void) {
     const char *out=getenv("HDUMP_OUT");
     if(!out){
         CFBundleRef main=CFBundleGetMainBundle();CFStringRef identifier=main?CFBundleGetIdentifier(main):NULL;
@@ -93,5 +120,19 @@ __attribute__((constructor)) static void HDInjectedEntry(void) {
         unsetenv("DYLD_INSERT_LIBRARIES");unsetenv("HDUMP_OUT");unsetenv("HDUMP_IMAGES");unsetenv("HDUMP_TOKEN");
         if(containerOut)unsetenv("HDUMP_CONTAINER_OUT");
         HDRunInjectedDump(output,requests,nonce,containerOut);
+    }
+}
+
+__attribute__((constructor)) static void HDInjectedEntry(void) {
+    // Observe before app main(), but perform no filesystem walk, JSON decoding,
+    // class inventory, dlopen or dump on dyld's initializer. A root fallback
+    // must still drop credentials before allowing the target's main() to run.
+    @autoreleasepool {
+        if(getenv("HDUMP_OUT") && !HDSetMobileCredentials(NULL))_exit(77);
+        CFBundleRef main=CFBundleGetMainBundle();CFURLRef bundle=main?CFBundleCopyBundleURL(main):NULL;
+        BOOL application=NO;
+        if(bundle){CFStringRef extension=CFURLCopyPathExtension(bundle);application=extension && CFStringCompare(extension,CFSTR("app"),kCFCompareCaseInsensitive)==kCFCompareEqualTo;if(extension)CFRelease(extension);CFRelease(bundle);}
+        HDObserveInjectionLaunch(application);
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0), ^{@autoreleasepool {HDPrepareInjectedEntry();}});
     }
 }

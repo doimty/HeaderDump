@@ -60,6 +60,12 @@ env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
   -framework Foundation -o "$work/check-frontboard"
 "$work/check-frontboard"
 env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
+  -I"$impl/runtime" "$impl/tests/InjectionSchedulerTests.m" "$impl/runtime/HDInjectionScheduler.m" \
+  -framework Foundation -o "$work/check-injection-scheduler"
+for scenario in application late extension; do
+  "$work/check-injection-scheduler" "$scenario"
+done
+env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
   -Dgeteuid=HDTestGetEUID \
   -I"$impl/tests/host" -I"$impl/cli" "$impl/tests/JSONFileTests.m" "$impl/cli/HDumpFiles.m" \
   -framework Foundation -lz -o "$work/check-json"

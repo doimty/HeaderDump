@@ -32,6 +32,8 @@ dpkg -i /path/to/com.doimty.headerdump_0.1.0_iphoneos-arm64e.deb
 
 运行时模式生成类、父类、协议、ivar、属性、类/实例方法及 `<image>-Structs.h`。Swift-only 类跳过并记录；category 名称仅在实现符号可恢复时保留，否则使用恢复分组。runtime 本身不提供 block/函数完整签名或已经剥离的 category 信息，头文件中会保留注释/警告。Apple libobjc 的公开 API 不返回协议 optional 属性表；可取得的 getter/setter 会作为 `@optional` 方法保留，无法据此还原属性的全部修饰符。私有父类或外部 category 的声明仍需相应依赖头文件。
 
+应用注入入口只登记任务，等应用启动完成通知返回主队列后，才在独立后台队列读取已加载映像；扩展等到主 run loop 首次空闲。生成器用不持有对象的类指针，避免读取元数据时触发目标 `+initialize`，每 32 个元数据单元检查分片、累计约 5ms 后让出后台线程。尚未加载的框架会明确报错，建议选择已经加载的单一映像或使用 ipsw。导出过程会实际启动并在结束时终止目标应用，请先保存应用内工作。此调整针对小红书 discover 9.59.1 在 iOS15.1.1 上的启动 watchdog 崩溃；对应新 deb 与设备复验仍待完成。
+
 category 属性被 runtime 合并进主类时，其已有 getter 声明与属性一起保留在主接口，category 来源写入注释。返回 `Class` 的实例 `init…` 方法需要 ARC method family 回退；导出声明附带 `objc_method_family(none)`、原因注释和警告。这类属性只有 `@dynamic` 元数据、没有 getter 方法条目时，会依据属性补出必要的 getter 声明。协议仅有属性、缺少 getter 方法描述时也作同样回退，并保留 required/optional 范围；原始 method family 属性无法从 runtime 恢复。
 
 对象属性的 setter 方法编码通常只剩 `id`，属性本身仍可能保留 `NSString *` 等类型。有效的可写对象属性会声明自己的 setter，导出头不再重复输出类型冲突的独立方法；被省略或只读的属性不影响独立方法保留。
@@ -95,7 +97,7 @@ OK /var/mobile/Documents/HeaderDump/Example-runtime
 
 文本或 JSON 列表接入 `head` 等提前关闭的管道时，`EPIPE` 安静退出 0；其他写入失败仍报错。列表收到 SIGINT/SIGTERM 时，枚举调用返回后、逐项准备/输出及最终收尾都会检查中断，返回 130/143 和 `ERR List interrupted.`，同时发生的管道关闭不会覆盖该状态。版本、帮助和导出完成状态的写入失败保持非零退出。
 
-CLI 安装为 root:wheel、4755，仅允许 root/mobile 调用。root supervisor 管理启动和必要的实验性解密；输出 worker 永久降到 mobile:mobile 后生成文件、运行 ipsw 和收集容器结果，避免以 root 写任意导出路径。本地运行时元数据和每个注入任务的完成窗口为 30 秒；FrontBoard 另有启动等待，ipsw 每镜像最多 300 秒。元数据完成后的 summary/ZIP 收尾另有 300 秒限制。
+CLI 安装为 root:wheel、4755，仅允许 root/mobile 调用。root supervisor 管理启动和必要的实验性解密；输出 worker 永久降到 mobile:mobile 后生成文件、运行 ipsw 和收集容器结果，避免以 root 写任意导出路径。本地运行时元数据窗口为 30 秒；注入进程等待启动最多 30 秒，后台元数据有 20 秒协作预算和 25 秒独立超时，CLI 在 60 秒后兜底回收（FrontBoard 另有提交等待，worker IPC 上限 100 秒）。超时为 124，已有输出保留。ipsw 每镜像最多 300 秒，元数据完成后的 summary/ZIP 收尾另有 300 秒限制。
 
 ## 运行时回退与实验性解密
 
@@ -113,7 +115,7 @@ hdump dump --mode ipsw com.example.app --decrypt -o /var/mobile/Documents/Header
 
 工作流 **`headerdump-roothide`** 使用 `mac_mini_m2`、Xcode **16.4**、Apple clang/swiftc 及 Homebrew `ldid dpkg go`，不依赖 Theos。`feat/v0.1` 和 main 的 push 可触发构建，前提是 Codemagic 项目和仓库 webhook 已连接；也可在 Codemagic 手动选择此分支与 workflow。
 
-流程依次获取固定 RootHide 依赖、运行 Mac 主机上的类型解码/Mach-O/ZIP/头文件生成/supervisor/FrontBoard 假服务/JSON 七类回归检查、交叉编译固定 `blacktop/ipsw v3.1.600`、构建 app/CLI/runtime 并打包。FrontBoard 假服务覆盖真实启动函数的失败收尾，不启动 iOS 应用。`out/host-checks.txt` 归档对应源码 SHA、Mac clang 版本和回归输出，失败仍保留日志。helper 同时固定 commit，并应用精确架构匹配、iOS framework 路径、SDK 隔离和头文件写入错误传播四处补丁，随包记录来源。arm64e ObjC 使用 `-fno-ptrauth-objc-class-ro`，Swift importer 传入相同选项。CLI/app/runtime 带 arm64 + arm64e；Go helper 为 iOS arm64。
+流程依次获取固定 RootHide 依赖、运行 Mac 主机上的类型解码/Mach-O/ZIP/头文件生成/supervisor/FrontBoard 假服务/启动调度/JSON 八类回归检查、交叉编译固定 `blacktop/ipsw v3.1.600`、构建 app/CLI/runtime 并打包。FrontBoard 假服务覆盖真实启动函数的失败收尾，不启动 iOS 应用。`out/host-checks.txt` 归档对应源码 SHA、Mac clang 版本和回归输出，失败仍保留日志。helper 同时固定 commit，并应用精确架构匹配、iOS framework 路径、SDK 隔离和头文件写入错误传播四处补丁，随包记录来源。arm64e ObjC 使用 `-fno-ptrauth-objc-class-ro`，Swift importer 传入相同选项。CLI/app/runtime 带 arm64 + arm64e；Go helper 为 iOS arm64。
 
 产物为 `out/com.doimty.headerdump_0.1.0_iphoneos-arm64e.deb`。**Check package** 拆分每个架构检查签名权限、RootHide 链接、iOS 平台/最低版本、包信息与资源，不执行 iOS 二进制；包内 `usr/share/doc/com.doimty.headerdump/build-info.json` 记录源码 commit、工作区状态及工具版本，CI 要求与当前干净提交一致。ipsw 的 `UPSTREAM` 另带本地构建脚本、补丁与签名输入的 SHA-256 指纹，缓存复用和包检查都要求与当前源码一致。`out/package-check.json` 保存这些来源信息、逐架构结果和 deb SHA-256。CI 通过不能替代安装、注入、导出内容及 UI 真机验收。
 

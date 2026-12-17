@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 BOOL HDIdentifier(NSString *s) {
     if(!s.length || s.length>1024)return NO;
@@ -80,10 +81,24 @@ NSString *HDDemangle(NSString *name) {
 @property(nonatomic,strong,readwrite) NSMutableSet<NSString *> *classes;
 @property(nonatomic,strong,readwrite) NSMutableSet<NSString *> *protocols;
 @property(nonatomic,strong,readwrite) NSMutableArray<NSString *> *warnings;
+@property(nonatomic) NSUInteger metadataUnits;
+@property(nonatomic) double lastMetadataYield;
 @end
 @implementation HDTypeDecoder
 - (instancetype)init {
     if((self=[super init])){_definitions=[NSMutableDictionary dictionary];_layouts=[NSMutableDictionary dictionary];_tags=[NSMutableDictionary dictionary];_order=[NSMutableArray array];_classes=[NSMutableSet set];_protocols=[NSMutableSet set];_warnings=[NSMutableArray array];}return self;
+}
+- (void)checkpoint {
+    if(!self.shouldContinue)return;
+    if(!self.shouldContinue())@throw [NSException exceptionWithName:@"HDMetadataDeadline" reason:@"Injected metadata export exceeded its time budget; retry with --image." userInfo:nil];
+    // Check each 32-unit batch and yield after about 5 ms of work. Counting
+    // every fast runtime query as a separate sleep would exhaust large apps'
+    // budget just scanning external category tables. Only this worker sleeps.
+    if(++self.metadataUnits%32==0){
+        struct timespec now;clock_gettime(CLOCK_MONOTONIC,&now);double time=now.tv_sec+now.tv_nsec/1e9;
+        if(!self.lastMetadataYield)self.lastMetadataYield=time;
+        if(time-self.lastMetadataYield>=0.005){struct timespec delay={.tv_nsec=1000000};nanosleep(&delay,NULL);self.lastMetadataYield=time;}
+    }
 }
 - (void)warn:(NSString *)message {
     // A shared limitation can recur for every ivar/property/accessor in an
@@ -111,6 +126,7 @@ NSString *HDDemangle(NSString *name) {
     return value;
 }
 - (HDType *)parse:(const char **)cursor end:(const char *)end depth:(NSUInteger)depth fieldValue:(BOOL)fieldValue {
+    [self checkpoint];
     HDType *t=[HDType new];
     if(depth>64 || *cursor>=end){[self warn:@"Truncated encoding or recursion limit; represented as void *. "];return t;}
     BOOL isConst=NO,isComplex=NO;
@@ -366,6 +382,7 @@ NSString *HDDemangle(NSString *name) {
     // A worklist visits each aggregate once without recursive stack growth,
     // even when metadata definitions have cycles or arrive in separate encodings.
     while(pending.count){
+        [self checkpoint];
         NSString *tag=pending.lastObject;[pending removeLastObject];
         for(NSDictionary *field in self.definitions[tag]){
             HDType *type=field[@"type"];
@@ -394,6 +411,7 @@ NSString *HDDemangle(NSString *name) {
     return [self valueDependency:type requireComplete:YES];
 }
 - (void)emitAggregate:(NSString *)tag output:(NSMutableString *)out visiting:(NSMutableSet *)visiting emitted:(NSMutableSet *)emitted depth:(NSUInteger)depth {
+    [self checkpoint];
     if([emitted containsObject:tag] || !self.definitions[tag])return;
     [visiting addObject:tag];NSMutableArray *declarations=[NSMutableArray array];
     for(NSDictionary *field in self.definitions[tag]){

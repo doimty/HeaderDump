@@ -31,6 +31,7 @@ static BOOL HDNeedsInitFamilyFallback(NSString *selector,HDType *result,BOOL ins
     return strncmp(name,"init",4)==0 && !(name[4]>='a' && name[4]<='z');
 }
 static NSString *HDProperty(objc_property_t property,HDTypeDecoder *decoder,BOOL classProperty,NSMutableSet<NSString *> *seen,NSString *owner,NSMutableDictionary<NSString *,NSString *> *getters,NSMutableSet<NSString *> *setters) {
+    [decoder checkpoint];
     NSString *name=HDString(property_getName(property));
     if(!HDDeclarationIdentifier(name)){[decoder warn:[NSString stringWithFormat:@"Property name '%@' is not a declaration identifier; skipped.",HDComment(name)]];return @"";}
     // Categories merge their property tables into the class without removing
@@ -115,6 +116,7 @@ static NSString *HDProperty(objc_property_t property,HDTypeDecoder *decoder,BOOL
     return line;
 }
 static NSString *HDMethod(SEL sel,const char *encoding,Method method,BOOL instance,HDTypeDecoder *decoder) {
+    [decoder checkpoint];
     NSString *selector=HDString(sel_getName(sel));
     // Compiler-generated ivar ctor/dtor; never declared in headers, not worth a warning.
     if([selector isEqualToString:@".cxx_destruct"] || [selector isEqualToString:@".cxx_construct"])return @"";
@@ -181,6 +183,7 @@ static NSString *HDExternalCategories(Class __unsafe_unretained cls,NSString *im
         if(count>65536)[decoder warn:[NSString stringWithFormat:@"Category method scan for %@ exceeds 65536 entries; remaining methods were omitted.",name]];
         NSMutableSet *seen=[NSMutableSet set];
         for(unsigned i=0;methods && i<MIN(count,65536u);i++){
+            [decoder checkpoint];
             const void *address=(const void *)method_getImplementation(methods[i]);
 #if __has_feature(ptrauth_calls)
             address=ptrauth_strip(address,ptrauth_key_function_pointer);
@@ -215,6 +218,7 @@ static NSArray<NSString *> *HDAdoptions(Protocol *__unsafe_unretained *protocols
 }
 static NSString *HDAdoptString(NSArray *names){return names.count?[NSString stringWithFormat:@" <%@>",[names componentsJoinedByString:@", "]]:@"";}
 static void HDCollectProtocol(Protocol *p,NSMutableDictionary *all,NSUInteger depth,HDTypeDecoder *decoder) {
+    [decoder checkpoint];
     if(!p)return;NSString *name=HDString(protocol_getName(p));
     if(!HDDeclarationIdentifier(name)){[decoder warn:[NSString stringWithFormat:@"Protocol name '%@' is not a declaration identifier; skipped.",HDComment(name)]];return;}
     if(all[name])return;
@@ -315,6 +319,7 @@ static NSString *HDClassHeader(Class __unsafe_unretained cls,HDTypeDecoder *deco
     if(count>65536)[decoder warn:[NSString stringWithFormat:@"Class %@ has more than 65536 ivars; remaining ivars were omitted.",name]];
     if(ivars && count)[out appendString:@"{\n@protected\n"];
     for(unsigned i=0;ivars && i<MIN(count,65536u);i++){
+        [decoder checkpoint];
         NSString *ivar=HDString(ivar_getName(ivars[i]));
         if(!HDDeclarationIdentifier(ivar)){[decoder warn:[NSString stringWithFormat:@"Ivar name '%@' is not a declaration identifier; skipped.",HDComment(ivar)]];continue;}
         HDType *type=[decoder decode:ivar_getTypeEncoding(ivars[i])];
@@ -349,6 +354,7 @@ static NSString *HDClassHeader(Class __unsafe_unretained cls,HDTypeDecoder *deco
         NSMutableSet *seen=[NSMutableSet set];
         for(unsigned i=0;methods && i<MIN(count,65536u);i++){
             NSString *selector=HDString(sel_getName(method_getName(methods[i])));if([seen containsObject:selector])continue;[seen addObject:selector];
+            [decoder checkpoint];
             if([propertySetters[metaclass] containsObject:selector])continue;
             NSString *line=HDMethod(method_getName(methods[i]),NULL,methods[i],!metaclass,decoder);
             NSString *category=HDCategory(methods[i],name);
@@ -377,10 +383,11 @@ static NSString *HDClassHeader(Class __unsafe_unretained cls,HDTypeDecoder *deco
     }
     return out;
 }
-NSDictionary *HDGenerateHeaders(NSString *image,NSString *directory,NSError **error) {
+static NSDictionary *HDGenerateHeadersBody(NSString *image,NSString *directory,HDTypeDecoder *decoder,NSError **error) {
+    [decoder checkpoint];
     if(getuid()!=HD_MOBILE_UID || geteuid()!=HD_MOBILE_UID || getgid()!=HD_MOBILE_GID || getegid()!=HD_MOBILE_GID){if(error)*error=HDError(77,@"Header generation requires mobile:mobile credentials.");return nil;}
     if(!HDPrepareOutputDirectory(directory,error))return nil;
-    HDTypeDecoder *decoder=[HDTypeDecoder new];NSMutableDictionary *bodies=[NSMutableDictionary dictionary],*protocols=[NSMutableDictionary dictionary];
+    NSMutableDictionary *bodies=[NSMutableDictionary dictionary],*protocols=[NSMutableDictionary dictionary];
     // Class objects are runtime-owned. Retaining one through ARC or a Foundation
     // container can send +retain and enter its +initialize (UIKit may wait for
     // the main thread). Keep only inert pointers and use runtime C APIs below.
@@ -388,6 +395,7 @@ NSDictionary *HDGenerateHeaders(NSString *image,NSString *directory,NSError **er
     unsigned count=0;const char **names=objc_copyClassNamesForImage(image.UTF8String,&count);
     if(count>1000000)[decoder warn:@"Image class inventory exceeds 1000000 entries; remaining classes were omitted."];
     for(unsigned i=0;names && i<MIN(count,1000000u);i++){
+        [decoder checkpoint];
         NSString *name=HDString(names[i]);
         if(!HDDeclarationIdentifier(name)||[name hasPrefix:@"_Tt"]||[name hasPrefix:@"$s"]){
             [skipped addObject:HDDemangle(name)?:name];
@@ -399,24 +407,27 @@ NSDictionary *HDGenerateHeaders(NSString *image,NSString *directory,NSError **er
     NSSet *local=[NSSet setWithArray:classes.allKeys];
     for(NSString *name in [classes.allKeys sortedArrayUsingSelector:@selector(compare:)]){
         @autoreleasepool {@try{
+            [decoder checkpoint];
             Class __unsafe_unretained cls=(__bridge Class)[classes[name] pointerValue];
             bodies[[name stringByAppendingString:@".h"]]=HDClassHeader(cls,decoder,protocols,local);
-        }@catch(NSException *exception){[skipped addObject:name];[decoder warn:HDComment(exception.reason?:@"Class metadata exception.")];}}
+        }@catch(NSException *exception){if([exception.name isEqualToString:@"HDMetadataDeadline"])@throw;[skipped addObject:name];[decoder warn:HDComment(exception.reason?:@"Class metadata exception.")];}}
     }
     unsigned externalCount=0;Class __unsafe_unretained *external=objc_copyClassList(&externalCount);
     if(externalCount>1000000)[decoder warn:@"Global class inventory exceeds 1000000 entries; the category scan was truncated."];
     for(unsigned i=0;external && i<MIN(externalCount,1000000u);i++){
+        [decoder checkpoint];
         NSString *name=HDString(class_getName(external[i]));if([local containsObject:name])continue;
         @autoreleasepool {@try{
             NSString *body=HDExternalCategories(external[i],image,decoder);
             if(body)bodies[[name stringByAppendingString:@"+Categories.h"]]=body;
-        }@catch(NSException *exception){[decoder warn:HDComment(exception.reason?:@"Category metadata exception.")];}}
+        }@catch(NSException *exception){if([exception.name isEqualToString:@"HDMetadataDeadline"])@throw;[decoder warn:HDComment(exception.reason?:@"Category metadata exception.")];}}
     }
     free(external);
     // Adopted protocols plus protocols physically residing in this image, where dladdr can attribute them.
     Protocol *__unsafe_unretained *all=objc_copyProtocolList(&count);
     if(count>1000000)[decoder warn:@"Global protocol inventory exceeds 1000000 entries; the image protocol scan was truncated."];
     for(unsigned i=0;all && i<MIN(count,1000000u);i++){
+        [decoder checkpoint];
         Dl_info info={0};if(dladdr((__bridge const void *)all[i],&info) && [HDString(info.dli_fname) isEqualToString:image])HDCollectProtocol(all[i],protocols,0,decoder);
     }free(all);
     // Types can refer to unadopted protocols. Resolve those too, to a bounded fixed point.
@@ -427,6 +438,7 @@ NSDictionary *HDGenerateHeaders(NSString *image,NSString *directory,NSError **er
         for(NSString *name in [pending.allObjects sortedArrayUsingSelector:@selector(compare:)]){
             @try{bodies[[name stringByAppendingString:@"-Protocol.h"]]=HDProtocolHeader(protocols[name],decoder);}
             @catch(NSException *exception){
+                if([exception.name isEqualToString:@"HDMetadataDeadline"])@throw;
                 if(error)*error=HDError(70,[NSString stringWithFormat:@"Cannot generate required protocol %@: %@",name,HDComment(exception.reason?:@"Metadata exception")]);return nil;
             }
             [processed addObject:name];
@@ -452,10 +464,22 @@ NSDictionary *HDGenerateHeaders(NSString *image,NSString *directory,NSError **er
     NSMutableString *preamble=[NSMutableString stringWithFormat:@"// HeaderDump %s — %@\n// Runtime metadata: category properties may be merged; private superclasses need their headers.\n#pragma once\n#import \"%@\"\n",HD_VERSION,HDComment(image),structs];
     for(NSString *name in [protocols.allKeys sortedArrayUsingSelector:@selector(compare:)])[preamble appendFormat:@"@protocol %@;\n",name];
     for(NSString *file in [bodies.allKeys sortedArrayUsingSelector:@selector(compare:)]){
+        [decoder checkpoint];
         NSString *text=[preamble stringByAppendingString:bodies[file]];
         if(!HDWriteGeneratedHeader(text,file,directory,error))return nil;
     }
     if(!HDWriteGeneratedHeader(decoder.structureHeader,structs,directory,error))return nil;
     NSMutableArray *files=[[bodies.allKeys sortedArrayUsingSelector:@selector(compare:)] mutableCopy];[files addObject:structs];
     return @{@"image":image,@"classes":@(classes.count),@"protocols":@(processed.count),@"headers":@(files.count),@"files":files,@"skippedSwiftOrInvalid":skipped,@"warnings":[NSOrderedSet orderedSetWithArray:decoder.warnings].array};
+}
+NSDictionary *HDGenerateHeadersControlled(NSString *image,NSString *directory,BOOL (^shouldContinue)(void),NSError **error) {
+    HDTypeDecoder *decoder=[HDTypeDecoder new];decoder.shouldContinue=shouldContinue;
+    @try{return HDGenerateHeadersBody(image,directory,decoder,error);}
+    @catch(NSException *exception){
+        if(![exception.name isEqualToString:@"HDMetadataDeadline"])@throw;
+        if(error)*error=HDError(124,exception.reason);return nil;
+    }
+}
+NSDictionary *HDGenerateHeaders(NSString *image,NSString *directory,NSError **error) {
+    return HDGenerateHeadersControlled(image,directory,nil,error);
 }

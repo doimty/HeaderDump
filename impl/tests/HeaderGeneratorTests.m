@@ -499,6 +499,11 @@ int main(int argc,const char *argv[]){
         Check([protocol containsString:@"- (long long)optionalCount;"] && [protocol containsString:@"- (void)setOptionalCount:(long long)arg1;"],@"Optional property accessors survive when runtime property descriptors are unavailable");
         Check([read(@"NSObject+Categories.h") containsString:@"hd_fixtureExtra"],@"External category methods attributed to image");
         Check(summary[@"warnings"]!=nil,@"Metadata diagnostics are present");
+        __block NSUInteger budgetChecks=0;error=nil;
+        NSString *cancelledRoot=[root stringByAppendingString:@"-BudgetExpired"];
+        NSDictionary *expired=HDGenerateHeadersControlled(image,cancelledRoot,^BOOL{return ++budgetChecks<8;},&error);
+        Check(!expired && error.code==124 && budgetChecks==8 && [error.localizedDescription containsString:@"time budget"],@"A metadata budget stops real generation between units with timeout 124 instead of partial success");
+        Check([NSFileManager.defaultManager contentsOfDirectoryAtPath:cancelledRoot error:nil].count==0,@"An early metadata timeout does not publish a partial header set");
         for(NSString *suffix in @[@"String",@"Proxy"]){
             NSString *sdkImage=[@"/fixture/Foundation" stringByAppendingString:suffix];
             NSString *destination=[root stringByAppendingString:[@"-Foundation" stringByAppendingString:suffix]];error=nil;
