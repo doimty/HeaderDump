@@ -8,13 +8,30 @@
 #include <string.h>
 #include <unistd.h>
 
-// CI extracts the exact finalizer and request runner. Only clock/credentials,
-// launch readiness and metadata are host boundaries; filesystem/JSON stay real.
+// CI extracts the exact finalizer and request runner. Clock/credentials, launch
+// readiness, metadata and timer delivery are host boundaries. Filesystem/JSON
+// stay real; the JSON shim advances only the clock after success serialization.
 // The constructor and target metadata implementation are never linked/run here.
 static atomic_bool hdFinished;
 static double hdLaunchDeadline,fixtureClock;
 static NSString *fixtureScenario,*fixtureDirectory;
-static double HDInjectionClock(void){return fixtureClock;}
+static double HDInjectionClock(void){
+    // Expire only once the real summary is on disk. No file writer is replaced.
+    if([fixtureScenario hasPrefix:@"completion-"] && [fixtureScenario hasSuffix:@"-write"] && access([fixtureDirectory stringByAppendingPathComponent:@"summary.json"].fileSystemRepresentation,F_OK)==0)
+        fixtureClock=[fixtureScenario containsString:@"-expired-"]?55:54;
+    return fixtureClock;
+}
+@interface HDCompletionJSON : NSObject
++ (NSData *)dataWithJSONObject:(id)object options:(NSJSONWritingOptions)options error:(NSError **)error;
+@end
+@implementation HDCompletionJSON
++ (NSData *)dataWithJSONObject:(id)object options:(NSJSONWritingOptions)options error:(NSError **)error{
+    NSData *data=[NSJSONSerialization dataWithJSONObject:object options:options error:error];
+    if([fixtureScenario hasPrefix:@"completion-"] && [fixtureScenario hasSuffix:@"-encoding"] && [object[@"ok"] boolValue])
+        fixtureClock=[fixtureScenario containsString:@"-expired-"]?55:54;
+    return data;
+}
+@end
 static BOOL HDTestMobileCredentials(NSError **error){(void)error;return YES;}
 dispatch_source_t HDCreateInjectionWatchdog(dispatch_queue_t queue,dispatch_block_t reportTimeout){
     // Exercise the runner's explicit deadline checks even when timer delivery
@@ -36,13 +53,20 @@ void HDAfterInjectionLaunch(dispatch_block_t task){
 }
 NSArray<NSDictionary *> *HDDumpLoadedImages(NSArray<NSDictionary *> *requests,HDProgress progress,BOOL (^shouldContinue)(void),NSError **error){
     (void)requests;(void)progress;(void)error;
-    if(![fixtureScenario isEqualToString:@"launch-timely"] || !shouldContinue())_exit(98);
+    BOOL completion=[fixtureScenario hasPrefix:@"completion-"];
+    if((![fixtureScenario isEqualToString:@"launch-timely"] && !completion) || !shouldContinue())_exit(98);
+    if(!HDWriteJSON(@{@"entered":@YES},[fixtureDirectory stringByAppendingPathComponent:@"metadata.json"],NULL))_exit(74);
+    if([fixtureScenario isEqualToString:@"completion-before-deadline"])fixtureClock=53;
+    if([fixtureScenario isEqualToString:@"completion-deadline-return"])fixtureClock=54;
+    if([fixtureScenario isEqualToString:@"completion-expired-return"])fixtureClock=55;
     return @[@{@"fixtureMetadata":@YES}];
 }
 // Substitute only inside the extracted request runner. The linked files helper
 // still has its real credential implementation, which this fixture never calls.
 #define HDSetMobileCredentials HDTestMobileCredentials
+#define NSJSONSerialization HDCompletionJSON
 #include "HDInjectionCompletion.inc"
+#undef NSJSONSerialization
 #undef HDSetMobileCredentials
 
 int main(int argc,const char *argv[]){
@@ -50,11 +74,12 @@ int main(int argc,const char *argv[]){
         if(argc!=3)return 64;
         NSString *scenario=@(argv[1]),*directory=@(argv[2]);
         BOOL launch=[scenario isEqualToString:@"launch-timely"] || [scenario isEqualToString:@"launch-deadline-preparation"] || [scenario isEqualToString:@"launch-expired-preparation"] || [scenario isEqualToString:@"launch-deadline-ready"] || [scenario isEqualToString:@"launch-expired-ready"];
+        BOOL completion=[@[@"completion-before-deadline",@"completion-deadline-return",@"completion-expired-return",@"completion-deadline-encoding",@"completion-expired-encoding",@"completion-deadline-write",@"completion-expired-write"] containsObject:scenario];
         BOOL timeout=[scenario hasPrefix:@"timeout"],success=[scenario isEqualToString:@"success"];
-        if(!launch && !timeout && !success && ![scenario isEqualToString:@"failure"])return 64;
+        if(!launch && !completion && !timeout && !success && ![scenario isEqualToString:@"failure"])return 64;
         NSFileManager *fm=NSFileManager.defaultManager;
         if(![fm createDirectoryAtPath:directory withIntermediateDirectories:NO attributes:nil error:nil])return 73;
-        if(launch){
+        if(launch || completion){
             fixtureScenario=scenario;fixtureDirectory=directory;hdLaunchDeadline=30;
             fixtureClock=[scenario isEqualToString:@"launch-expired-preparation"]?31:[scenario isEqualToString:@"launch-deadline-preparation"]?30:29;
             HDRunInjectedDump(directory,@[@{@"path":@"/fixture/Example",@"output":[directory stringByAppendingPathComponent:@"headers"]}],@"fixture",NO);
@@ -66,7 +91,7 @@ int main(int argc,const char *argv[]){
         if(blocked && ![fm createDirectoryAtPath:[directory stringByAppendingPathComponent:blocked] withIntermediateDirectories:NO attributes:nil error:nil])return 73;
         NSError *failure=success?nil:HDError(timeout?124:74,timeout?@"注入导出超时":@"头文件写入失败");
         NSArray *results=success?@[@{@"requestedPath":@"/fixture/Example",@"headers":@1,@"files":@[@"Example.h"]}]:nil;
-        HDFinishInjectedDump(directory,@"fixture",results,failure);
+        HDFinishInjectedDump(directory,@"fixture",results,failure,0);
         return 99; // The real finalizer must terminate this subprocess itself.
     }
 }

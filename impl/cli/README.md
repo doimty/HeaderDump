@@ -242,7 +242,14 @@ boolean, zero, fractional or out-of-range codes fall back to 70. Ordinary inject
 failures exit 70 to request detailed marker collection. An explicit runtime timeout
 exits 124 even if its diagnostic cannot be encoded or written; a valid timeout
 record can refine the CLI's message, while a different failure record cannot
-override an existing timeout status. A runtime failure never becomes a skippable
+override an existing timeout status. The injected 25-second absolute deadline
+starts when the launch gate switches to metadata and also covers summary
+serialization and writing. The finalizer checks before encoding, after encoding
+and after the summary write; expiry replaces that summary with a bounded failure
+record before publishing done, even if timer delivery is delayed. The independent
+watchdog still terminates blocked operations. These checks do not make the done
+write and concurrent watchdog delivery atomic; that publication race still needs
+device validation. A runtime failure never becomes a skippable
 launch refusal.
 Bounded `WARN` lines surface metadata limitations to the UI. Each image retains
 the first 256 distinct warnings and a suppression marker in summary.json; repeated

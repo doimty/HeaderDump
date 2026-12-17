@@ -94,22 +94,27 @@ for scenario, expected in [('success', 0), ('failure', 70), ('timeout', 124),
                            ('timeout-summary-failure', 124), ('timeout-done-failure', 124),
                            ('launch-timely', 0), ('launch-deadline-preparation', 124),
                            ('launch-expired-preparation', 124), ('launch-deadline-ready', 124),
-                           ('launch-expired-ready', 124)]:
+                           ('launch-expired-ready', 124), ('completion-before-deadline', 0),
+                           ('completion-deadline-return', 124), ('completion-expired-return', 124),
+                           ('completion-deadline-encoding', 124), ('completion-expired-encoding', 124),
+                           ('completion-deadline-write', 124), ('completion-expired-write', 124)]:
     directory = Path(root) / ('completion-' + scenario)
     result = subprocess.run([tool, scenario, str(directory)], timeout=5)
     assert result.returncode == expected, (scenario, result.returncode, expected)
     summary, marker = directory / 'summary.json', directory / 'done.json'
-    success = scenario in ('success', 'launch-timely')
+    success = scenario in ('success', 'launch-timely', 'completion-before-deadline')
     if scenario != 'timeout-summary-failure':
         record = json.loads(summary.read_text())
         assert record['token'] == 'fixture' and record['ok'] == success, (scenario, record)
         assert record['errorCode'] == (0 if success else 74 if scenario == 'failure' else 124), (scenario, record)
-        if scenario.startswith('launch-'):
+        if scenario.startswith(('launch-', 'completion-')):
             assert (directory / 'registered.json').is_file() == (not scenario.endswith('-preparation')), scenario
+            assert (directory / 'metadata.json').is_file() == (scenario == 'launch-timely' or scenario.startswith('completion-')), scenario
             if success:
                 assert record['images'] == [{'fixtureMetadata': True}], (scenario, record)
             else:
-                assert record['images'] == [] and record['error'] == 'Application did not complete launch within 30 seconds.', (scenario, record)
+                reason = 'Injected export finalization exceeded its 25-second deadline; retry with --image.' if scenario.startswith('completion-') else 'Application did not complete launch within 30 seconds.'
+                assert record['images'] == [] and record['error'] == reason, (scenario, record)
         elif not success:
             assert record['error'] == ('头文件写入失败' if scenario == 'failure' else '注入导出超时'), (scenario, record)
     if scenario.endswith('-failure'):

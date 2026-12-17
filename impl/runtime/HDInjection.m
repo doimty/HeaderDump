@@ -21,24 +21,37 @@ static char *hdOutputEnvironment,*hdImagesEnvironment,*hdTokenEnvironment;
 static BOOL hdContainerEnvironment;
 static double hdLaunchDeadline;
 static double HDInjectionClock(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return t.tv_sec+t.tv_nsec/1e9;}
-static void HDFinishInjectedDump(NSString *directory,NSString *nonce,NSArray *results,NSError *error) {
+static void HDFinishInjectedDump(NSString *directory,NSString *nonce,NSArray *results,NSError *error,double completionDeadline) {
     if(atomic_exchange(&hdFinished,true))return;
     NSInteger failureCode=[error.domain isEqualToString:@"HeaderDump"] && error.code>0 && error.code<256?error.code:70;
     // A timeout remains 124 even if its diagnostic cannot be serialized or
     // written. The watchdog reporter calls this finalizer, which exits rather
     // than returning to the watchdog's own _exit(124).
     BOOL timedOut=!results && failureCode==124;
-    NSDictionary *summary=@{@"ok":@(results!=nil),@"token":nonce,@"images":results?:@[],@"error":error.localizedDescription?:@"",@"errorCode":results?@0:@(failureCode)};
-    NSData *encoded=[NSJSONSerialization dataWithJSONObject:summary options:NSJSONWritingPrettyPrinted|NSJSONWritingSortedKeys error:&error];
-    if(!encoded || encoded.length>HD_JSON_SUMMARY_LIMIT){
-        error=error?:HDError(65,@"Injected header manifest exceeds the 64 MiB summary limit; retry with --image to export fewer images.");
-        failureCode=[error.domain isEqualToString:@"HeaderDump"] && error.code>0 && error.code<256?error.code:70;
-        results=nil;summary=@{@"ok":@NO,@"token":nonce,@"images":@[],@"error":error.localizedDescription?:@"Cannot encode injected summary.",@"errorCode":@(failureCode)};
-        encoded=[NSJSONSerialization dataWithJSONObject:summary options:NSJSONWritingSortedKeys error:nil];
+    for(;;){
+        // Timer delivery can be delayed. JSON encoding and summary I/O are still
+        // inside the same 25 s window as metadata; expiry must not publish success.
+        if(completionDeadline>0 && HDInjectionClock()>=completionDeadline){
+            results=nil;timedOut=YES;completionDeadline=0;
+            error=HDError(124,@"Injected export finalization exceeded its 25-second deadline; retry with --image.");
+            failureCode=124;
+        }
+        NSDictionary *summary=@{@"ok":@(results!=nil),@"token":nonce,@"images":results?:@[],@"error":error.localizedDescription?:@"",@"errorCode":results?@0:@(failureCode)};
+        NSData *encoded=[NSJSONSerialization dataWithJSONObject:summary options:NSJSONWritingPrettyPrinted|NSJSONWritingSortedKeys error:&error];
+        if(!encoded || encoded.length>HD_JSON_SUMMARY_LIMIT){
+            error=error?:HDError(65,@"Injected header manifest exceeds the 64 MiB summary limit; retry with --image to export fewer images.");
+            failureCode=[error.domain isEqualToString:@"HeaderDump"] && error.code>0 && error.code<256?error.code:70;
+            results=nil;summary=@{@"ok":@NO,@"token":nonce,@"images":@[],@"error":error.localizedDescription?:@"Cannot encode injected summary.",@"errorCode":@(failureCode)};
+            encoded=[NSJSONSerialization dataWithJSONObject:summary options:NSJSONWritingSortedKeys error:nil];
+        }
+        if(completionDeadline>0 && HDInjectionClock()>=completionDeadline)continue;
+        BOOL wrote=encoded && [encoded writeToFile:[directory stringByAppendingPathComponent:@"summary.json"] options:NSDataWritingAtomic error:nil];
+        // Rewrite an expired success summary as failure before publishing done.
+        // The failure pass has no success deadline and cannot loop indefinitely.
+        if(completionDeadline>0 && HDInjectionClock()>=completionDeadline)continue;
+        if(wrote)wrote=HDWriteJSON(@{@"token":nonce,@"ok":@(results!=nil)},[directory stringByAppendingPathComponent:@"done.json"],NULL);
+        _exit(timedOut?124:(wrote && results?0:70));
     }
-    BOOL wrote=encoded && [encoded writeToFile:[directory stringByAppendingPathComponent:@"summary.json"] options:NSDataWritingAtomic error:nil];
-    if(wrote)wrote=HDWriteJSON(@{@"token":nonce,@"ok":@(results!=nil)},[directory stringByAppendingPathComponent:@"done.json"],NULL);
-    _exit(timedOut?124:(wrote && results?0:70));
 }
 
 static void HDRunInjectedDump(NSString *output,id requests,NSString *nonce,BOOL containerOut) {
@@ -67,33 +80,34 @@ static void HDRunInjectedDump(NSString *output,id requests,NSString *nonce,BOOL 
     // returns must not strand the app. The supervisor remains the final backstop.
     dispatch_queue_t timerQueue=dispatch_queue_create("com.doimty.headerdump.deadline",DISPATCH_QUEUE_SERIAL);
     __block BOOL metadataStarted=NO;
+    __block double metadataDeadline=0;
     dispatch_source_t watchdog=HDCreateInjectionWatchdog(timerQueue, ^{
-        HDFinishInjectedDump(session,nonce,nil,HDError(124,metadataStarted?@"Injected metadata export exceeded 25 seconds; retry with --image.":@"Application did not complete launch within 30 seconds."));
+        HDFinishInjectedDump(session,nonce,nil,HDError(124,metadataStarted?@"Injected metadata export exceeded 25 seconds; retry with --image.":@"Application did not complete launch within 30 seconds."),0);
     });
-    if(!watchdog){HDFinishInjectedDump(session,nonce,nil,HDError(71,@"Cannot create injected export deadline monitor."));return;}
+    if(!watchdog){HDFinishInjectedDump(session,nonce,nil,HDError(71,@"Cannot create injected export deadline monitor."),0);return;}
     // Main-queue scheduling and background request preparation consume the same
     // launch budget. Never grant a fresh 30 s after those operations return.
     double launchDeadline=hdLaunchDeadline,remaining=launchDeadline-HDInjectionClock();
     dispatch_source_set_timer(watchdog,dispatch_time(DISPATCH_TIME_NOW,remaining>0?(int64_t)(remaining*NSEC_PER_SEC):0),DISPATCH_TIME_FOREVER,NSEC_PER_SEC/10);
     dispatch_resume(watchdog);
-    if(remaining<=0){HDFinishInjectedDump(session,nonce,nil,HDError(124,@"Application did not complete launch within 30 seconds."));return;}
+    if(remaining<=0){HDFinishInjectedDump(session,nonce,nil,HDError(124,@"Application did not complete launch within 30 seconds."),0);return;}
     HDAfterInjectionLaunch(^{@autoreleasepool {
         // Serialize timer reconfiguration; no main-thread work is performed.
         // A source's leeway/late delivery must not let a launch that already
         // exceeded its wall-clock budget cancel that expiry and gain 25 s more.
         __block BOOL launchExpired=NO;
         dispatch_sync(timerQueue, ^{
-            launchExpired=HDInjectionClock()>=launchDeadline;
-            if(!launchExpired){metadataStarted=YES;dispatch_source_set_timer(watchdog,dispatch_time(DISPATCH_TIME_NOW,25*NSEC_PER_SEC),DISPATCH_TIME_FOREVER,NSEC_PER_SEC/10);}
+            double now=HDInjectionClock();launchExpired=now>=launchDeadline;
+            if(!launchExpired){metadataStarted=YES;metadataDeadline=now+25;dispatch_source_set_timer(watchdog,dispatch_time(DISPATCH_TIME_NOW,25*NSEC_PER_SEC),DISPATCH_TIME_FOREVER,NSEC_PER_SEC/10);}
         });
-        if(launchExpired){HDFinishInjectedDump(session,nonce,nil,HDError(124,@"Application did not complete launch within 30 seconds."));return;}
-        double deadline=HDInjectionClock()+20;
+        if(launchExpired){HDFinishInjectedDump(session,nonce,nil,HDError(124,@"Application did not complete launch within 30 seconds."),0);return;}
+        double completionDeadline=metadataDeadline,deadline=completionDeadline-5;
         NSError *failure=nil;NSArray *summaries=nil;
         @try{summaries=HDDumpLoadedImages(plan,^(NSUInteger done,NSUInteger total,NSString *item){
             HDWriteJSON(@{@"done":@(done),@"total":@(total),@"item":item},[session stringByAppendingPathComponent:@"progress.json"],NULL);
         },^BOOL{return !atomic_load(&hdFinished) && HDInjectionClock()<deadline;},&failure);}
         @catch(NSException *exception){failure=HDError(70,exception.reason);}
-        HDFinishInjectedDump(session,nonce,summaries,failure);
+        HDFinishInjectedDump(session,nonce,summaries,failure,summaries?completionDeadline:0);
     }});
 }
 
