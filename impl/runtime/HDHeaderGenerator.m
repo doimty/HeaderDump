@@ -37,12 +37,26 @@ static BOOL HDWriteGeneratedHeader(NSString *text,NSString *file,NSString *direc
     if(error)*error=HDError(74,[NSString stringWithFormat:@"Cannot write header %@: %@",file,failure.localizedDescription?:@"Write failed."]);
     return NO;
 }
-static BOOL HDNeedsInitFamilyFallback(NSString *selector,HDType *result,BOOL instance) {
-    if(!instance || !result.objectType || (![result.base isEqualToString:@"Class"] && ![result.base isEqualToString:@"const Class"]))return NO;
+static BOOL HDNeedsInitFamilyFallback(NSString *selector,HDType *result,BOOL instance,Class __unsafe_unretained receiver,HDTypeDecoder *decoder) {
+    if(!instance || !result.objectType)return NO;
     const char *name=selector.UTF8String;while(*name=='_')name++;
-    return strncmp(name,"init",4)==0 && !(name[4]>='a' && name[4]<='z');
+    if(strncmp(name,"init",4)!=0 || (name[4]>='a' && name[4]<='z'))return NO;
+    if([result.base isEqualToString:@"Class"] || [result.base isEqualToString:@"const Class"])return YES;
+    // A named-object property can preserve a result that method encodings
+    // erase to id. If the client imported that class, ARC also rejects an init
+    // result unrelated to its receiver. Runtime metadata omits a source 'none'
+    // attribute; recover it only when both actual hierarchies are known.
+    if(!receiver)return NO; // Protocol declarations have no receiver to compare.
+    NSString *base=[result.base hasPrefix:@"const "]?[result.base substringFromIndex:6]:result.base;
+    NSRange end=[base rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"< "]];
+    NSString *className=end.location==NSNotFound?base:[base substringToIndex:end.location];
+    if([className isEqualToString:@"id"])return NO;
+    Class __unsafe_unretained resultClass=objc_lookUpClass(className.UTF8String);if(!resultClass)return NO;
+    for(Class __unsafe_unretained walk=receiver;walk;walk=class_getSuperclass(walk)){[decoder checkpoint];if(walk==resultClass)return NO;}
+    for(Class __unsafe_unretained walk=resultClass;walk;walk=class_getSuperclass(walk)){[decoder checkpoint];if(walk==receiver)return NO;}
+    return YES;
 }
-static NSString *HDProperty(objc_property_t property,HDTypeDecoder *decoder,BOOL classProperty,NSMutableSet<NSString *> *seen,NSString *owner,NSMutableDictionary<NSString *,NSString *> *getters,NSMutableSet<NSString *> *setters) {
+static NSString *HDProperty(objc_property_t property,HDTypeDecoder *decoder,BOOL classProperty,NSMutableSet<NSString *> *seen,NSString *owner,NSMutableDictionary<NSString *,NSString *> *getters,NSMutableSet<NSString *> *setters,Class __unsafe_unretained receiver) {
     [decoder checkpoint];
     NSString *name=HDString(property_getName(property));
     if(!HDDeclarationIdentifier(name)){[decoder warn:[NSString stringWithFormat:@"Property name '%@' is not a declaration identifier; skipped.",HDComment(name)]];return @"";}
@@ -113,7 +127,7 @@ static NSString *HDProperty(objc_property_t property,HDTypeDecoder *decoder,BOOL
         [decoder warn:[NSString stringWithFormat:@"Property %@ uses instance getter dealloc; ARC requires void, so its declaration was retained only in a comment.",name]];
         return [@"// Omitted under ARC (dealloc getter must return void): " stringByAppendingString:line];
     }
-    if(getters)getters[getter]=HDNeedsInitFamilyFallback(getter,type,!classProperty)?[NSString stringWithFormat:@"- (%@)%@ __attribute__((objc_method_family(none))) /* ARC method family unavailable */;\n",type.abstractType,getter]:@"";
+    if(getters)getters[getter]=HDNeedsInitFamilyFallback(getter,type,!classProperty,receiver,decoder)?[NSString stringWithFormat:@"- (%@)%@ __attribute__((objc_method_family(none))) /* ARC method family unavailable */;\n",type.abstractType,getter]:@"";
     // Runtime setter encodings erase the object class (v@:@); a separate id
     // parameter can conflict with a named-object property's implicit setter.
     // Only an emitted property may replace its erased runtime setter signature.
@@ -127,7 +141,7 @@ static NSString *HDProperty(objc_property_t property,HDTypeDecoder *decoder,BOOL
     }
     return line;
 }
-static NSString *HDMethod(SEL sel,const char *encoding,Method method,BOOL instance,HDTypeDecoder *decoder) {
+static NSString *HDMethod(SEL sel,const char *encoding,Method method,BOOL instance,HDTypeDecoder *decoder,Class __unsafe_unretained receiver) {
     [decoder checkpoint];
     NSString *selector=HDString(sel_getName(sel));
     // Compiler-generated ivar ctor/dtor; never declared in headers, not worth a warning.
@@ -161,12 +175,12 @@ static NSString *HDMethod(SEL sel,const char *encoding,Method method,BOOL instan
         return [NSString stringWithFormat:@"// Omitted under ARC (dealloc must return void): %@;\n",line];
     }
     // ARC infers init after leading underscores unless the next byte is a
-    // lowercase letter. Class is an object pointer, but never a legal init
-    // result; source may explicitly use objc_method_family(none), which runtime
+    // lowercase letter. Class and known unrelated object classes cannot be init
+    // results; source may explicitly use objc_method_family(none), which runtime
     // metadata does not retain. Keep this representable signature declarable.
-    if(HDNeedsInitFamilyFallback(selector,result,instance)){
+    if(HDNeedsInitFamilyFallback(selector,result,instance,receiver,decoder)){
         [line appendString:@" __attribute__((objc_method_family(none))) /* ARC method family unavailable */"];
-        [decoder warn:[NSString stringWithFormat:@"Method %@ returns Class with an init-family name; used objc_method_family(none).",selector]];
+        [decoder warn:[NSString stringWithFormat:@"Method %@ returns %@ with an init-family name; used objc_method_family(none).",selector,result.abstractType]];
     }
     [line appendString:@";\n"];return line;
 }
@@ -204,7 +218,7 @@ static NSString *HDExternalCategories(Class __unsafe_unretained cls,const char *
             if(!dladdr(address,&info) || !info.dli_fname || strcmp(info.dli_fname,imagePath)!=0)continue;
             NSString *selector=HDString(sel_getName(method_getName(methods[i])));
             if([seen containsObject:selector])continue;[seen addObject:selector];
-            NSString *line=HDMethod(method_getName(methods[i]),NULL,methods[i],!meta,decoder);
+            NSString *line=HDMethod(method_getName(methods[i]),NULL,methods[i],!meta,decoder,cls);
             if(!line.length)continue;
             NSString *category=HDCategory(methods[i],name)?:@"HeaderDumpRecovered";
             if(!groups[category])groups[category]=[NSMutableArray array];
@@ -267,7 +281,7 @@ static NSString *HDProtocolHeader(Protocol *p,HDTypeDecoder *decoder) {
     for(int required=1;required>=0;required--)for(unsigned instance=0;instance<2;instance++){
         objc_property_t *properties=protocol_copyPropertyList2(p,&count,required,instance);
         if(count>65536)[decoder warn:[NSString stringWithFormat:@"Protocol %@ has more than 65536 properties in a section; remaining properties were omitted.",HDString(protocol_getName(p))]];
-        for(unsigned i=0;properties && i<MIN(count,65536u);i++)[propertyHeaders[required][instance] appendString:HDProperty(properties[i],decoder,!instance,seenProperties[instance],owner,propertyGetters[required][instance],propertySetters[instance])];free(properties);
+        for(unsigned i=0;properties && i<MIN(count,65536u);i++)[propertyHeaders[required][instance] appendString:HDProperty(properties[i],decoder,!instance,seenProperties[instance],owner,propertyGetters[required][instance],propertySetters[instance],Nil)];free(properties);
     }
     for(int required=1;required>=0;required--){
         [out appendString:required?@"@required\n":@"@optional\n"];
@@ -283,7 +297,7 @@ static NSString *HDProtocolHeader(Protocol *p,HDTypeDecoder *decoder) {
                 // the generated protocol valid; required is visited first.
                 if([propertySetters[instance] containsObject:selector]){[seenMethods[instance] addObject:selector];continue;}
                 if([seenMethods[instance] containsObject:selector]){[decoder warn:[NSString stringWithFormat:@"%@ has duplicate %@ method %@; kept the first declaration (required before optional).",owner,instance?@"instance":@"class",HDComment(selector)]];continue;}
-                NSString *line=HDMethod(methods[i].name,methods[i].types,NULL,instance,decoder);
+                NSString *line=HDMethod(methods[i].name,methods[i].types,NULL,instance,decoder,Nil);
                 if(line.length){[seenMethods[instance] addObject:selector];[out appendString:line];}
             }free(methods);
         }
@@ -357,7 +371,7 @@ static NSString *HDClassHeader(Class __unsafe_unretained cls,HDTypeDecoder *deco
             if(!metaclass && adoptsRoot && propertyName && protocol_getProperty(rootProtocol,propertyName,YES,YES)){
                 [out appendFormat:@"// Property %@ is declared by <NSObject>; runtime redeclaration omitted.\n",HDComment(@(propertyName))];continue;
             }
-            [out appendString:HDProperty(properties[i],decoder,metaclass,seen,owner,propertyGetters[metaclass],propertySetters[metaclass])];
+            [out appendString:HDProperty(properties[i],decoder,metaclass,seen,owner,propertyGetters[metaclass],propertySetters[metaclass],cls)];
         }free(properties);
     }
     NSMutableDictionary<NSString *,NSMutableArray<NSString *> *> *categories=[NSMutableDictionary dictionary];
@@ -369,7 +383,17 @@ static NSString *HDClassHeader(Class __unsafe_unretained cls,HDTypeDecoder *deco
             NSString *selector=HDString(sel_getName(method_getName(methods[i])));if([seen containsObject:selector])continue;[seen addObject:selector];
             [decoder checkpoint];
             if([propertySetters[metaclass] containsObject:selector])continue;
-            NSString *line=HDMethod(method_getName(methods[i]),NULL,methods[i],!metaclass,decoder);
+            NSString *fallback=propertyGetters[metaclass][selector];
+            char *resultType=fallback.length?method_copyReturnType(methods[i]):NULL;
+            BOOL erasedResult=resultType && (strcmp(resultType,"@")==0 || strcmp(resultType,"r@")==0);free(resultType);
+            NSString *line=nil;
+            if(fallback.length && erasedResult && method_getNumberOfArguments(methods[i])==2){
+                // The property's named result survives where the getter's
+                // method encoding may say only id. Use the accepted property
+                // signature so ARC cannot re-infer init on that erased result.
+                line=fallback;
+                [decoder warn:[NSString stringWithFormat:@"Property getter %@ has an incompatible init-family result; recovered its declaration from property metadata with objc_method_family(none).",selector]];
+            }else line=HDMethod(method_getName(methods[i]),NULL,methods[i],!metaclass,decoder,cls);
             NSString *category=HDCategory(methods[i],name);
             // At the primary @end Clang creates property getters that are not
             // declared in that same container. Keep an existing getter here so
@@ -380,13 +404,13 @@ static NSString *HDClassHeader(Class __unsafe_unretained cls,HDTypeDecoder *deco
             else [out appendString:line];
         }free(methods);
         // A @dynamic property can have an explicit source getter declaration
-        // with no runtime implementation. Do not let ARC invent an init-family
-        // Class result when the attribute that made the source legal is absent.
+        // with no runtime implementation. Preserve a declaration whose result
+        // would be incompatible with init when the source family attribute is absent.
         for(NSString *getter in [propertyGetters[metaclass].allKeys sortedArrayUsingSelector:@selector(compare:)]){
             NSString *fallback=propertyGetters[metaclass][getter];
             if(fallback.length && ![seen containsObject:getter]){
                 [out appendFormat:@"// Getter declaration recovered from property metadata; no runtime method entry.\n%@",fallback];
-                [decoder warn:[NSString stringWithFormat:@"Property getter %@ returns Class with an init-family name and has no runtime method entry; used objc_method_family(none).",getter]];
+                [decoder warn:[NSString stringWithFormat:@"Property getter %@ has an incompatible init-family result and no runtime method entry; used objc_method_family(none).",getter]];
             }
         }
     }

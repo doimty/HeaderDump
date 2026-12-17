@@ -330,6 +330,16 @@ instance method with an init-family selector returning `Class` gets an annotated
 `objc_method_family(none)` fallback and a warning, because ARC rejects `Class` as
 an init result. Lowercase continuations such as initialize and class methods keep
 their existing declarations.
+Named-object init getters also need that fallback when their return class is
+known and unrelated to the declaring class in either inheritance direction.
+Properties preserve that named type even when a real getter's method encoding
+has erased it to id; accepted property metadata supplies the fallback declaration
+before the primary interface ends. The generated source carries the unavailable
+family annotation and a warning. Hierarchies are queried with runtime C APIs and
+unsafe Class references only. Related classes, id, unknown classes and named-object
+protocol getters keep their existing family inference; protocol declarations have
+no receiver class to compare. The original and Foundation-preimported Mac header
+gates cover real dynamic properties and an implemented getter, pending CI execution.
 An exact instance `dealloc` with a non-void result cannot be declared under ARC;
 its original signature is preserved only in a comment with a specific warning.
 Valid void dealloc, class methods and other selector spellings remain declarations.

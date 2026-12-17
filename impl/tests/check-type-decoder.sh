@@ -30,6 +30,7 @@ env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
 "$work/check-generator" "$work/header-fixtures"
 env -u SDKROOT "$compiler" -isysroot "$sdk" -x objective-c-header -fobjc-arc -fblocks \
   -fsyntax-only -Werror "$work/header-fixtures/HDGeneratorFixture.h" \
+  "$work/header-fixtures/HDGeneratorDescendant.h" \
   "$work/header-fixtures/HDGeneratorChild-Protocol.h" "$work/header-fixtures/NSCopying-Protocol.h" \
   "$work/header-fixtures/HDGeneratorDuplicateProperties-Protocol.h" \
   "$work/header-fixtures/HDGeneratorDuplicateMethods-Protocol.h" \
@@ -42,6 +43,8 @@ env -u SDKROOT "$compiler" -isysroot "$sdk" -x objective-c-header -fobjc-arc -fb
 # Clients may already have imported Foundation before an ordinary app header.
 env -u SDKROOT "$compiler" -isysroot "$sdk" -x objective-c-header -fobjc-arc -fblocks \
   -fsyntax-only -Werror -include Foundation/Foundation.h "$work/header-fixtures/HDGeneratorFixture.h"
+env -u SDKROOT "$compiler" -isysroot "$sdk" -x objective-c-header -fobjc-arc -fblocks \
+  -fsyntax-only -Werror -include Foundation/Foundation.h "$work/header-fixtures/HDGeneratorInitProperties-Protocol.h"
 env -u SDKROOT "$compiler" -isysroot "$sdk" -x objective-c-header -fobjc-arc -fblocks \
   -fsyntax-only -Werror "$work/header-fixtures-FoundationString/NSString.h" \
   "$work/header-fixtures-FoundationProxy/NSProxy.h"
