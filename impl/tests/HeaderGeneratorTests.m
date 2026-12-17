@@ -195,6 +195,29 @@ static NSUInteger PropertyCount(NSString *header,NSString *name) {
 }
 static void HDInvalidReturn(id object,SEL selector){(void)object;(void)selector;}
 static void HDInvalidArgument(id object,SEL selector,void *value){(void)object;(void)selector;(void)value;}
+static void RegisterSetterMetadata(Class cls,Protocol *protocol){
+    // None of these methods is called. Both public metadata APIs feed the real
+    // generator so setter suppression must follow the property it actually emits.
+    objc_property_attribute_t invalidName[]={{"T","@\"NSString\""},{"N",""},{"C",""},{"S","hd_omittedPropertySetter:"}};
+    objc_property_attribute_t deallocGetter[]={{"T","@\"NSString\""},{"N",""},{"C",""},{"G","dealloc"},{"S","hd_omittedDeallocSetter:"}};
+    objc_property_attribute_t readonly[]={{"T","@\"NSString\""},{"N",""},{"C",""},{"R",""},{"S","hd_readonlyObjectSetter:"}};
+    objc_property_attribute_t recovered[]={{"T","@\"NSString\""},{"N",""},{"C",""},{"S","bad:setter:"},{"S","hd_recoveredObjectSetter:"},{"S","hd_spareObjectSetter:"}};
+    objc_property_attribute_t defaultSetter[]={{"T","@\"NSString\""},{"N",""},{"C",""},{"S","bad:setter:"}};
+    struct {const char *name;objc_property_attribute_t *attributes;unsigned count;} cases[]={
+        {"hd-badObjectProperty",invalidName,4},{"hd_objectDealloc",deallocGetter,5},
+        {"hd_readonlyObject",readonly,5},{"hd_recoveredObject",recovered,6},{"hd_defaultObject",defaultSetter,4}
+    };
+    for(unsigned i=0;i<sizeof(cases)/sizeof(cases[0]);i++){
+        if(protocol)protocol_addProperty(protocol,cases[i].name,cases[i].attributes,cases[i].count,YES,YES);
+        else Check(class_addProperty(cls,cases[i].name,cases[i].attributes,cases[i].count),@"Register object setter property edge case");
+    }
+    const char *selectors[]={"hd_omittedPropertySetter:","hd_omittedDeallocSetter:","hd_readonlyObjectSetter:","hd_recoveredObjectSetter:","hd_spareObjectSetter:","setHd_defaultObject:"};
+    for(unsigned i=0;i<sizeof(selectors)/sizeof(selectors[0]);i++){
+        SEL selector=sel_registerName(selectors[i]);
+        if(protocol)protocol_addMethodDescription(protocol,selector,"v@:@",YES,YES);
+        else Check(class_addMethod(cls,selector,(IMP)HDInvalidArgument,"v@:@"),@"Register erased object setter method");
+    }
+}
 int main(int argc,const char *argv[]){
     @autoreleasepool {
         if(argc!=2)return 64;
@@ -242,6 +265,19 @@ int main(int argc,const char *argv[]){
         Check(class_addProperty(HDGeneratorFixture.class,"hd_readonlySetter",readonlySetter,4),@"Runtime accepts a readonly property with a conflicting setter");
         objc_property_attribute_t dynamicReadonly[]={{"T","i"},{"N",""},{"S","hd_dynamicSetter:"},{"R",""},{"D",""}};
         Check(class_addProperty(HDGeneratorFixture.class,"hd_dynamicReadonly",dynamicReadonly,5),@"Register a dynamic property with readonly after its setter");
+        RegisterSetterMetadata(HDGeneratorFixture.class,nil);
+        Protocol *setterProperties=objc_allocateProtocol("HDGeneratorSetterProperties");
+        Check(setterProperties!=nil,@"Allocate protocol with object setter edge cases");
+        if(setterProperties){
+            RegisterSetterMetadata(Nil,setterProperties);
+            objc_property_attribute_t first[]={{"T","i"},{"N",""},{"R",""}};
+            objc_property_attribute_t duplicate[]={{"T","@\"NSString\""},{"N",""},{"C",""},{"S","hd_duplicateObjectSetter:"}};
+            protocol_addProperty(setterProperties,"hd_duplicateSetterProperty",first,3,YES,YES);
+            protocol_addProperty(setterProperties,"hd_duplicateSetterProperty",duplicate,4,YES,YES);
+            protocol_addMethodDescription(setterProperties,sel_registerName("hd_duplicateObjectSetter:"),"v@:@",YES,YES);
+            objc_registerProtocol(setterProperties);
+            Check(class_addProtocol(HDGeneratorBase.class,setterProperties),@"Adopt setter-edge protocol for production generation");
+        }
         Protocol *duplicates=objc_allocateProtocol("HDGeneratorDuplicateProperties");
         Check(duplicates!=nil,@"Allocate protocol with duplicate property metadata");
         if(duplicates){
@@ -328,6 +364,15 @@ int main(int argc,const char *argv[]){
         NSString *copying=read(@"NSCopying-Protocol.h");
         Check([copying containsString:@"@protocol NSCopying"] && [copying containsString:@"copyWithZone:"] && [copying containsString:@"#pragma clang diagnostic ignored \"-Wduplicate-protocol\""] && [copying containsString:@"#pragma clang diagnostic pop"],@"Dumped SDK protocol is readable and can coexist with Foundation imports");
         Check([classHeader containsString:@"getter=displayTitle"] && [classHeader containsString:@"setter=renameTitle:"] && [classHeader containsString:@"nonatomic"] && [classHeader containsString:@"copy"],@"Custom property attributes");
+        Check(![classHeader containsString:@"\n- (void)renameTitle:(id)"] && ![classHeader containsString:@"\n- (void)setDelegate:(id)"],@"Accepted named-object properties declare their setters without conflicting erased id signatures");
+        NSString *setterHeader=read(@"HDGeneratorSetterProperties-Protocol.h");
+        for(NSString *header in @[classHeader,setterHeader]){
+            for(NSString *selector in @[@"hd_omittedPropertySetter",@"hd_omittedDeallocSetter",@"hd_readonlyObjectSetter",@"hd_spareObjectSetter"])
+                Check([header containsString:[NSString stringWithFormat:@"\n- (void)%@:(id)arg1;",selector]],@"Omitted properties, readonly metadata and ignored accessor attributes do not hide independent runtime methods");
+            Check([header containsString:@"setter=hd_recoveredObjectSetter:"] && ![header containsString:@"\n- (void)hd_recoveredObjectSetter:"],@"First valid custom setter after malformed metadata is declared only by its named-object property");
+            Check(PropertyCount(header,@"hd_defaultObject")==1 && ![header containsString:@"\n- (void)setHd_defaultObject:"],@"Default setter after an invalid custom accessor is declared only by the emitted property");
+        }
+        Check(PropertyCount(setterHeader,@"hd_duplicateSetterProperty")==1 && [setterHeader containsString:@"int hd_duplicateSetterProperty;"] && [setterHeader containsString:@"\n- (void)hd_duplicateObjectSetter:(id)arg1;"],@"A discarded duplicate object property cannot suppress a protocol method");
         Check([classHeader containsString:@"weak"] && [classHeader containsString:@"@property (class,"] && [classHeader containsString:@"totalCount;"],@"Weak and class property attributes");
         Check(PropertyCount(classHeader,@"title")==1 && PropertyCount(classHeader,@"totalCount")==1,@"Merged category properties cannot become duplicate declarations in the class interface");
         Check(PropertyCount(classHeader,@"keywordValue")==2,@"A class and instance property may retain the same name");

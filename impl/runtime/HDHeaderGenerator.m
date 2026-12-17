@@ -30,7 +30,7 @@ static BOOL HDNeedsInitFamilyFallback(NSString *selector,HDType *result,BOOL ins
     const char *name=selector.UTF8String;while(*name=='_')name++;
     return strncmp(name,"init",4)==0 && !(name[4]>='a' && name[4]<='z');
 }
-static NSString *HDProperty(objc_property_t property,HDTypeDecoder *decoder,BOOL classProperty,NSMutableSet<NSString *> *seen,NSString *owner,NSMutableDictionary<NSString *,NSString *> *getters) {
+static NSString *HDProperty(objc_property_t property,HDTypeDecoder *decoder,BOOL classProperty,NSMutableSet<NSString *> *seen,NSString *owner,NSMutableDictionary<NSString *,NSString *> *getters,NSMutableSet<NSString *> *setters) {
     NSString *name=HDString(property_getName(property));
     if(!HDDeclarationIdentifier(name)){[decoder warn:[NSString stringWithFormat:@"Property name '%@' is not a declaration identifier; skipped.",HDComment(name)]];return @"";}
     // Categories merge their property tables into the class without removing
@@ -101,29 +101,18 @@ static NSString *HDProperty(objc_property_t property,HDTypeDecoder *decoder,BOOL
         return [@"// Omitted under ARC (dealloc getter must return void): " stringByAppendingString:line];
     }
     if(getters)getters[getter]=HDNeedsInitFamilyFallback(getter,type,!classProperty)?[NSString stringWithFormat:@"- (%@)%@ __attribute__((objc_method_family(none))) /* ARC method family unavailable */;\n",type.abstractType,getter]:@"";
-    return line;
-}
-// Runtime setter encodings erase the object class (v@:@), while the property
-// keeps it (T@"NSString"). Clang -Werror rejects "- (void)setX:(id)" beside
-// "@property NSString *x", and the property already declares that setter.
-static NSSet<NSString *> *HDObjectPropertySetters(objc_property_t *properties,unsigned count) {
-    NSMutableSet<NSString *> *setters=[NSMutableSet set];
-    for(unsigned i=0;properties && i<MIN(count,65536u);i++){
-        const char *rawName=property_getName(properties[i]);if(!rawName || !rawName[0])continue;
-        unsigned attributeCount=0;objc_property_attribute_t *attributes=property_copyAttributeList(properties[i],&attributeCount);
-        BOOL object=NO,readonly=NO,typed=NO;NSString *setter=nil;
-        for(unsigned j=0;attributes && j<attributeCount;j++){
-            const char *n=attributes[j].name,*v=attributes[j].value?:"";
-            if(!strcmp(n,"T") && !typed){typed=YES;object=v[0]=='@';}
-            else if(!strcmp(n,"R"))readonly=YES;
-            else if(!strcmp(n,"S") && !setter && v[0])setter=@(v);
-        }
-        free(attributes);
-        if(!object || readonly)continue;
-        if(!setter){NSString *name=@(rawName);setter=[NSString stringWithFormat:@"set%@%@:",[name substringToIndex:1].uppercaseString,[name substringFromIndex:1]];}
+    // Runtime setter encodings erase the object class (v@:@); a separate id
+    // parameter can conflict with a named-object property's implicit setter.
+    // Only an emitted property may replace its erased runtime setter signature.
+    // Reuse the validated type/accessors and duplicate selection above, including
+    // malformed S recovery and the attribute limit; omitted metadata declares nothing.
+    if(type.objectType && ![type.base isEqualToString:@"Class"] && ![type.base isEqualToString:@"const Class"] && ![flags containsObject:@"readonly"]){
+        NSString *setter=nil;
+        for(NSString *flag in flags)if([flag hasPrefix:@"setter="]){setter=[flag substringFromIndex:7];break;}
+        if(!setter)setter=[NSString stringWithFormat:@"set%@%@:",[name substringToIndex:1].uppercaseString,[name substringFromIndex:1]];
         [setters addObject:setter];
     }
-    return setters;
+    return line;
 }
 static NSString *HDMethod(SEL sel,const char *encoding,Method method,BOOL instance,HDTypeDecoder *decoder) {
     NSString *selector=HDString(sel_getName(sel));
@@ -251,17 +240,22 @@ static NSString *HDProtocolHeader(Protocol *p,HDTypeDecoder *decoder) {
         @[[NSMutableDictionary dictionary],[NSMutableDictionary dictionary]]
     ];
     NSString *owner=[@"Protocol " stringByAppendingString:HDString(protocol_getName(p))];
+    NSArray<NSArray<NSMutableString *> *> *propertyHeaders=@[
+        @[[NSMutableString string],[NSMutableString string]],
+        @[[NSMutableString string],[NSMutableString string]]
+    ];
     NSArray<NSMutableSet<NSString *> *> *propertySetters=@[[NSMutableSet set],[NSMutableSet set]];
+    // Collect accepted properties before either method section: optional
+    // metadata may describe a setter in the required list (and vice versa).
     for(int required=1;required>=0;required--)for(unsigned instance=0;instance<2;instance++){
-        unsigned propertyCount=0;objc_property_t *setterProperties=protocol_copyPropertyList2(p,&propertyCount,required,instance);
-        [propertySetters[instance] unionSet:HDObjectPropertySetters(setterProperties,propertyCount)];free(setterProperties);
+        objc_property_t *properties=protocol_copyPropertyList2(p,&count,required,instance);
+        if(count>65536)[decoder warn:[NSString stringWithFormat:@"Protocol %@ has more than 65536 properties in a section; remaining properties were omitted.",HDString(protocol_getName(p))]];
+        for(unsigned i=0;properties && i<MIN(count,65536u);i++)[propertyHeaders[required][instance] appendString:HDProperty(properties[i],decoder,!instance,seenProperties[instance],owner,propertyGetters[required][instance],propertySetters[instance])];free(properties);
     }
     for(int required=1;required>=0;required--){
         [out appendString:required?@"@required\n":@"@optional\n"];
         for(unsigned instance=0;instance<2;instance++){
-            objc_property_t *properties=protocol_copyPropertyList2(p,&count,required,instance);
-            if(count>65536)[decoder warn:[NSString stringWithFormat:@"Protocol %@ has more than 65536 properties in a section; remaining properties were omitted.",HDString(protocol_getName(p))]];
-            for(unsigned i=0;properties && i<MIN(count,65536u);i++)[out appendString:HDProperty(properties[i],decoder,!instance,seenProperties[instance],owner,propertyGetters[required][instance])];free(properties);
+            [out appendString:propertyHeaders[required][instance]];
             struct objc_method_description *methods=protocol_copyMethodDescriptionList(p,required,instance,&count);
             if(count>65536)[decoder warn:[NSString stringWithFormat:@"Protocol %@ has more than 65536 methods in a section; remaining methods were omitted.",HDString(protocol_getName(p))]];
             for(unsigned i=0;methods && i<MIN(count,65536u);i++){
@@ -329,6 +323,7 @@ static NSString *HDClassHeader(Class cls,HDTypeDecoder *decoder,NSMutableDiction
     }
     if(ivars && count)[out appendString:@"}\n"];free(ivars);
     NSArray<NSMutableDictionary<NSString *,NSString *> *> *propertyGetters=@[[NSMutableDictionary dictionary],[NSMutableDictionary dictionary]];
+    NSArray<NSMutableSet<NSString *> *> *propertySetters=@[[NSMutableSet set],[NSMutableSet set]];
     for(unsigned metaclass=0;metaclass<2;metaclass++){
         objc_property_t *properties=class_copyPropertyList(metaclass?object_getClass(cls):cls,&count);
         if(count>65536)[decoder warn:[NSString stringWithFormat:@"Class %@ has more than 65536 properties in a section; remaining properties were omitted.",name]];
@@ -344,19 +339,17 @@ static NSString *HDClassHeader(Class cls,HDTypeDecoder *decoder,NSMutableDiction
             if(!metaclass && adoptsRoot && propertyName && protocol_getProperty(rootProtocol,propertyName,YES,YES)){
                 [out appendFormat:@"// Property %@ is declared by <NSObject>; runtime redeclaration omitted.\n",HDComment(@(propertyName))];continue;
             }
-            [out appendString:HDProperty(properties[i],decoder,metaclass,seen,owner,propertyGetters[metaclass])];
+            [out appendString:HDProperty(properties[i],decoder,metaclass,seen,owner,propertyGetters[metaclass],propertySetters[metaclass])];
         }free(properties);
     }
     NSMutableDictionary<NSString *,NSMutableArray<NSString *> *> *categories=[NSMutableDictionary dictionary];
     for(unsigned metaclass=0;metaclass<2;metaclass++){
-        unsigned propertyCount=0;objc_property_t *setterProperties=class_copyPropertyList(metaclass?object_getClass(cls):cls,&propertyCount);
-        NSSet<NSString *> *propertySetters=HDObjectPropertySetters(setterProperties,propertyCount);free(setterProperties);
         Method *methods=class_copyMethodList(metaclass?object_getClass(cls):cls,&count);
         if(count>65536)[decoder warn:[NSString stringWithFormat:@"Class %@ has more than 65536 methods in a section; remaining methods were omitted.",name]];
         NSMutableSet *seen=[NSMutableSet set];
         for(unsigned i=0;methods && i<MIN(count,65536u);i++){
             NSString *selector=HDString(sel_getName(method_getName(methods[i])));if([seen containsObject:selector])continue;[seen addObject:selector];
-            if([propertySetters containsObject:selector])continue;
+            if([propertySetters[metaclass] containsObject:selector])continue;
             NSString *line=HDMethod(method_getName(methods[i]),NULL,methods[i],!metaclass,decoder);
             NSString *category=HDCategory(methods[i],name);
             // At the primary @end Clang creates property getters that are not
