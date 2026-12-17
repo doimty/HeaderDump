@@ -19,6 +19,9 @@ BOOL HDSetMobileCredentials(NSError **error);
 BOOL HDWriteJSON(id object, NSString *path, NSError **error);
 id _Nullable HDReadJSON(NSString *path);
 id _Nullable HDReadJSONWithLimit(NSString *path, NSUInteger limit, NSError **error);
+// Call only after validating the failed marker/summary identity and state.
+// Older summaries without an errorCode retain the original software-error code.
+NSError *HDRuntimeSummaryError(NSDictionary *summary);
 typedef BOOL (^HDArchiveCancellation)(void);
 BOOL HDWriteZipForDirectory(NSString *directory, NSString *_Nullable *_Nullable zipPath, HDArchiveCancellation _Nullable cancelled, NSError **error);
 NSString *HDProtocolText(NSString *text);

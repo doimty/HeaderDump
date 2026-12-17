@@ -112,7 +112,10 @@ static BOOL HDInjectedResults(NSDictionary *job,NSMutableArray *results,NSError 
     if(![marker isKindOfClass:NSDictionary.class] || ![summary isKindOfClass:NSDictionary.class] || ![marker[@"token"] isEqual:job[@"token"]] || ![summary[@"token"] isEqual:job[@"token"]]){
         if(error)*error=HDError(70,@"Injected runtime exited without a valid completion marker. Check Dopamine's injection hook and library signature.");return NO;
     }
-    if(![marker[@"ok"] isKindOfClass:NSNumber.class] || ![marker[@"ok"] boolValue] || ![summary[@"ok"] isKindOfClass:NSNumber.class] || ![summary[@"ok"] boolValue] || ![summary[@"images"] isKindOfClass:NSArray.class] || [summary[@"images"] count]!=[job[@"requests"] count]){if(error)*error=HDError(70,[summary[@"error"] isKindOfClass:NSString.class]?summary[@"error"]:@"Runtime failed.");return NO;}
+    if([marker[@"ok"] isKindOfClass:NSNumber.class] && ![marker[@"ok"] boolValue] && [summary[@"ok"] isKindOfClass:NSNumber.class] && ![summary[@"ok"] boolValue]){
+        if(error)*error=HDRuntimeSummaryError(summary);return NO;
+    }
+    if(![marker[@"ok"] isKindOfClass:NSNumber.class] || ![marker[@"ok"] boolValue] || ![summary[@"ok"] isKindOfClass:NSNumber.class] || ![summary[@"ok"] boolValue] || ![summary[@"images"] isKindOfClass:NSArray.class] || [summary[@"images"] count]!=[job[@"requests"] count]){if(error)*error=HDError(70,@"Runtime completion state or image count does not match the request.");return NO;}
     for(NSUInteger i=0;i<[job[@"requests"] count];i++){
         NSDictionary *request=job[@"requests"][i];id image=summary[@"images"][i];
         if(![image isKindOfClass:NSDictionary.class] || ![image[@"requestedPath"] isEqual:request[@"path"]] || ![image[@"files"] isKindOfClass:NSArray.class] || ![image[@"headers"] isKindOfClass:NSNumber.class]){
@@ -141,7 +144,7 @@ static NSError *HDInjectedFailureDetails(NSDictionary *job){
     if(![marker isKindOfClass:NSDictionary.class] || ![marker[@"token"] isEqual:job[@"token"]] || ![marker[@"ok"] isKindOfClass:NSNumber.class] || [marker[@"ok"] boolValue])return nil;
     id summary=HDReadJSONWithLimit([session stringByAppendingPathComponent:@"summary.json"],HD_JSON_SUMMARY_LIMIT,NULL);
     if(![summary isKindOfClass:NSDictionary.class] || ![summary[@"token"] isEqual:job[@"token"]] || ![summary[@"ok"] isKindOfClass:NSNumber.class] || [summary[@"ok"] boolValue] || ![summary[@"error"] isKindOfClass:NSString.class] || ![summary[@"error"] length])return nil;
-    return HDError(70,summary[@"error"]);
+    return HDRuntimeSummaryError(summary);
 }
 static void HDReportRuntimeWarnings(NSArray *results){
     NSUInteger count=0;

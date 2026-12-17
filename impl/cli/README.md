@@ -175,6 +175,12 @@ each image keeps its nearest extension executable as the runtime injection host.
 Runtime summaries include each requested path and a generated-header manifest.
 After injection the worker checks image order/identity, header counts, unique safe
 filenames and the presence/ownership of every nonempty .h before accepting success.
+Failed injected summaries carry a numeric errorCode alongside the diagnostic.
+After checking the token and both failure states, direct-spawn and FrontBoard
+collection preserve that status (for example, 74 for header output I/O). Legacy,
+boolean, zero, fractional or out-of-range codes fall back to 70. The injected process still
+exits 70 to request detailed marker collection; the final CLI status comes from the
+validated record, and a runtime failure never becomes a skippable launch refusal.
 Bounded `WARN` lines surface metadata limitations to the UI. Each image retains
 the first 256 distinct warnings and a suppression marker in summary.json; repeated
 limitations do not consume slots that could hold a later different error.

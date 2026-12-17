@@ -52,6 +52,18 @@ int main(int argc,const char *argv[]){
         NSString *badDestination=[path stringByAppendingPathComponent:@"child.json"];error=nil;
         Check(!HDWriteJSON(small,badDestination,&error) && [error.domain isEqualToString:@"HeaderDump"] && error.code==74 && [error.localizedDescription containsString:@"Cannot write JSON child.json:"],@"JSON write failures use I/O exit code 74 and retain the destination diagnostic");
         error=nil;
+        NSMutableDictionary *runtimeFailure=[@{@"ok":@NO,@"token":@"fixture",@"images":@[],@"error":@"Cannot write header 示例.h: filesystem failure"} mutableCopy];
+        NSArray *cases=@[@[@1,@1],@[@65,@65],@[@69,@69],@[@74,@74],@[@77,@77],@[@124,@124],@[@255,@255],@[@0,@70],@[@256,@70],@[@(-1),@70],@[@74.5,@70],@[@YES,@70],@[@NO,@70],@[@"74",@70],@[NSNull.null,@70]];
+        for(NSArray *test in cases){
+            id code=test[0];NSInteger expected=[test[1] integerValue];
+            if(code==NSNull.null)[runtimeFailure removeObjectForKey:@"errorCode"];else runtimeFailure[@"errorCode"]=code;
+            error=nil;Check(HDWriteJSON(runtimeFailure,path,&error),@"Write injected runtime failure record");
+            NSDictionary *record=HDReadJSONWithLimit(path,1024*1024,&error);
+            NSError *failure=record?HDRuntimeSummaryError(record):nil;
+            Check(record!=nil && error==nil && [failure.domain isEqualToString:@"HeaderDump"] && failure.code==expected && [failure.localizedDescription isEqualToString:runtimeFailure[@"error"]],@"Serialized injected failures preserve valid exit codes and Unicode diagnostics; malformed or legacy codes retain failure 70");
+        }
+        Check(HDRuntimeSummaryError(@{@"errorCode":@74,@"error":@0}).code==74 && [HDRuntimeSummaryError(@{}).localizedDescription isEqualToString:@"Runtime failed."],@"Missing or non-string failure messages use a stable fallback");
+        error=nil;
         NSMutableString *payload=[NSMutableString stringWithCapacity:9*1024*1024];
         for(NSUInteger i=0;i<9*1024;i++)[payload appendString:[@"x" stringByPaddingToLength:1024 withString:@"x" startingAtIndex:0]];
         Check(HDWriteJSON(@{@"payload":payload},path,&error),@"Write summary larger than progress bound");

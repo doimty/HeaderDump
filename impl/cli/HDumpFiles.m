@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 #import "HDumpFiles.h"
+#import <CoreFoundation/CoreFoundation.h>
 #import <roothide.h>
 #include <fcntl.h>
 #include <grp.h>
@@ -130,6 +131,16 @@ id HDReadJSONWithLimit(NSString *path,NSUInteger limit,NSError **error) {
     // underlying explanation, but classify malformed marker/summary data as 65.
     if(!object && error)*error=HDError(65,[NSString stringWithFormat:@"Cannot parse JSON %@: %@",path.lastPathComponent,failure.localizedDescription?:@"Invalid JSON data."]);
     return object;
+}
+NSError *HDRuntimeSummaryError(NSDictionary *summary) {
+    NSInteger status=70;id number=summary[@"errorCode"],message=summary[@"error"];
+    if([number isKindOfClass:NSNumber.class] && CFGetTypeID((__bridge CFTypeRef)number)!=CFBooleanGetTypeID()){
+        double value=[number doubleValue];
+        // Reject zero, out-of-range and fractional values before the cast. A
+        // malformed or legacy failure record must never become exit status 0.
+        if(value>=1 && value<=255 && value==(double)(NSInteger)value)status=(NSInteger)value;
+    }
+    return HDError(status,[message isKindOfClass:NSString.class] && [message length]?message:@"Runtime failed.");
 }
 NSString *HDProtocolText(NSString *text) {
     NSMutableString *line=[NSMutableString string];

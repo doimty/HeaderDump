@@ -37,16 +37,19 @@ static void HDRunInjectedDump(NSString *output,id requests,NSString *nonce,BOOL 
     if(!error){@try{results=HDDumpImages(requests,^(NSUInteger done,NSUInteger total,NSString *item){
         HDWriteJSON(@{@"done":@(done),@"total":@(total),@"item":item},[directory stringByAppendingPathComponent:@"progress.json"],NULL);
     },&error);}@catch(NSException *exception){error=HDError(70,exception.reason);}}
-    NSDictionary *summary=@{@"ok":@(results!=nil),@"token":nonce,@"images":results?:@[],@"error":error.localizedDescription?:@""};
+    NSInteger failureCode=[error.domain isEqualToString:@"HeaderDump"] && error.code>0 && error.code<256?error.code:70;
+    NSDictionary *summary=@{@"ok":@(results!=nil),@"token":nonce,@"images":results?:@[],@"error":error.localizedDescription?:@"",@"errorCode":results?@0:@(failureCode)};
     NSData *encoded=[NSJSONSerialization dataWithJSONObject:summary options:NSJSONWritingPrettyPrinted|NSJSONWritingSortedKeys error:&error];
     if(!encoded || encoded.length>HD_JSON_SUMMARY_LIMIT){
         error=error?:HDError(65,@"Injected header manifest exceeds the 64 MiB summary limit; retry with --image to export fewer images.");
-        results=nil;summary=@{@"ok":@NO,@"token":nonce,@"images":@[],@"error":error.localizedDescription?:@"Cannot encode injected summary."};
+        failureCode=[error.domain isEqualToString:@"HeaderDump"] && error.code>0 && error.code<256?error.code:70;
+        results=nil;summary=@{@"ok":@NO,@"token":nonce,@"images":@[],@"error":error.localizedDescription?:@"Cannot encode injected summary.",@"errorCode":@(failureCode)};
         encoded=[NSJSONSerialization dataWithJSONObject:summary options:NSJSONWritingSortedKeys error:nil];
     }
     BOOL wrote=encoded && [encoded writeToFile:[directory stringByAppendingPathComponent:@"summary.json"] options:NSDataWritingAtomic error:nil];
     if(wrote)wrote=HDWriteJSON(@{@"token":nonce,@"ok":@(results!=nil)},[directory stringByAppendingPathComponent:@"done.json"],NULL);
-    // Avoid atexit handlers in the target. All Foundation output has already been closed atomically.
+    // Keep the failure transport at 70 so the worker reads the validated marker
+    // for its detailed errorCode. Avoid target atexit handlers after atomic I/O.
     _exit(wrote && results?0:70);
 }
 
