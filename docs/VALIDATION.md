@@ -92,6 +92,9 @@ Yahel 反馈小红书 discover 9.59.1、iOS15.1.1：HDInjectedEntry 在 dyld ini
 idle 门控与嵌套启动 source 回归，避免仅排主队列就提前放行。
 随后 `62973cb` 让请求准备先经主队列再提交后台，避免全局任务早于constructor返回；
 `6f0196c` 修正每映像pool内直接写出NSError的寿命，以pool外strong变量接收helper结果再发布。
+接续 `0ad0eea` 在全局方法/协议归属扫描复用映像 UTF-8 字节，避免为无关映像反复创建字符串；
+`c9fb104` 让 watchdog reporter 返回后立即调用 _exit(124)，取消原主动一秒宽限，卡住仍由独立
+队列一秒兜底。该补丁不构成原子化完成标记/超时协议，并发 finalizer 的结果仍需实测。
 均已非 force 推送 feat/v0.1，未合 main；下一次验收构建须覆盖以上全部提交。
 
 `73f614c` 静态检查通过：5 Python、4 shell/postinst、4 heredoc、4 plist、workflow6段脚本/
@@ -108,6 +111,11 @@ HDDumpLoadedImages 入口；其未加载拒绝/零dlopen、dyld预算、最终�
 `6f0196c` 同范围静态检查通过，另核对 main→background准备顺序、每映像strong writeback/
 pool排空/错误发布与进度顺序；原未加载69/dyld124/最终进度124回归会读取返回错误，尚未编译
 执行。公开GitHub check-runs为空、status pending且statuses为空，不能据此判断Codemagic终态。
+`c9fb104` 同范围静态检查通过（5Python/4shell/5heredoc/4plist、6workflow段、81双语键、UIKit/
+字体、8Markdown、八类原生入口/五个调度场景及diff）。watchdog-return 现排入100ms后 exit99
+作为晚完成竞争用例，要求真实 watchdog 先以124退出；watchdog-stall 保留阻塞兜底。两用例
+尚未编译执行，不能用脚本接入代替实际时序结论。该 SHA 公开 check-runs/Actions 均0，status
+pending且statuses空，未取得可验证的构建终态。
 不得将静态检查写成设备崩溃已修复。还需对应 workflow 成功、deb/SHA-256、package-check.json、
 host-checks.txt，以及原设备小红书全映像/单映像、UI启动可交互、超时/取消/输出清理复验。
 

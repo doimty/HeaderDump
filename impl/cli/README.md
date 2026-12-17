@@ -2,9 +2,11 @@
 
 Compile all CLI `.m` files plus `HDumpRuntime.m`, `HDHeaderGenerator.m` and
 `HDTypeDecoder.m` into hdump. Compile those three runtime files together with
-`HDInjection.m` and `HDumpFiles.m` into libhdumpruntime.dylib. Use ARC, blocks,
+`HDInjection.m`, `HDInjectionScheduler.m` and `HDumpFiles.m` into libhdumpruntime.dylib. Use ARC, blocks,
 Foundation, libobjc, libSystem, libz, the RootHide headers/library, iOS 15 or newer,
-and `-fno-ptrauth-objc-class-ro` for arm64e. Do not link HDInjection.m into hdump.
+and `-fno-ptrauth-objc-class-ro` for arm64e. The package script includes every
+runtime `.m` file in the injected dylib; the scheduler supplies its launch gate
+and independent watchdog. Do not link HDInjection.m into hdump.
 
 The package installer must sign both binaries, install the runtime as root:wheel
 with mode 0755, and install hdump as root:wheel with mode 4755 (chown before chmod).
