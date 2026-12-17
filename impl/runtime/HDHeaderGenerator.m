@@ -77,7 +77,17 @@ static NSString *HDProperty(objc_property_t property,HDTypeDecoder *decoder,BOOL
     flags=[[NSOrderedSet orderedSetWithArray:flags].array mutableCopy];
     NSMutableArray *notes=[NSMutableArray array];if(dynamic)[notes addObject:@"@dynamic"];
     if(omittedSetter)[notes addObject:[@"readonly metadata also names " stringByAppendingString:omittedSetter]];
-    return [NSString stringWithFormat:@"@property%@ %@;%@\n",flags.count?[NSString stringWithFormat:@" (%@)",[flags componentsJoinedByString:@", "]]:@"",[type declaration:name],notes.count?[@" // " stringByAppendingString:[notes componentsJoinedByString:@"; "]]:@""];
+    NSString *line=[NSString stringWithFormat:@"@property%@ %@;%@\n",flags.count?[NSString stringWithFormat:@" (%@)",[flags componentsJoinedByString:@", "]]:@"",[type declaration:name],notes.count?[@" // " stringByAppendingString:[notes componentsJoinedByString:@"; "]]:@""];
+    NSString *getter=name;
+    for(NSString *flag in flags)if([flag hasPrefix:@"getter="]){getter=[flag substringFromIndex:7];break;}
+    // A property creates an implicit getter even if no method table entry
+    // exists. ARC requires an instance dealloc to return void, which is never
+    // a legal property type. Keep the metadata without publishing that getter.
+    if(!classProperty && [getter isEqualToString:@"dealloc"]){
+        [decoder warn:[NSString stringWithFormat:@"Property %@ uses instance getter dealloc; ARC requires void, so its declaration was retained only in a comment.",name]];
+        return [@"// Omitted under ARC (dealloc getter must return void): " stringByAppendingString:line];
+    }
+    return line;
 }
 static NSString *HDMethod(SEL sel,const char *encoding,Method method,BOOL instance,HDTypeDecoder *decoder) {
     NSString *selector=HDString(sel_getName(sel));

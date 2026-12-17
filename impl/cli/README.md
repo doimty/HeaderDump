@@ -248,6 +248,11 @@ their existing declarations.
 An exact instance `dealloc` with a non-void result cannot be declared under ARC;
 its original signature is preserved only in a comment with a specific warning.
 Valid void dealloc, class methods and other selector spellings remain declarations.
+Properties also create implicit getters even without method metadata. An instance
+property whose effective default/custom getter is `dealloc` stays in a comment
+with a property-specific warning, retaining its attributes and dynamic annotation;
+ARC requires a void getter result, which cannot be a property type. Class properties
+and properties that use a different getter retain their declarations.
 
 Device validation is required for Dopamine/RootHide injection and persona support.
 `hdump list system [--json]` lists shared-cache images and system frameworks/libraries,
