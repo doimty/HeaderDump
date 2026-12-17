@@ -149,7 +149,7 @@ def main() -> None:
         upstream = (docs / "ipsw.UPSTREAM").read_text()
         require("Tag: v3.1.600\n" in upstream, "Wrong ipsw tag")
         require("Commit: e05f48de3c182ac51c37c738d63c195f949aafaf\n" in upstream, "Wrong ipsw source commit")
-        require("Patches: exact-class-dump-arch, ios-flat-applepushservice, ios-sdk-dyld-split\n" in upstream,
+        require("Patches: exact-class-dump-arch, ios-flat-applepushservice, ios-sdk-dyld-split, objc-header-write-errors\n" in upstream,
                 "Missing ipsw compatibility patch provenance")
         report["ipswUpstream"] = upstream
         postinst = control / "postinst"

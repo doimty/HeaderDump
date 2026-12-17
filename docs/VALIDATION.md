@@ -13,7 +13,7 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 | --- | --- | --- | --- |
 | RootHide 单 deb、app/hdump/runtime/ipsw 路径和包元数据 | `impl/scripts/package-local.sh`、DEBIAN、`check-package.py` | 对应提交 workflow 成功、deb 与 package-check.json | 待 CI |
 | 工具链/arm64e ABI/权限签名 | Apple clang/swiftc、两套 Makefile、逐架构 verifier、build-info.json | 编译日志、各 slice 的 iOS 平台/最低版本/RootHide 链接/entitlements 检查通过，clean commit 与当前 SHA 一致 | 待 CI |
-| ipsw 固定版本 iOS arm64/cgo/签名、上游许可 | `build-ipsw.sh`，tag v3.1.600 + commit e05f48d；checked 精确架构/iOS framework/SDK 隔离三处补丁 | iOS 构建通过、UPSTREAM commit/补丁声明、helper 在设备执行成功 | 三处文本补丁应用通过；待 CI/设备 |
+| ipsw 固定版本 iOS arm64/cgo/签名、上游许可 | `build-ipsw.sh`，tag v3.1.600 + commit e05f48d；checked 精确架构/iOS framework/SDK 隔离/头写入错误传播四项补丁 | iOS 构建通过、UPSTREAM commit/补丁声明、helper 在设备执行成功 | 四项文本补丁已在固定源码应用核验；当前版本待 CI/设备 |
 | 应用发现与 list apps JSON | CLI 含 jbroot 应用目录、Mach-O 加密检查；Mac inspector 临时应用根/缺失根/错误类型/加密三态 fixture | Mac fixture 通过；设备对比安装应用、版本/路径/可执行文件/cryptid；加密/明文分别 true/false，程序缺失或无效为 null/unknown 且 UI 明确未知；坏根/数量超限失败，深层不可读/条目消失/超过深度跳过且其他应用仍可见 | 已接入真机 JSON/遍历修复，最新行为待 CI/设备 |
 | App 加密字段兼容解码 | InstalledApp/DumpImage 共用 decodeLenientBool，兼容 Bool 与旧 CLI 数值 0/1 | true/false 与 0/1 得到相同状态；缺失/null/其他整数/畸形值保持 unknown，只有已知 true 才触发 UI 加密静态预检，实际 CLI 仍重新检查 | 源码已补，静态复核通过，待设备 |
 | list images 主程序、Framework、PlugIns、dylib | `HDumpModel.m` + Mac production inspector fixture，含扩展根目录库/嵌套扩展最近宿主/4096 映像边界 | Mac fixture 通过，设备样本目录逐项对比并验证注入分组 | 用例已写，待 CI/设备 |
@@ -47,6 +47,7 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 | 输出目录创建/读取失败 | HDPrepareOutputDirectory；原 Mac files/JSON fixture 仅替换初始 geteuid 查询，真实文件分别阻挡目录自身/祖先 | 创建失败为 HeaderDump/73，完整路径/底层原因可见且原文件保留；读取失败为 HeaderDump/74；权限与已有非空目录仍拒绝 | 创建用例已写，待 CI；读取失败待 CI/设备 |
 | 静态准备工作目录错误 | HDPrepareStaticRequests 自身的 .hdump-decrypted 创建与 worker 起始目录读取 | 失败分别为 HeaderDump/73、74，保留路径/底层原因；创建失败后恢复 supervisor 凭据，默认加密拒绝仍发生在创建前 | 源码已补，待 CI/设备 |
 | 静态 Mach-O、共享缓存 | `HDumpStatic.m` + 固定 ipsw flags | 未加密文件、fat slice、缓存镜像生成有效 .h | 待设备 |
+| ipsw 头文件写入失败 | 固定上游 writeHeader 精确补丁 objc-header-write-errors，UPSTREAM 与 Check package 要求四项补丁来源 | 普通写失败携带路径并返回非零，部分 .h 不能变成 OK；文件名过长重试仍可成功、重试失败仍传播，helper stderr 保留具体原因 | 固定源码补丁应用/分支静态核验通过，未 Go 编译/执行，待 CI/设备 |
 | 加密默认拒绝 | supervisor 与 re-exec worker 都解析 `--decrypt` | 不带 flag 得到指定 ERR 且不解密；UI 提示改用运行时 | 待设备 |
 | 实验性 FairPlay staging | `HDumpDecrypt.m` | 运行中拒绝、最近 bundle/SC_Info 缺失/链接拒绝、全新 vnode、清理、mobile 0644/cryptid=0 | 历史 panic；缓解未验证 |
 | 权限、输出真实路径/归属 | mobile worker、root supervisor、host path/jbroot | mobile/root 调用、501:501 输出、不在 jbroot、空目录/ZIP 防覆盖 | 待设备 |

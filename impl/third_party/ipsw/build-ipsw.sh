@@ -39,6 +39,7 @@ CHECK_FLAGS
 
 # Exact subtype matching prevents --arch arm64 from choosing an earlier arm64e slice.
 # The apsd stub must also use iOS's flat framework layout, not macOS Versions/A.
+# Header file write errors must reach the CLI instead of accepting partial output.
 python3 "$here/patch-source.py" "$work/src"
 
 # A wrapper keeps SDK paths with spaces intact and also covers Go's external linker.
@@ -68,6 +69,6 @@ install -m 0644 "$work/src/LICENSE" "$here/build/LICENSE"
 {
   printf 'Repository: %s\nTag: %s\nCommit: ' "$IPSW_REPO" "$IPSW_TAG"
   git -C "$work/src" rev-parse HEAD
-  printf 'Patches: exact-class-dump-arch, ios-flat-applepushservice, ios-sdk-dyld-split\n'
+  printf 'Patches: exact-class-dump-arch, ios-flat-applepushservice, ios-sdk-dyld-split, objc-header-write-errors\n'
 } > "$here/build/UPSTREAM"
 printf '%s\n' "$here/build/ipsw"

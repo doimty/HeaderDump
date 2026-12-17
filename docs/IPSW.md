@@ -27,10 +27,11 @@ root 在 `.hdump-decrypted/.stage-<随机值>/<原 BundleDirName>/` 中创建新
 命令仍注册 `--headers` 和 `--output`，然后编译 `./cmd/ipsw`。构建产物为
 `impl/third_party/ipsw/build/ipsw`；同目录保存上游 LICENSE、标签和实际 commit，
 打包时一起保存在 `/usr/share/doc/com.doimty.headerdump/`。
-`patch-source.py` 应用三处显式补丁并在 UPSTREAM 记录：`class-dump --arch` 改为
+`patch-source.py` 应用四处显式补丁并在 UPSTREAM 记录：`class-dump --arch` 改为
 精确匹配，防止 `arm64` 子串先命中 `arm64e`；ApplePushService 的 load path 改为
 iOS 平坦 framework；dyld split 的 cgo CFLAGS 移除硬编码 macOS SDK include，统一使用
-wrapper 指定的 iPhoneOS sysroot。上下文不匹配则构建失败，不能静默漏补丁。
+wrapper 指定的 iPhoneOS sysroot；ObjC 头文件写入的普通 I/O 错误从上游的静默成功改为
+返回错误，避免部分文件已生成时仍接受残缺导出。上下文不匹配则构建失败，不能静默漏补丁。
 
 在带 iPhoneOS SDK 的 macOS/Xcode 环境中执行（CI 使用 Xcode 16.4）：
 
