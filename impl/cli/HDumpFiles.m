@@ -146,6 +146,15 @@ NSError *HDRuntimeSummaryError(NSDictionary *summary) {
     }
     return HDError(status,[message isKindOfClass:NSString.class] && [message length]?message:@"Runtime failed.");
 }
+BOOL HDRuntimeCompletionMatches(id marker,id summary,NSString *token,BOOL success) {
+    if(!token.length || ![marker isKindOfClass:NSDictionary.class] || ![summary isKindOfClass:NSDictionary.class])return NO;
+    if(![marker[@"token"] isEqual:token] || ![summary[@"token"] isEqual:token])return NO;
+    id done=marker[@"ok"],finished=summary[@"ok"];
+    // Constructors historically emitted numeric 0/1 as well as JSON booleans.
+    // boolValue would also accept unrelated nonzero/fractional metadata as OK.
+    double expected=success?1.0:0.0;
+    return [done isKindOfClass:NSNumber.class] && [finished isKindOfClass:NSNumber.class] && [done doubleValue]==expected && [finished doubleValue]==expected;
+}
 NSArray<NSString *> *HDRuntimeHeaderFiles(NSDictionary *image,NSError **error) {
     id files=image[@"files"],headers=image[@"headers"];
     // boolValue/unsignedIntegerValue accept true and truncate fractions. A

@@ -40,6 +40,29 @@ static void CheckRuntimeManifests(NSString *path){
     unichar invalid[]={0xd800,'.','h'};NSString *invalidUTF16=[NSString stringWithCharacters:invalid length:3];error=nil;
     Check(!HDRuntimeHeaderFiles(@{@"files":@[invalidUTF16],@"headers":@1},&error) && error.code==74,@"A non-UTF-8 filename cannot reach a filesystem representation");
 }
+static void CheckCompletionStates(NSString *path){
+    void (^check)(id,id,BOOL,BOOL)=^(id markerFlag,id summaryFlag,BOOL success,BOOL matches){
+        NSError *error=nil;
+        NSDictionary *source=@{@"marker":@{@"token":@"fixture",@"ok":markerFlag},@"summary":@{@"token":@"fixture",@"ok":summaryFlag}};
+        Check(HDWriteJSON(source,path,&error),@"Serialize completion marker/summary state");
+        NSDictionary *record=HDReadJSONWithLimit(path,1024*1024,&error);
+        Check(record!=nil && !error,@"Read the serialized completion state");
+        Check(record && HDRuntimeCompletionMatches(record[@"marker"],record[@"summary"],@"fixture",success)==matches,@"Both completion flags require the same exact boolean or legacy numeric 0/1 state");
+    };
+    NSArray *yes=@[@YES,@1,@1.0],*no=@[@NO,@0,@0.0];
+    for(id first in yes)for(id second in yes){check(first,second,YES,YES);check(first,second,NO,NO);}
+    for(id first in no)for(id second in no){check(first,second,NO,YES);check(first,second,YES,NO);}
+    check(@YES,@NO,YES,NO);check(@YES,@NO,NO,NO);check(@NO,@YES,YES,NO);check(@NO,@YES,NO,NO);
+    for(id invalid in @[@2,@(-1),@0.5,@"true",NSNull.null])for(unsigned success=0;success<2;success++){
+        id valid=success?@YES:@NO;
+        check(invalid,valid,success,NO);check(valid,invalid,success,NO);check(invalid,invalid,success,NO);
+    }
+    NSDictionary *valid=@{@"token":@"fixture",@"ok":@YES};
+    for(id invalid in @[@{@"token":@"other",@"ok":@YES},@{@"token":@"fixture"},@{@"ok":@YES},NSNull.null,@[]]){
+        Check(!HDRuntimeCompletionMatches(invalid,valid,@"fixture",YES) && !HDRuntimeCompletionMatches(valid,invalid,@"fixture",YES),@"Missing/wrong tokens, missing flags and non-dictionary completion records are rejected in either position");
+    }
+    Check(!HDRuntimeCompletionMatches(valid,valid,@"",YES),@"An empty job token cannot authorize completion");
+}
 int main(int argc,const char *argv[]){
     @autoreleasepool {
         if(argc!=2)return 64;
@@ -99,6 +122,7 @@ int main(int argc,const char *argv[]){
         }
         Check(HDRuntimeSummaryError(@{@"errorCode":@74,@"error":@0}).code==74 && [HDRuntimeSummaryError(@{}).localizedDescription isEqualToString:@"Runtime failed."],@"Missing or non-string failure messages use a stable fallback");
         CheckRuntimeManifests(path);
+        CheckCompletionStates(path);
         error=nil;
         NSMutableString *payload=[NSMutableString stringWithCapacity:9*1024*1024];
         for(NSUInteger i=0;i<9*1024;i++)[payload appendString:[@"x" stringByPaddingToLength:1024 withString:@"x" startingAtIndex:0]];

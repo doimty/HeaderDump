@@ -42,6 +42,7 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 | 生成头文件写入失败 | 原 Mac generator fixture，在输出空目录检查后分别注入类头/公共类型头的目录碰撞 | 两个生产写入出口均返回 HeaderDump/74，诊断含具体文件名与 Foundation 原因，输出目录及已有文件保留；成功声明仍通过原 clang gate | 用例已写，待 CI |
 | 注入失败标记退出码 | runtime summary 的 errorCode、直接 spawn 失败详情/FBS 完成读取、原 Mac JSON fixture 写盘/读取记录 | token 与双方失败状态验证后保留合法退出码和中文诊断，旧版/布尔/零/小数/非数值/越界回退 70；异常成功标记和清单不能覆盖状态，runtime 失败仍 fatal、不成为扩展启动跳过 | 用例已写，待 CI/设备 |
 | runtime 头文件清单计数/名称 | HDRuntimeHeaderFiles，在 worker 打开输出目录前使用；原 Mac JSON fixture 真实序列化/读回 | 整数/1.0 与中文唯一 .h 清单通过；布尔/小数/数量不符/空或重复清单报 70，非 UTF-8/路径/非字符串/控制字符（含 NUL）名称报 74，既有身份/顺序和实际文件/mobile 归属检查保持 | 源码/用例已补，仅静态复核，待 CI/设备 |
+| runtime 完成状态精确匹配 | HDRuntimeCompletionMatches 共用于成功接收/失败详情，原 JSON fixture 真实序列化/读回组合 | 双方同 token 且 Bool/历史数值 0/1 同态才接受，2/-1/小数/字符串/null/缺失字段、状态不同和坏 token 均拒绝；已匹配失败保留原有 errorCode 规则，成功仍需通过清单/实际文件校验 | 源码/用例已补，仅静态复核，待 CI/设备 |
 | 自动导出名称的可见性 | freshOutput 对点号开头的清理名称补 `_`，已导出仍跳过隐藏文件 | 普通/前导点/全点/长中文名称均能创建独立目录；目录/同级 ZIP 在已导出可见，含临时 ZIP 的单组件不超 255 字节，打开结果/分享可用 | 源码/预算静态复核通过，待设备 |
 | UI 取消通道读取失败 | 原 Mac supervisor fixture 独立进程模式，真实 socket/dispatch read source + Mac 专用 recv 边界注入 | byte/EOF/持续连接错误触发 143；EINTR 重试和暂时 EAGAIN 后仍收到停止请求，永久错误不继续任务或忙等，source 释放 descriptor | 用例已写，待 CI/设备 |
 | supervisor poll 错误收尾 | 原 Mac supervisor fixture，真实 socket/fork worker + Mac 专用 poll 边界注入 | 一次 EINTR 后正常 finalization；持续 ENOMEM 即使 worker 忽略 SIGTERM 也返回 71，系统原因可见、worker 已回收且 IPC 已关闭，不靠后续 watchdog 才退出 | 用例已写，待 CI |

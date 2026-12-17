@@ -210,6 +210,8 @@ Header counts must be numeric integers equal to the manifest length; booleans an
 fractions are rejected. Names must be unique UTF-8 .h leaves without control
 characters, including NUL, so a JSON name cannot be truncated by a C filesystem call.
 Failed injected summaries carry a numeric errorCode alongside the diagnostic.
+The done marker and summary must have matching job tokens and the same exact
+boolean state (legacy numeric 0/1 is accepted); other numeric values are invalid.
 After checking the token and both failure states, direct-spawn and FrontBoard
 collection preserve that status (for example, 74 for header output I/O). Legacy,
 boolean, zero, fractional or out-of-range codes fall back to 70. The injected process still
