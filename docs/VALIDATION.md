@@ -30,6 +30,7 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 | 聚合对象类型与下一字段引号 | 原 decoder fixture 连续 id/命名对象/协议对象/指针/atomic/数组/嵌套字段，generator 真实 struct ivar 与非末位 id union 成员，沿原 clang gates | 对象类名与下一字段标签正确分隔，字段标签/类型/顺序保留；不产生 @class count 等假类名，顶层命名对象和方法仍正确解码 | 用例已写，待 CI/设备 |
 | 合并属性与 category getter 声明顺序 | 原 Mac generator fixture 的真实 category，host-only dladdr seam 固定四个真实 IMP 的符号归属，沿原 clang -Werror gate | 默认/自定义 Class/init getter 的 none 标注在主接口 @end 前且仅出现一次，category 来源保留注释；实例 getter 不吸收同名类方法或普通 category 方法；生成头 ARC 检查通过 | 用例已写，待 CI |
 | 只有 @dynamic 属性的 Class/init getter | 原 Mac generator fixture 的真实 @dynamic 属性及声明无实现的默认/自定义 getter，沿原 clang -Werror gate | 确认 runtime 没有方法条目；属性动态信息保留，必要 getter 声明仅补一次、在主接口 @end 前且有 none/来源注释/具体 warning；已有方法与类方法不被代替 | 用例已写，待 CI |
+| 只有协议属性的 Class/init getter | 原 Mac generator fixture 动态协议、property API 无隐式方法断言、默认/自定义 getter 和同名 +/- 范围，协议沿原 clang -Werror gate | 缺失实例 getter 补一次 none/来源注释/具体 warning，在 @end 前且保持属性的 requirement 分区；已有 required/optional 方法不被重复补，同名类方法不抑制实例 fallback | 用例已写，待 CI |
 | 生成头文件写入失败 | 原 Mac generator fixture，在输出空目录检查后分别注入类头/公共类型头的目录碰撞 | 两个生产写入出口均返回 HeaderDump/74，诊断含具体文件名与 Foundation 原因，输出目录及已有文件保留；成功声明仍通过原 clang gate | 用例已写，待 CI |
 | 注入失败标记退出码 | runtime summary 的 errorCode、直接 spawn 失败详情/FBS 完成读取、原 Mac JSON fixture 写盘/读取记录 | token 与双方失败状态验证后保留合法退出码和中文诊断，旧版/布尔/零/小数/非数值/越界回退 70；异常成功标记和清单不能覆盖状态，runtime 失败仍 fatal、不成为扩展启动跳过 | 用例已写，待 CI/设备 |
 | UI 取消通道读取失败 | 原 Mac supervisor fixture 独立进程模式，真实 socket/dispatch read source + Mac 专用 recv 边界注入 | byte/EOF/持续连接错误触发 143；EINTR 重试和暂时 EAGAIN 后仍收到停止请求，永久错误不继续任务或忙等，source 释放 descriptor | 用例已写，待 CI/设备 |

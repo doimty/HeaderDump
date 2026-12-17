@@ -294,6 +294,23 @@ int main(int argc,const char *argv[]){
             objc_registerProtocol(validDealloc);
             Check(class_addProtocol(HDGeneratorBase.class,validDealloc),@"Adopt valid-result protocol");
         }
+        Protocol *initProperties=objc_allocateProtocol("HDGeneratorInitProperties");
+        Check(initProperties!=nil,@"Allocate protocol with property-only Class/init getters");
+        if(initProperties){
+            objc_property_attribute_t classType[]={{"T","#"},{"N",""},{"R",""}};
+            objc_property_attribute_t customGetter[]={{"T","#"},{"N",""},{"R",""},{"G","__initProtocolClass"}};
+            protocol_addProperty(initProperties,"initProtocolClass",classType,3,YES,YES);
+            protocol_addProperty(initProperties,"protocolClass",customGetter,4,YES,YES);
+            protocol_addProperty(initProperties,"initProtocolClass",classType,3,YES,NO);
+            protocol_addProperty(initProperties,"initProtocolWithEntry",classType,3,YES,YES);
+            protocol_addProperty(initProperties,"initProtocolOptionalEntry",classType,3,YES,YES);
+            protocol_addMethodDescription(initProperties,sel_registerName("initProtocolClass"),"#@:",YES,NO);
+            protocol_addMethodDescription(initProperties,sel_registerName("initProtocolWithEntry"),"#@:",YES,YES);
+            protocol_addMethodDescription(initProperties,sel_registerName("initProtocolOptionalEntry"),"#@:",NO,YES);
+            objc_registerProtocol(initProperties);
+            Check(!protocol_getMethodDescription(initProperties,sel_registerName("initProtocolClass"),YES,YES).name && !protocol_getMethodDescription(initProperties,sel_registerName("__initProtocolClass"),YES,YES).name,@"Adding a protocol property does not invent runtime method entries");
+            Check(class_addProtocol(HDGeneratorBase.class,initProperties),@"Adopt property-only getter protocol for production generation");
+        }
         NSString *image=@(_dyld_get_image_name(0));
         NSDictionary *summary=HDGenerateHeaders(image,root,&error);
         Check(summary!=nil,error.localizedDescription?:@"Generate fixture headers");
@@ -373,6 +390,29 @@ int main(int argc,const char *argv[]){
         Check([classHeader containsString:@"getter=hd_recoveredGetter"] && [classHeader containsString:@"setter=hd_recoveredSetter:"],@"Malformed accessor metadata does not hide a later valid accessor");
         Check([classHeader containsString:@"readonly, assign) int hd_readonlySetter; // readonly metadata also names setter=hd_ignoredSetter:"] && [classHeader containsString:@"readonly, assign) int hd_dynamicReadonly; // @dynamic; readonly metadata also names setter=hd_dynamicSetter:"],@"Readonly properties retain conflicting setter metadata only in comments, regardless of attribute order");
         NSString *warnings=[summary[@"warnings"] componentsJoinedByString:@"\n"];
+        NSString *initHeader=read(@"HDGeneratorInitProperties-Protocol.h");
+        Check(PropertyCount(initHeader,@"initProtocolClass")==2 && PropertyCount(initHeader,@"protocolClass")==1 && [initHeader containsString:@"getter=__initProtocolClass"],@"Protocol property-only recovery preserves property metadata and separate class/instance properties");
+        NSRange initEnd=[initHeader rangeOfString:@"\n@end\n" options:NSBackwardsSearch];
+        for(NSString *getter in @[@"initProtocolClass",@"__initProtocolClass"]){
+            NSString *declaration=[NSString stringWithFormat:@"- (Class)%@ __attribute__((objc_method_family(none))) /* ARC method family unavailable */;",getter];
+            NSRange location=[initHeader rangeOfString:declaration];
+            NSString *prefix=location.location==NSNotFound?@"@":[initHeader substringToIndex:location.location];
+            NSRange required=[prefix rangeOfString:@"@required\n" options:NSBackwardsSearch],optional=[prefix rangeOfString:@"@optional\n" options:NSBackwardsSearch];
+            Check(location.location!=NSNotFound && initEnd.location!=NSNotFound && NSMaxRange(location)<initEnd.location && [initHeader componentsSeparatedByString:declaration].count==2 && required.location!=NSNotFound && (optional.location==NSNotFound || required.location>optional.location),@"Property-only protocol instance getters have one annotated required declaration before @end");
+            Check([warnings containsString:[NSString stringWithFormat:@"Protocol HDGeneratorInitProperties property getter %@ returns Class with an init-family name and has no runtime method declaration",getter]],@"Missing protocol getter warnings identify their protocol and selector");
+        }
+        Check([initHeader containsString:@"\n+ (Class)initProtocolClass;\n"] && ![initHeader containsString:@"+ (Class)initProtocolClass __attribute__"],@"A class method sharing an instance property's selector neither acquires nor suppresses the instance fallback");
+        for(NSString *getter in @[@"initProtocolWithEntry",@"initProtocolOptionalEntry"]){
+            NSString *declaration=[NSString stringWithFormat:@"- (Class)%@ __attribute__((objc_method_family(none))) /* ARC method family unavailable */;",getter];
+            Check([initHeader componentsSeparatedByString:declaration].count==2 && ![warnings containsString:[NSString stringWithFormat:@"Protocol HDGeneratorInitProperties property getter %@ ",getter]],@"Runtime method entries in either requirement section prevent duplicate property fallbacks");
+        }
+        NSRange optionalEntry=[initHeader rangeOfString:@"- (Class)initProtocolOptionalEntry "];
+        Check(optionalEntry.location!=NSNotFound,@"An optional runtime getter is emitted");
+        if(optionalEntry.location!=NSNotFound){
+            NSString *prefix=[initHeader substringToIndex:optionalEntry.location];
+            NSRange required=[prefix rangeOfString:@"@required\n" options:NSBackwardsSearch],optional=[prefix rangeOfString:@"@optional\n" options:NSBackwardsSearch];
+            Check(optional.location!=NSNotFound && (required.location==NSNotFound || optional.location>required.location),@"An existing optional getter remains optional when a required property also names it");
+        }
         Check([warnings containsString:@"Instance method dealloc returns int; ARC requires void"],@"Invalid dealloc diagnostics retain the original result and omission reason");
         Check([warnings containsString:@"Property dealloc uses instance getter dealloc; ARC requires void"] && [warnings containsString:@"Property hd_deallocGetter uses instance getter dealloc; ARC requires void"],@"Implicit dealloc getter diagnostics identify the property and omission reason");
         Check([warnings containsString:@"Property hd_duplicateTypes has duplicate type attributes"] && [warnings containsString:@"Property hd_invalidFirstType has duplicate type attributes"],@"Conflicting type metadata reports the affected properties");

@@ -222,13 +222,17 @@ static NSString *HDProtocolHeader(Protocol *p,HDTypeDecoder *decoder) {
     [out appendFormat:@"@protocol %@%@\n",HDString(protocol_getName(p)),HDAdoptString(adopt)];
     NSArray<NSMutableSet<NSString *> *> *seenProperties=@[[NSMutableSet set],[NSMutableSet set]];
     NSArray<NSMutableSet<NSString *> *> *seenMethods=@[[NSMutableSet set],[NSMutableSet set]];
+    NSArray<NSArray<NSMutableDictionary<NSString *,NSString *> *> *> *propertyGetters=@[
+        @[[NSMutableDictionary dictionary],[NSMutableDictionary dictionary]],
+        @[[NSMutableDictionary dictionary],[NSMutableDictionary dictionary]]
+    ];
     NSString *owner=[@"Protocol " stringByAppendingString:HDString(protocol_getName(p))];
     for(int required=1;required>=0;required--){
         [out appendString:required?@"@required\n":@"@optional\n"];
         for(unsigned instance=0;instance<2;instance++){
             objc_property_t *properties=protocol_copyPropertyList2(p,&count,required,instance);
             if(count>65536)[decoder warn:[NSString stringWithFormat:@"Protocol %@ has more than 65536 properties in a section; remaining properties were omitted.",HDString(protocol_getName(p))]];
-            for(unsigned i=0;properties && i<MIN(count,65536u);i++)[out appendString:HDProperty(properties[i],decoder,!instance,seenProperties[instance],owner,nil)];free(properties);
+            for(unsigned i=0;properties && i<MIN(count,65536u);i++)[out appendString:HDProperty(properties[i],decoder,!instance,seenProperties[instance],owner,propertyGetters[required][instance])];free(properties);
             struct objc_method_description *methods=protocol_copyMethodDescriptionList(p,required,instance,&count);
             if(count>65536)[decoder warn:[NSString stringWithFormat:@"Protocol %@ has more than 65536 methods in a section; remaining methods were omitted.",HDString(protocol_getName(p))]];
             for(unsigned i=0;methods && i<MIN(count,65536u);i++){
@@ -242,6 +246,24 @@ static NSString *HDProtocolHeader(Protocol *p,HDTypeDecoder *decoder) {
                 if(line.length){[seenMethods[instance] addObject:selector];[out appendString:line];}
             }free(methods);
         }
+    }
+    // A dynamically assembled protocol may have property metadata without
+    // accessor method entries. Wait for both method sections before adding a
+    // fallback, then retain the property's required/optional and +/- scope.
+    for(int required=1;required>=0;required--){
+        NSMutableString *fallbacks=[NSMutableString string];
+        for(unsigned instance=0;instance<2;instance++){
+            NSDictionary<NSString *,NSString *> *getters=propertyGetters[required][instance];
+            for(NSString *getter in [getters.allKeys sortedArrayUsingSelector:@selector(compare:)]){
+                NSString *fallback=getters[getter];
+                if(fallback.length && ![seenMethods[instance] containsObject:getter]){
+                    [fallbacks appendFormat:@"// Getter declaration recovered from property metadata; no runtime method declaration.\n%@",fallback];
+                    [seenMethods[instance] addObject:getter];
+                    [decoder warn:[NSString stringWithFormat:@"%@ property getter %@ returns Class with an init-family name and has no runtime method declaration; used objc_method_family(none).",owner,getter]];
+                }
+            }
+        }
+        if(fallbacks.length)[out appendFormat:@"%@%@",required?@"@required\n":@"@optional\n",fallbacks];
     }
     [out appendString:@"@end\n#if defined(__clang__)\n#pragma clang diagnostic pop\n#endif\n"];return out;
 }
