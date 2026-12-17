@@ -59,7 +59,8 @@ Works on encrypted App Store apps because classes are read from the live process
   discover 9.59.1 / iOS15.1.1 startup watchdog 0x8BADF00D report (UIScreen initialize wait).
   Under Dopamine the jailbreak's spawn hook honours
   DYLD_INSERT_LIBRARIES for root-spawned processes; also support the fallback of a RootHide tweak-style
-  filter is NOT needed. Wait for launch <=30 s; injected metadata has a 20 s cooperative budget,
+  filter is NOT needed. Wait for launch <=30 s from injection entry, including main-queue
+  scheduling and request preparation; injected metadata has a 20 s cooperative budget,
   checks 32-unit batches and yields after roughly 5 ms of work and has an independent 25 s watchdog. hdump kills an unfinished
   injected process after 60 s (FrontBoard submission waits separately, worker IPC <=100 s).
   Local non-injected system exports retain the 30 s metadata watchdog.

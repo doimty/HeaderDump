@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <limits.h>
+#include <stdint.h>
 #include <math.h>
 #include <sys/stat.h>
 #include <stdatomic.h>
@@ -18,6 +19,7 @@
 static atomic_bool hdFinished;
 static char *hdOutputEnvironment,*hdImagesEnvironment,*hdTokenEnvironment;
 static BOOL hdContainerEnvironment;
+static double hdLaunchDeadline;
 static double HDInjectionClock(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return t.tv_sec+t.tv_nsec/1e9;}
 static void HDFinishInjectedDump(NSString *directory,NSString *nonce,NSArray *results,NSError *error) {
     if(atomic_exchange(&hdFinished,true))return;
@@ -65,9 +67,12 @@ static void HDRunInjectedDump(NSString *output,id requests,NSString *nonce,BOOL 
         HDFinishInjectedDump(session,nonce,nil,HDError(124,metadataStarted?@"Injected metadata export exceeded 25 seconds; retry with --image.":@"Application did not complete launch within 30 seconds."));
     });
     if(!watchdog){HDFinishInjectedDump(session,nonce,nil,HDError(71,@"Cannot create injected export deadline monitor."));return;}
-    double launchDeadline=HDInjectionClock()+30;
-    dispatch_source_set_timer(watchdog,dispatch_time(DISPATCH_TIME_NOW,30*NSEC_PER_SEC),DISPATCH_TIME_FOREVER,NSEC_PER_SEC/10);
+    // Main-queue scheduling and background request preparation consume the same
+    // launch budget. Never grant a fresh 30 s after those operations return.
+    double launchDeadline=hdLaunchDeadline,remaining=launchDeadline-HDInjectionClock();
+    dispatch_source_set_timer(watchdog,dispatch_time(DISPATCH_TIME_NOW,remaining>0?(int64_t)(remaining*NSEC_PER_SEC):0),DISPATCH_TIME_FOREVER,NSEC_PER_SEC/10);
     dispatch_resume(watchdog);
+    if(remaining<=0){HDFinishInjectedDump(session,nonce,nil,HDError(124,@"Application did not complete launch within 30 seconds."));return;}
     HDAfterInjectionLaunch(^{@autoreleasepool {
         // Serialize timer reconfiguration; no main-thread work is performed.
         // A source's leeway/late delivery must not let a launch that already
@@ -133,6 +138,7 @@ static void HDPrepareInjectedEntry(void) {
 }
 
 __attribute__((constructor)) static void HDInjectedEntry(void) {
+    hdLaunchDeadline=HDInjectionClock()+30;
     // Observe before app main(), but perform no filesystem walk, JSON decoding,
     // class inventory, dlopen or dump on dyld's initializer. A root fallback
     // must still drop credentials before allowing the target's main() to run.

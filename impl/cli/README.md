@@ -105,7 +105,8 @@ The help command checks its stderr output as well and returns 74 if it cannot be
 Dump completion also checks the stderr protocol stream. Failed status writes return
 74 while retaining generated files; an ERR cannot be delivered through a broken stream.
 Child stdout and injected targets' stderr are suppressed. Injected targets wait up
-to 30 seconds for app launch (extensions wait for their main run loop), then dump
+to 30 seconds from injection entry for app launch, including main-queue scheduling
+and request preparation (extensions wait for their main run loop), then dump
 on a serial utility queue with a 20-second cooperative metadata budget and a
 25-second independent watchdog. The supervisor kills an unfinished injected target
 after 60 seconds; FrontBoard has its separate launch submission wait, and worker

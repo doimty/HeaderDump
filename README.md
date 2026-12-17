@@ -97,7 +97,7 @@ OK /var/mobile/Documents/HeaderDump/Example-runtime
 
 文本或 JSON 列表接入 `head` 等提前关闭的管道时，`EPIPE` 安静退出 0；其他写入失败仍报错。列表收到 SIGINT/SIGTERM 时，枚举调用返回后、逐项准备/输出及最终收尾都会检查中断，返回 130/143 和 `ERR List interrupted.`，同时发生的管道关闭不会覆盖该状态。版本、帮助和导出完成状态的写入失败保持非零退出。
 
-CLI 安装为 root:wheel、4755，仅允许 root/mobile 调用。root supervisor 管理启动和必要的实验性解密；输出 worker 永久降到 mobile:mobile 后生成文件、运行 ipsw 和收集容器结果，避免以 root 写任意导出路径。本地运行时元数据窗口为 30 秒；注入进程等待启动最多 30 秒，后台元数据有 20 秒协作预算和 25 秒独立超时，CLI 在 60 秒后兜底回收（FrontBoard 另有提交等待，worker IPC 上限 100 秒）。超时为 124，已有输出保留。ipsw 每镜像最多 300 秒，元数据完成后的 summary/ZIP 收尾另有 300 秒限制。
+CLI 安装为 root:wheel、4755，仅允许 root/mobile 调用。root supervisor 管理启动和必要的实验性解密；输出 worker 永久降到 mobile:mobile 后生成文件、运行 ipsw 和收集容器结果，避免以 root 写任意导出路径。本地运行时元数据窗口为 30 秒；注入进程从入口起等待启动最多 30 秒，主队列排队和后台请求准备也计入该期限，后台元数据有 20 秒协作预算和 25 秒独立超时，CLI 在 60 秒后兜底回收（FrontBoard 另有提交等待，worker IPC 上限 100 秒）。超时为 124，已有输出保留。ipsw 每镜像最多 300 秒，元数据完成后的 summary/ZIP 收尾另有 300 秒限制。
 
 ## 运行时回退与实验性解密
 
