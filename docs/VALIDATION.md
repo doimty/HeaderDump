@@ -90,6 +90,8 @@ Yahel 反馈小红书 discover 9.59.1、iOS15.1.1：HDInjectedEntry 在 dyld ini
 接续 `ebbd4fe` 复查最终映像进度回调后的预算，`8c00649` 将 dyld查找纳入协作预算且请求路径
 只解析一次，`ee34e44` 检查 custom-RR 类零retain/initialize，`63c114d` 增加最外层 run loop
 idle 门控与嵌套启动 source 回归，避免仅排主队列就提前放行。
+随后 `62973cb` 让请求准备先经主队列再提交后台，避免全局任务早于constructor返回；
+`6f0196c` 修正每映像pool内直接写出NSError的寿命，以pool外strong变量接收helper结果再发布。
 均已非 force 推送 feat/v0.1，未合 main；下一次验收构建须覆盖以上全部提交。
 
 `73f614c` 静态检查通过：5 Python、4 shell/postinst、4 heredoc、4 plist、workflow6段脚本/
@@ -103,6 +105,9 @@ idle 门控与嵌套启动 source 回归，避免仅排主队列就提前放行�
 UIKit/字体、8Markdown、八类原生入口/五个调度场景及diff）。主机 generator 已链接真实
 HDDumpLoadedImages 入口；其未加载拒绝/零dlopen、dyld预算、最终进度预算，以及 custom-RR
 目标类计数和嵌套 run loop 场景均已接入，但尚未编译执行。
+`6f0196c` 同范围静态检查通过，另核对 main→background准备顺序、每映像strong writeback/
+pool排空/错误发布与进度顺序；原未加载69/dyld124/最终进度124回归会读取返回错误，尚未编译
+执行。公开GitHub check-runs为空、status pending且statuses为空，不能据此判断Codemagic终态。
 不得将静态检查写成设备崩溃已修复。还需对应 workflow 成功、deb/SHA-256、package-check.json、
 host-checks.txt，以及原设备小红书全映像/单映像、UI启动可交互、超时/取消/输出清理复验。
 
