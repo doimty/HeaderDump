@@ -28,6 +28,7 @@ int main(int argc,const char *argv[]) {
         NSString *root=@(argv[1]);
         NSString *valid=Directory(root,@"应用 Export");
         Directory(valid,@"Nested");
+        Directory(valid,@"空目录/内层");
         Check([@"// 中文 header\n@interface Example : NSObject\n@end\n" writeToFile:[valid stringByAppendingPathComponent:@"Nested/示例.h"] atomically:YES encoding:NSUTF8StringEncoding error:nil],@"Write Unicode header");
         Check([[NSData data] writeToFile:[valid stringByAppendingPathComponent:@"Empty.h"] atomically:YES],@"Write empty file");
         NSMutableData *large=[NSMutableData dataWithLength:2*65536+7];
@@ -82,7 +83,9 @@ int main(int argc,const char *argv[]) {
         NSString *cancelEmpty=Directory(root,@"Cancel Empty");calls=0;error=nil;
         Check(!HDWriteZipForDirectory(cancelEmpty,NULL,^BOOL{return ++calls>=2;},&error) && error.code==143,@"Cancel before empty archive publication");CheckNoArchive(cancelEmpty);
         NSString *cancelFinal=Directory(root,@"Cancel Final");calls=0;error=nil;
-        Check(!HDWriteZipForDirectory(cancelFinal,NULL,^BOOL{return ++calls>=3;},&error) && error.code==143,@"Cancel after writing final ZIP record");CheckNoArchive(cancelFinal);
+        Check(!HDWriteZipForDirectory(cancelFinal,NULL,^BOOL{return ++calls>=4;},&error) && error.code==143,@"Cancel after writing final ZIP record");CheckNoArchive(cancelFinal);
+        NSString *cancelDirectory=Directory(root,@"Cancel Directory");Directory(cancelDirectory,@"空目录");calls=0;error=nil;
+        Check(!HDWriteZipForDirectory(cancelDirectory,NULL,^BOOL{return ++calls>=2;},&error) && error.code==143,@"Cancel while enumerating directory entries");CheckNoArchive(cancelDirectory);
         NSString *cancelEarly=Directory(root,@"Cancel Early");error=nil;
         Check(!HDWriteZipForDirectory(cancelEarly,NULL,^BOOL{return YES;},&error) && error.code==143,@"Cancel before creating archive");CheckNoArchive(cancelEarly);
         fprintf(stderr,"ZIP writer: %s (%lu failures)\n",failures?"FAILED":"passed",(unsigned long)failures);

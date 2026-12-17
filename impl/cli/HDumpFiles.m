@@ -180,6 +180,16 @@ static BOOL HDPut(int fd,const void *bytes,size_t n) {
 static BOOL HDLE(int fd,uint32_t v,unsigned n) {
     uint8_t b[4];for(unsigned i=0;i<n;i++)b[i]=(uint8_t)(v>>(8*i));return HDPut(fd,b,n);
 }
+static NSString *HDZipDirectory(int out,NSString *path,NSMutableArray<NSDictionary *> *central) {
+    NSData *name=[[path stringByAppendingString:@"/"] dataUsingEncoding:NSUTF8StringEncoding];
+    off_t offset=lseek(out,0,SEEK_CUR);
+    if(!name.length || name.length>UINT16_MAX || offset<0 || (uint64_t)offset>UINT32_MAX || central.count>=UINT16_MAX)return @"ZIP32 limit exceeded (4 GiB / 65535 entries).";
+    // Directories contain no data or descriptor. A trailing slash and the
+    // central directory's Unix/DOS attributes let extractors restore empty ones.
+    BOOL ok=HDLE(out,0x04034b50,4)&&HDLE(out,20,2)&&HDLE(out,0x800,2)&&HDLE(out,0,2)&&HDLE(out,0,2)&&HDLE(out,33,2)&&HDLE(out,0,4)&&HDLE(out,0,4)&&HDLE(out,0,4)&&HDLE(out,(uint32_t)name.length,2)&&HDLE(out,0,2)&&HDPut(out,name.bytes,name.length);
+    if(!ok)return @"Cannot write ZIP directory entry.";
+    [central addObject:@{@"name":name,@"crc":@0,@"size":@0,@"offset":@(offset),@"directory":@YES}];return nil;
+}
 BOOL HDWriteZipForDirectory(NSString *directory,NSString **zipPath,HDArchiveCancellation cancelled,NSError **error) {
     if(zipPath)*zipPath=nil;
     if(cancelled && cancelled()){if(error)*error=HDError(143,@"Export interrupted before ZIP creation.");return NO;}
@@ -194,11 +204,13 @@ BOOL HDWriteZipForDirectory(NSString *directory,NSString **zipPath,HDArchiveCanc
     if(out<0){if(error)*error=HDError(73,@(strerror(errno)));return NO;}
     NSMutableArray<NSDictionary *> *central=[NSMutableArray array];
     __block NSString *failure=nil;BOOL interrupted=NO;
+    NSString *rootName=root.lastPathComponent;
+    failure=HDZipDirectory(out,rootName,central);
     NSString *prefix=[root.path stringByAppendingString:@"/"];
     NSDirectoryEnumerator<NSURL *> *walk=[NSFileManager.defaultManager enumeratorAtURL:root includingPropertiesForKeys:nil options:0 errorHandler:^BOOL(NSURL *url,NSError *enumerationError){
         failure=[NSString stringWithFormat:@"Cannot enumerate ZIP input %@: %@",url.lastPathComponent,enumerationError.localizedDescription];return NO;
     }];
-    if(!walk)failure=@"Cannot enumerate archive input.";
+    if(!walk && !failure)failure=@"Cannot enumerate archive input.";
     for(NSURL *entry in walk) {
         if(failure)break;
         if(cancelled && cancelled()){interrupted=YES;failure=@"Export interrupted during ZIP creation.";break;}
@@ -206,11 +218,15 @@ BOOL HDWriteZipForDirectory(NSString *directory,NSString **zipPath,HDArchiveCanc
         if(![path hasPrefix:prefix]){failure=@"ZIP enumerator returned an unexpected path.";break;}
         NSString *rel=[path substringFromIndex:prefix.length];
         if(lstat(path.fileSystemRepresentation,&st)!=0){failure=@"Cannot stat archive input.";break;}
-        if(S_ISDIR(st.st_mode))continue;
+        if(S_ISDIR(st.st_mode)){
+            failure=HDZipDirectory(out,[rootName stringByAppendingPathComponent:rel],central);
+            if(failure)break;
+            continue;
+        }
         if(!S_ISREG(st.st_mode)){failure=@"ZIP input contains a symlink or special file.";break;}
-        NSData *name=[[directory.lastPathComponent stringByAppendingPathComponent:rel] dataUsingEncoding:NSUTF8StringEncoding];
+        NSData *name=[[rootName stringByAppendingPathComponent:rel] dataUsingEncoding:NSUTF8StringEncoding];
         off_t offset=lseek(out,0,SEEK_CUR);
-        if(name.length>UINT16_MAX || st.st_size<0 || (uint64_t)st.st_size>UINT32_MAX || offset<0 || (uint64_t)offset>UINT32_MAX || central.count>=UINT16_MAX){failure=@"ZIP32 limit exceeded (4 GiB / 65535 files).";break;}
+        if(!name.length || name.length>UINT16_MAX || st.st_size<0 || (uint64_t)st.st_size>UINT32_MAX || offset<0 || (uint64_t)offset>UINT32_MAX || central.count>=UINT16_MAX){failure=@"ZIP32 limit exceeded (4 GiB / 65535 entries).";break;}
         int in=open(path.fileSystemRepresentation,O_RDONLY|O_NOFOLLOW|O_CLOEXEC|O_NONBLOCK);
         if(in<0){failure=@"Cannot open archive input.";break;}
         struct stat opened;
@@ -240,7 +256,9 @@ BOOL HDWriteZipForDirectory(NSString *directory,NSString **zipPath,HDArchiveCanc
     for(NSDictionary *entry in central) {
         if(failure)break;NSData *name=entry[@"name"];
         if(cancelled && cancelled()){interrupted=YES;failure=@"Export interrupted during ZIP creation.";break;}
-        BOOL ok=HDLE(out,0x02014b50,4)&&HDLE(out,0x314,2)&&HDLE(out,20,2)&&HDLE(out,0x808,2)&&HDLE(out,0,2)&&HDLE(out,0,2)&&HDLE(out,33,2)&&HDLE(out,[entry[@"crc"] unsignedIntValue],4)&&HDLE(out,[entry[@"size"] unsignedIntValue],4)&&HDLE(out,[entry[@"size"] unsignedIntValue],4)&&HDLE(out,(uint32_t)name.length,2)&&HDLE(out,0,2)&&HDLE(out,0,2)&&HDLE(out,0,2)&&HDLE(out,0,2)&&HDLE(out,0100644u<<16,4)&&HDLE(out,[entry[@"offset"] unsignedIntValue],4)&&HDPut(out,name.bytes,name.length);
+        BOOL isDirectory=[entry[@"directory"] boolValue];
+        uint32_t flags=isDirectory?0x800:0x808,attributes=isDirectory?((040755u<<16)|0x10u):(0100644u<<16);
+        BOOL ok=HDLE(out,0x02014b50,4)&&HDLE(out,0x314,2)&&HDLE(out,20,2)&&HDLE(out,flags,2)&&HDLE(out,0,2)&&HDLE(out,0,2)&&HDLE(out,33,2)&&HDLE(out,[entry[@"crc"] unsignedIntValue],4)&&HDLE(out,[entry[@"size"] unsignedIntValue],4)&&HDLE(out,[entry[@"size"] unsignedIntValue],4)&&HDLE(out,(uint32_t)name.length,2)&&HDLE(out,0,2)&&HDLE(out,0,2)&&HDLE(out,0,2)&&HDLE(out,0,2)&&HDLE(out,attributes,4)&&HDLE(out,[entry[@"offset"] unsignedIntValue],4)&&HDPut(out,name.bytes,name.length);
         if(!ok)failure=@"Cannot write ZIP directory.";
     }
     off_t end=lseek(out,0,SEEK_CUR);

@@ -110,7 +110,9 @@ SC_Info copy and page writes, and before executable mapping/decryption. It canno
 interrupt a kernel call already in progress; normal cancellation unwinds the private
 staging tree and removes an incomplete decrypted copy.
 ZIP creation enumerates input incrementally, reports enumeration failures, and checks
-cancellation between files and read chunks. Each input is copied only to its observed
+cancellation between entries and read chunks. Root and child directories have explicit
+UTF-8 entries with Unix/DOS directory attributes, so empty folders survive extraction;
+the ZIP32 entry limit includes directories. Each file is copied only to its observed
 size; early EOF, extra bytes or a changed final size fail without following a growing file.
 Cancelled archives remove their temporary
 file and return 143; generated headers remain available for inspection.
