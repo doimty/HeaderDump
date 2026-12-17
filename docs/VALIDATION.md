@@ -131,6 +131,12 @@ worker只按done去重而漏发同数量新映像名。两项分别新增到原 
 UIKit/字体、8Markdown、八类回归入口与本批diff），新增真实动态元数据/长名头clang入口和
 真实socket/JSON/PROGRESS输出捕获均仅检查接入，不能当作原生用例、deb或设备通过。
 
+`e64fb3e` 补上timer重设前的单调时钟启动期限检查；随后 `a964464` 按文件排空依赖校验/
+普通头发布临时对象，并在pool外strong持有依赖名/错误。`9938687` 新增真实HDInjection.m的
+Mac syntax-only/ARC gate，八类运行回归数量保持，不在host执行constructor。本机只完成全量
+静态suite与pool/ARC/命令接入核对；无编译、原生或设备执行、内存测量、新build ID/deb。
+下一次构建和设备验收应覆盖 `9938687` 及其全部前序修复，不能据新增gate关闭时序/交付验收。
+
 本机当前没有 Codemagic/Vault 认证入口，API 只读请求为401，公开 GitHub checks/status未提供
 可用构建链接；本批没有新 build ID 或 deb，也没有重复触发已成功构建。
 
