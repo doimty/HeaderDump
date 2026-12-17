@@ -17,6 +17,14 @@ static NSString *HDSDKRootHeader(NSString *name) {
     if([name isEqualToString:@"NSProxy"])return @"#import <Foundation/NSProxy.h>\n";
     return nil;
 }
+static BOOL HDWriteGeneratedHeader(NSString *text,NSString *file,NSString *directory,NSError **error) {
+    NSError *failure=nil;
+    if([text writeToFile:[directory stringByAppendingPathComponent:file] atomically:YES encoding:NSUTF8StringEncoding error:&failure])return YES;
+    // Cocoa filesystem codes are not CLI exit statuses. Preserve the failed
+    // header and Foundation explanation while classifying this as output I/O.
+    if(error)*error=HDError(74,[NSString stringWithFormat:@"Cannot write header %@: %@",file,failure.localizedDescription?:@"Write failed."]);
+    return NO;
+}
 static NSString *HDProperty(objc_property_t property,HDTypeDecoder *decoder,BOOL classProperty,NSMutableSet<NSString *> *seen,NSString *owner) {
     NSString *name=HDString(property_getName(property));
     if(!HDDeclarationIdentifier(name)){[decoder warn:[NSString stringWithFormat:@"Property name '%@' is not a declaration identifier; skipped.",HDComment(name)]];return @"";}
@@ -360,9 +368,9 @@ NSDictionary *HDGenerateHeaders(NSString *image,NSString *directory,NSError **er
     for(NSString *name in [protocols.allKeys sortedArrayUsingSelector:@selector(compare:)])[preamble appendFormat:@"@protocol %@;\n",name];
     for(NSString *file in [bodies.allKeys sortedArrayUsingSelector:@selector(compare:)]){
         NSString *text=[preamble stringByAppendingString:bodies[file]];
-        if(![text writeToFile:[directory stringByAppendingPathComponent:file] atomically:YES encoding:NSUTF8StringEncoding error:error])return nil;
+        if(!HDWriteGeneratedHeader(text,file,directory,error))return nil;
     }
-    if(![[decoder structureHeader] writeToFile:[directory stringByAppendingPathComponent:structs] atomically:YES encoding:NSUTF8StringEncoding error:error])return nil;
+    if(!HDWriteGeneratedHeader(decoder.structureHeader,structs,directory,error))return nil;
     NSMutableArray *files=[[bodies.allKeys sortedArrayUsingSelector:@selector(compare:)] mutableCopy];[files addObject:structs];
     return @{@"image":image,@"classes":@(classes.count),@"protocols":@(processed.count),@"headers":@(files.count),@"files":files,@"skippedSwiftOrInvalid":skipped,@"warnings":[NSOrderedSet orderedSetWithArray:decoder.warnings].array};
 }

@@ -32,10 +32,14 @@ const char **HDTestCopyClassNamesForImage(const char *image,unsigned int *count)
 // metadata decoding and all emitted declarations use the production code.
 NSError *HDError(NSInteger code,NSString *message){return [NSError errorWithDomain:@"HeaderDump" code:code userInfo:@{NSLocalizedDescriptionKey:message}];}
 NSString *HDSafeName(NSString *name){return name;}
+static NSString *writeFailureLeaf;
 BOOL HDPrepareOutputDirectory(NSString *path,NSError **error){
     if(![NSFileManager.defaultManager createDirectoryAtPath:path withIntermediateDirectories:NO attributes:nil error:error])return NO;
     NSArray *entries=[NSFileManager.defaultManager contentsOfDirectoryAtPath:path error:error];
-    return entries && !entries.count;
+    if(!entries || entries.count)return NO;
+    // Inject an output collision after the normal empty-directory check. Header
+    // emission and its error handling still run through the production code.
+    return !writeFailureLeaf || [NSFileManager.defaultManager createDirectoryAtPath:[path stringByAppendingPathComponent:writeFailureLeaf] withIntermediateDirectories:NO attributes:nil error:error];
 }
 
 typedef struct HDGeneratorPoint { double x; double y; } HDGeneratorPoint;
@@ -319,6 +323,16 @@ int main(int argc,const char *argv[]){
             NSString *className=[suffix isEqualToString:@"String"]?@"NSString":@"NSProxy";
             NSString *sdkHeader=[NSString stringWithContentsOfFile:[destination stringByAppendingPathComponent:[className stringByAppendingString:@".h"]] encoding:NSUTF8StringEncoding error:nil];
             Check([sdkHeader containsString:[@"@interface " stringByAppendingString:className]] && ![sdkHeader containsString:@"Foundation/Foundation.h"],@"SDK class output keeps its real interface without an umbrella redefinition");
+        }
+        NSArray<NSString *> *failureLeaves=@[@"HDGeneratorFixture.h",[image.lastPathComponent stringByAppendingString:@"-Structs.h"]];
+        for(NSUInteger i=0;i<failureLeaves.count;i++){
+            NSString *destination=[root stringByAppendingFormat:@"-WriteFailure-%lu",(unsigned long)i];error=nil;
+            NSDictionary *failed=nil;writeFailureLeaf=failureLeaves[i];
+            @try{failed=HDGenerateHeaders(image,destination,&error);}
+            @finally{writeFailureLeaf=nil;}
+            NSString *prefix=[NSString stringWithFormat:@"Cannot write header %@: ",failureLeaves[i]];
+            Check(!failed && [error.domain isEqualToString:@"HeaderDump"] && error.code==74 && [error.localizedDescription hasPrefix:prefix] && error.localizedDescription.length>prefix.length,@"Class and shared-type header write failures use I/O exit code 74 with their filename and filesystem diagnostic");
+            Check([NSData dataWithContentsOfFile:[destination stringByAppendingPathComponent:@"HDGeneratorBase.h"]].length>0,@"Header write failure retains previously generated headers for inspection");
         }
         fprintf(stderr,"Header generator: %s (%lu failures)\n",failures?"FAILED":"passed",(unsigned long)failures);
         return failures?1:0;
