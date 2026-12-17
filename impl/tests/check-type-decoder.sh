@@ -62,7 +62,7 @@ env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
 env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
   -I"$impl/runtime" "$impl/tests/InjectionSchedulerTests.m" "$impl/runtime/HDInjectionScheduler.m" \
   -framework Foundation -o "$work/check-injection-scheduler"
-for scenario in application late extension; do
+for scenario in application active late extension; do
   "$work/check-injection-scheduler" "$scenario"
 done
 python3 - "$work/check-injection-scheduler" <<'CHECK_INJECTION_DEADLINE'
