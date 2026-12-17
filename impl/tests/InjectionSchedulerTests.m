@@ -30,8 +30,8 @@ int main(int argc,const char *argv[]){
             dispatch_source_set_timer(watchdog,dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC/100),DISPATCH_TIME_FOREVER,0);
             dispatch_resume(watchdog);dispatch_main();
         }
-        if(argc!=2 || (strcmp(argv[1],"extension")!=0 && strcmp(argv[1],"application")!=0 && strcmp(argv[1],"active")!=0 && strcmp(argv[1],"late")!=0))return 64;
-        BOOL extension=strcmp(argv[1],"extension")==0,late=strcmp(argv[1],"late")==0,active=strcmp(argv[1],"active")==0;
+        if(argc!=2 || (strcmp(argv[1],"extension")!=0 && strcmp(argv[1],"application")!=0 && strcmp(argv[1],"active")!=0 && strcmp(argv[1],"late")!=0 && strcmp(argv[1],"nested")!=0))return 64;
+        BOOL extension=strcmp(argv[1],"extension")==0,late=strcmp(argv[1],"late")==0,active=strcmp(argv[1],"active")==0,nested=strcmp(argv[1],"nested")==0;
         HDObserveInjectionLaunch(!extension);
         dispatch_block_t task=^{
             atomic_store(&ranOnMain,NSThread.isMainThread);
@@ -45,7 +45,18 @@ int main(int argc,const char *argv[]){
         // Neither registration nor a main-queue turn permits a UIKit app to
         // dump before launch. Extensions require the first idle run-loop turn.
         Check(atomic_load(&calls)==0,@"Registering metadata work never invokes it synchronously");
-        if(!extension){
+        __block BOOL nestedObserved=NO;
+        if(nested){
+            CFRunLoopPerformBlock(CFRunLoopGetMain(),kCFRunLoopCommonModes, ^{
+                [NSNotificationCenter.defaultCenter postNotificationName:@"UIApplicationDidFinishLaunchingNotification" object:nil];
+                // The original startup source is still on the stack. A nested
+                // run loop can drain the queued main block and become idle.
+                Pump(0.1);
+                Check(atomic_load(&calls)==0,@"A nested startup run loop cannot begin metadata before the outer source returns");
+                nestedObserved=YES;
+            });
+            CFRunLoopWakeUp(CFRunLoopGetMain());
+        }else if(!extension){
             Pump(0.05);Check(atomic_load(&calls)==0,@"A queued main-thread turn alone cannot bypass UIApplication launch");
             // Each process delivers only one lifecycle event. Requiring both
             // would strand background-launched apps or lose activation fallback.
@@ -58,6 +69,7 @@ int main(int argc,const char *argv[]){
         }
         NSDate *until=[NSDate dateWithTimeIntervalSinceNow:3];
         while(!atomic_load(&completed) && until.timeIntervalSinceNow>0)Pump(0.005);
+        if(nested)Check(nestedObserved,@"The nested-loop launch source ran before metadata completion");
         Check(atomic_load(&calls)==1 && !atomic_load(&ranOnMain),@"Launch gating schedules exactly one task on a background queue, including late request preparation");
         Check(atomic_load(&completed)==1 && atomic_load(&mainResponsive),@"Main-queue work remains responsive while the background metadata task is running");
         HDAfterInjectionLaunch(task);

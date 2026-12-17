@@ -1,11 +1,15 @@
 #import "HDInjectionScheduler.h"
 #import <CoreFoundation/CoreFoundation.h>
 #import <dispatch/dispatch.h>
+#include <limits.h>
 #include <unistd.h>
 
 static dispatch_queue_t hdLaunchGate,hdMetadataQueue;
 static BOOL hdLaunchReady,hdTaskStarted;
 static dispatch_block_t hdPendingTask;
+// These two fields are read/written only by the main queue/run-loop callbacks.
+static NSUInteger hdMainRunLoopDepth;
+static BOOL hdLifecycleObserved;
 
 static void HDLaunchQueues(void) {
     static dispatch_once_t once;
@@ -21,27 +25,35 @@ static void HDStartReadyTask(void) {
     dispatch_async(hdMetadataQueue,task);
 }
 static void HDLaunchReturned(void) {
-    // The notification may be posted inside UIApplication's launch stack. Wait
-    // for that stack to unwind; nothing here synchronously waits on main.
+    // A nested run loop can drain this block before the launch stack unwinds.
+    // It records the lifecycle event; the outermost idle observer opens the gate.
     dispatch_async(dispatch_get_main_queue(), ^{
-        dispatch_async(hdLaunchGate, ^{hdLaunchReady=YES;HDStartReadyTask();});
+        hdLifecycleObserved=YES;
     });
 }
 void HDObserveInjectionLaunch(BOOL application) {
     HDLaunchQueues();
+    // Installed before main(), so entry/exit events track every main-loop
+    // nesting level. A launch callback pumping a nested loop is not completion.
+    // Count entry before other observers can enter nested loops, but wait for
+    // the last idle/exit observer before testing readiness or leaving a level.
+    CFRunLoopObserverRef entry=CFRunLoopObserverCreateWithHandler(kCFAllocatorDefault,kCFRunLoopEntry,true,LONG_MIN,^(CFRunLoopObserverRef current,CFRunLoopActivity activity){
+        (void)current;(void)activity;hdMainRunLoopDepth++;
+    });
+    CFRunLoopObserverRef observer=CFRunLoopObserverCreateWithHandler(kCFAllocatorDefault,kCFRunLoopExit|kCFRunLoopBeforeWaiting,true,LONG_MAX,^(CFRunLoopObserverRef current,CFRunLoopActivity activity){
+        if(activity==kCFRunLoopExit){if(hdMainRunLoopDepth)hdMainRunLoopDepth--;return;}
+        if(hdMainRunLoopDepth!=1 || (application && !hdLifecycleObserved))return;
+        CFRunLoopObserverInvalidate(entry);CFRunLoopObserverInvalidate(current);
+        dispatch_async(hdLaunchGate, ^{hdLaunchReady=YES;HDStartReadyTask();});
+    });
+    if(entry && observer){CFRunLoopAddObserver(CFRunLoopGetMain(),entry,kCFRunLoopCommonModes);CFRunLoopAddObserver(CFRunLoopGetMain(),observer,kCFRunLoopCommonModes);}
+    if(entry)CFRelease(entry);if(observer)CFRelease(observer);
     if(application){
         // Notification names are strings deliberately: querying UIApplication
         // or UIScreen here would itself send a message during dyld initialization.
         NSNotificationCenter *center=NSNotificationCenter.defaultCenter;
         for(NSString *name in @[@"UIApplicationDidFinishLaunchingNotification",@"UIApplicationDidBecomeActiveNotification"])
             [center addObserverForName:name object:nil queue:nil usingBlock:^(__unused NSNotification *note){HDLaunchReturned();}];
-    }else{
-        // Extensions and non-UIKit hosts have no UIApplication lifecycle. Their
-        // entry point must run and reach the main run loop before work can start.
-        CFRunLoopObserverRef observer=CFRunLoopObserverCreateWithHandler(kCFAllocatorDefault,kCFRunLoopBeforeWaiting,false,0,^(CFRunLoopObserverRef unused,CFRunLoopActivity activity){
-            (void)unused;(void)activity;HDLaunchReturned();
-        });
-        if(observer){CFRunLoopAddObserver(CFRunLoopGetMain(),observer,kCFRunLoopCommonModes);CFRelease(observer);}
     }
 }
 void HDAfterInjectionLaunch(dispatch_block_t task) {

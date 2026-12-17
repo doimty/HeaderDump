@@ -367,8 +367,10 @@ registers launch/active notifications without messaging UIApplication/UIScreen a
 queues request preparation; root fallback drops to mobile before app main runs.
 It clears DYLD_INSERT_LIBRARIES before app main in both environment-request and
 FrontBoard file-request launches, so child helpers do not inherit the injection.
-Launch completion returns through the main queue before metadata starts in the
-background. Target Class objects are held only as inert pointers, not retained in
+Launch completion reaches the main queue, then the outermost main run loop must
+become idle before metadata starts in the background. A nested startup loop cannot
+open the gate; extensions require the same outermost idle boundary without a
+UIApplication event. Target Class objects are held only as inert pointers, not retained in
 Foundation collections. The generator checks the injected deadline between metadata
 units and checks batches every 32 units and yields after roughly 5 ms of work. Target-side export inspects loaded images only;
 unloaded images fail clearly with a suggestion to use ipsw rather than dlopen and

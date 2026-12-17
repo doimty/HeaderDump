@@ -51,7 +51,8 @@ Works on encrypted App Store apps because classes are read from the live process
   DYLD_INSERT_LIBRARIES=<jbroot path of libhdumpruntime.dylib> and HDUMP_OUT=<dir>, HDUMP_IMAGES=<list>;
   the dylib's constructor only registers launch observation and queues request preparation; it must not
   synchronously walk runtime metadata. After UIApplication launch completion/activation has returned
-  through the main queue (or an extension's main run loop first becomes idle), a serial background
+  through the main queue and the outermost main run loop becomes idle (extensions require only
+  that idle boundary; nested startup loops cannot open the gate), a serial background
   queue dumps requested already-loaded images to HDUMP_OUT, writes a done marker + json summary,
   then _exit(0). Never retain/message target Class objects or dlopen unloaded target images while
   enumerating metadata. This overrides the original constructor-time dump design after Yahel's
