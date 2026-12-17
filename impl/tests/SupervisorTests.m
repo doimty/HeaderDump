@@ -1,4 +1,5 @@
 #undef recv
+#undef poll
 #import <Foundation/Foundation.h>
 #import "HDumpProcess.h"
 #import "HDumpFiles.h"
@@ -26,7 +27,7 @@ BOOL HDLaunchAppViaFBS(NSString *bundleID,NSDictionary *environment,pid_t *pid,N
 }
 typedef struct {uint32_t index;unsigned char digest[32];} Request;
 typedef struct {int32_t code;uint32_t flags;char message[1024];} Reply;
-typedef enum {Valid,Missing,Duplicate,BadDigest,Premature,Truncated,Timeout,EOFBeforeExit,ErrorBeforeExit,ClosedWithoutExit} Scenario;
+typedef enum {Valid,Missing,Duplicate,BadDigest,Premature,Truncated,Timeout,EOFBeforeExit,ErrorBeforeExit,ClosedWithoutExit,PollInterrupted,PollFailure} Scenario;
 static NSUInteger failures;
 static void Check(BOOL ok,NSString *message){if(!ok){fprintf(stderr,"FAIL %s\n",message.UTF8String);failures++;}}
 // Only the Mac compile redirects production recv to this boundary. A real
@@ -41,6 +42,14 @@ ssize_t HDTestRecv(int fd,void *bytes,size_t length,int flags){
         errno=code;return -1;
     }
     return recv(fd,bytes,length,flags);
+}
+static int pollFault,pollDescriptor=-1,pollCalls;
+int HDTestPoll(struct pollfd *descriptors,nfds_t count,int timeout){
+    if(pollDescriptor>=0 && count==1 && descriptors[0].fd==pollDescriptor){
+        pollCalls++;
+        if(pollFault){int code=pollFault;if(code==EINTR)pollFault=0;errno=code;return -1;}
+    }
+    return poll(descriptors,count,timeout);
 }
 static BOOL Transfer(int fd,void *bytes,size_t length,BOOL writing){
     uint8_t *cursor=bytes;
@@ -101,6 +110,13 @@ static void Run(Scenario scenario,int expected,NSString *name){
         close(channel[0]);if(setpgid(0,0)!=0)_exit(93);
         if(scenario==Missing)_exit(0);
         if(scenario==Timeout){for(;;)pause();}
+        if(scenario==PollFailure){
+            signal(SIGTERM,SIG_IGN);
+            // Tell the parent that ignoring SIGTERM is active before injecting
+            // the monitor fault. No Foundation calls occur after this fork.
+            char ready=1;if(!Transfer(channel[1],&ready,1,YES))_exit(94);
+            for(;;)pause();
+        }
         if(scenario==ClosedWithoutExit){close(channel[1]);for(;;)pause();}
         if(scenario==ErrorBeforeExit){close(channel[1]);struct timespec delay={.tv_nsec=250000000};nanosleep(&delay,NULL);_exit(65);}
         if(scenario==Truncated){uint32_t partial=UINT32_MAX;Transfer(channel[1],&partial,sizeof(partial),YES);close(channel[1]);_exit(0);}
@@ -112,9 +128,20 @@ static void Run(Scenario scenario,int expected,NSString *name){
     }
     close(channel[1]);
     if(child<0){close(channel[0]);failures++;return;}
+    if(scenario==PollFailure){char ready=0;Check(Transfer(channel[0],&ready,1,NO) && ready==1,@"Poll failure worker is ready and ignores SIGTERM");}
+    BOOL polling=scenario==PollInterrupted || scenario==PollFailure;
+    pollDescriptor=polling?channel[0]:-1;pollCalls=0;pollFault=scenario==PollInterrupted?EINTR:(scenario==PollFailure?ENOMEM:0);
     NSArray *jobs=scenario==Premature?@[@{@"executable":@"/unused/Fixture.app/Fixture"}]:@[];
-    int result=HDSupervise(child,channel[0],jobs,@"",@"spawn",scenario==Timeout?0.1:5);
+    // The fallback deadline prevents the old busy-loop behavior from hanging CI.
+    // A repaired monitor reports 71 before that deadline rather than 124 later.
+    int result=HDSupervise(child,channel[0],jobs,@"",@"spawn",scenario==Timeout?0.1:(scenario==PollFailure?1:5));
+    if(polling)Check(pollCalls>=(scenario==PollInterrupted?2:1),@"Production supervisor reaches the injected poll boundary and retries EINTR");
+    pollDescriptor=-1;pollFault=0;
     if(result!=expected){fprintf(stderr,"FAIL %s: %d (expected %d)\n",name.UTF8String,result,expected);failures++;}
+    if(scenario==PollFailure){
+        int status=0;errno=0;Check(waitpid(child,&status,WNOHANG)<0 && errno==ECHILD,@"Monitor failure terminates and reaps the worker");
+        errno=0;Check(fcntl(channel[0],F_GETFD)<0 && errno==EBADF,@"Monitor failure closes its IPC descriptor");
+    }
 }
 static void LongErrorReply(void){
     // The prefix length makes the old 1023-byte truncation cut inside a Han
@@ -181,6 +208,8 @@ int main(int argc,const char *argv[]){
         Run(ErrorBeforeExit,65,@"Worker failure survives a clean IPC close");
         Run(ClosedWithoutExit,71,@"Disconnected worker cannot wait forever");
         Run(Timeout,124,@"Metadata watchdog terminates worker");
+        Run(PollInterrupted,0,@"Interrupted poll retries and finalizes normally");
+        Run(PollFailure,71,@"Permanent poll failure cannot spin on a SIGTERM-ignoring worker");
         LongErrorReply();
         ExceptionCleanup();
         NSError *error=nil;

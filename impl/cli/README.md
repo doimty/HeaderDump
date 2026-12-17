@@ -123,6 +123,9 @@ early, repeated or expired transitions and a zero exit without finalization.
 A clean IPC EOF is accepted while the worker returns its exit status; an incomplete
 message still fails. If the worker remains alive for one second after closing IPC,
 the supervisor kills its process group and reports code 71 instead of waiting indefinitely.
+An interrupted poll retries. Other poll errors terminate and reap the worker,
+close IPC and report code 71 with the system explanation; a worker that ignores
+SIGTERM cannot leave an export spinning without an active metadata deadline.
 If a Foundation/private-service exception escapes a job, the supervisor terminates
 and reaps its output worker, closes IPC and returns 70. FrontBoard's inner finally
 still removes its injection state before that outer cleanup.

@@ -26,6 +26,7 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 | 对象数组方法参数 ownership | 原 Mac decoder fixture、generator 真实对象数组方法及既有生成头 clang 入口 | 直接/嵌套/Class/命名对象数组参数保留 bounds，带 ownership 注释回退和独立 warning，ARC 声明检查通过；非对象参数和普通对象 ivar 数组不引入无关限定 | 用例已写，待 CI |
 | 生成头文件写入失败 | 原 Mac generator fixture，在输出空目录检查后分别注入类头/公共类型头的目录碰撞 | 两个生产写入出口均返回 HeaderDump/74，诊断含具体文件名与 Foundation 原因，输出目录及已有文件保留；成功声明仍通过原 clang gate | 用例已写，待 CI |
 | UI 取消通道读取失败 | 原 Mac supervisor fixture 独立进程模式，真实 socket/dispatch read source + Mac 专用 recv 边界注入 | byte/EOF/持续连接错误触发 143；EINTR 重试和暂时 EAGAIN 后仍收到停止请求，永久错误不继续任务或忙等，source 释放 descriptor | 用例已写，待 CI/设备 |
+| supervisor poll 错误收尾 | 原 Mac supervisor fixture，真实 socket/fork worker + Mac 专用 poll 边界注入 | 一次 EINTR 后正常 finalization；持续 ENOMEM 即使 worker 忽略 SIGTERM 也返回 71，系统原因可见、worker 已回收且 IPC 已关闭，不靠后续 watchdog 才退出 | 用例已写，待 CI |
 | Foundation 自身接口与依赖组合 | 公共类型头仅 objc/objc.h/NSZone 前置 typedef，外部 NSObject/NSProxy 根按需导入；Mac inventory 边界选择真实 NSString/NSProxy 元数据 | Mac 生成的 NSString/NSProxy 头单独 clang 检查通过，不被 umbrella 提前定义；普通应用头在预导入 Foundation 后仍通过；设备 Foundation/shared-cache 样本验证 | 用例已写，待 CI/设备 |
 | JSON 标记与大清单 | Mac CI production JSON reader/writer fixture、8 MiB 请求/进度、1 MiB done、64 MiB summary | 正常/9 MiB summary、超限/截断/链接/FIFO 回归通过；解析失败为 HeaderDump/65，写入失败为 HeaderDump/74，保留文件名和底层诊断；设备大应用 summary 验证及具体错误 | 用例已写，待 CI/设备 |
 | 静态 Mach-O、共享缓存 | `HDumpStatic.m` + 固定 ipsw flags | 未加密文件、fat slice、缓存镜像生成有效 .h | 待设备 |

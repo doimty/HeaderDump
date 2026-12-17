@@ -492,7 +492,7 @@ BOOL HDRequestInjectedJob(int channel,NSUInteger index,NSDictionary *job,NSError
     return HDReadReply(channel,error);
 }
 int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString *runtime,NSString *launcher,NSTimeInterval workerTimeout){
-    NSUInteger nextJob=0;int status=0;double interruptedAt=0,channelClosedAt=0;BOOL disconnectedStalled=NO;
+    NSUInteger nextJob=0;int status=0,pollError=0;double interruptedAt=0,channelClosedAt=0;BOOL disconnectedStalled=NO;
     double deadline=workerTimeout>0?HDClock()+workerTimeout:0;BOOL timedOut=NO,channelOpen=YES,protocolFailed=NO,finalizing=NO;
     if(geteuid()==0){
         gid_t group=HD_MOBILE_GID;
@@ -514,7 +514,13 @@ int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString 
         if(channelClosedAt && now-channelClosedAt>=1){disconnectedStalled=YES;HDKill(worker);}
         struct pollfd p={.fd=channelOpen?channel:-1,.events=POLLIN};int ready=poll(&p,1,100);
         if(ready<0&&errno==EINTR)continue;
-        if(ready<0){kill(worker,SIGTERM);continue;}
+        if(ready<0){
+            // A failed monitor cannot safely serve further worker requests.
+            // Do not keep sending SIGTERM to a worker that may ignore it while
+            // an unbounded app/ipsw plan has no overall deadline yet.
+            pollError=errno?:EIO;HDKill(worker);
+            while(waitpid(worker,&status,0)<0 && errno==EINTR){}break;
+        }
         if(!(p.revents&POLLIN)){
             if(p.revents&(POLLHUP|POLLERR|POLLNVAL)){channelOpen=NO;channelClosedAt=HDClock();}
             continue;
@@ -589,6 +595,7 @@ int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString 
     }@finally{close(channel);}
     if(timedOut){fprintf(stderr,"ERR %s exceeded %.0f seconds; its worker was terminated.\n",finalizing?"Export finalization":"Runtime image export",finalizing?300.0:workerTimeout);return 124;}
     if(hdSignal){fprintf(stderr,"ERR Export interrupted.\n");return 128+hdSignal;}
+    if(pollError){fprintf(stderr,"ERR Cannot monitor output worker IPC: %s.\n",strerror(pollError));return 71;}
     if(disconnectedStalled){fprintf(stderr,"ERR Output worker did not exit after closing its IPC channel.\n");return 71;}
     if(protocolFailed){fprintf(stderr,"ERR Worker IPC message was interrupted or incomplete.\n");return 71;}
     if(WIFEXITED(status) && WEXITSTATUS(status)==0 && !finalizing){fprintf(stderr,"ERR Output worker exited without finalizing its export.\n");return 71;}
