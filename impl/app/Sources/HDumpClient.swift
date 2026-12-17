@@ -112,6 +112,9 @@ enum Preferences {
             safe += piece; bytes += length
         }
         if safe.isEmpty { safe = "HeaderDump" }
+        // Export browsing skips hidden entries. Keep dot-prefixed app/image
+        // names visible, including their sibling ZIP, after a successful export.
+        if safe.hasPrefix(".") { safe = "_" + safe }
         let format = DateFormatter(); format.locale = Locale(identifier: "en_US_POSIX"); format.dateFormat = "yyyyMMdd-HHmmss"
         return (outputRoot as NSString).appendingPathComponent("\(safe)-\(mode.rawValue)-\(format.string(from: Date()))-\(UUID().uuidString.prefix(6))")
     }
