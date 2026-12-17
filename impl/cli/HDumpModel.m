@@ -335,12 +335,15 @@ NSArray<HDumpImage *> *HDImagesForApp(HDumpApp *app,NSError **error) {
     if(!HDInspectMachO(app.executable,NULL,NULL,error))return nil;
     if(!HDAddImage(images, app.executable.lastPathComponent, app.executable, @"main",error))return nil;
     if(!images.count){if(error)*error=HDError(65,@"Application main executable changed during image enumeration.");return nil;}
+    // Use the canonical main path as the host for every app image so a
+    // /var vs /private/var spelling cannot split one app into two injection jobs.
+    NSString *host = images.firstObject.path;
     NSString *frameworks = [app.path stringByAppendingPathComponent:@"Frameworks"];
-    images.firstObject.hostExecutable=app.executable;
-    if(!HDWalkImages(HDHostPathForRead(frameworks),app.executable,images,0,YES,error))return nil;
+    images.firstObject.hostExecutable=host;
+    if(!HDWalkImages(HDHostPathForRead(frameworks),host,images,0,YES,error))return nil;
     NSString *plugins = [app.path stringByAppendingPathComponent:@"PlugIns"];
-    if(!HDWalkImages(HDHostPathForRead(plugins),app.executable,images,0,YES,error))return nil;
-    if(!HDAddBundleDylibs(app.path,app.executable,images,error))return nil;
+    if(!HDWalkImages(HDHostPathForRead(plugins),host,images,0,YES,error))return nil;
+    if(!HDAddBundleDylibs(app.path,host,images,error))return nil;
     return images;
 }
 

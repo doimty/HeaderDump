@@ -4,7 +4,9 @@
 #include <libkern/OSByteOrder.h>
 #include <mach-o/fat.h>
 #include <mach-o/loader.h>
+#include <limits.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -121,7 +123,11 @@ static void CheckAppDiscovery(NSString *root){
 }
 static void CheckAppImages(NSString *root){
     NSFileManager *fm=NSFileManager.defaultManager;
-    HDumpApp *app=[HDumpApp new];app.path=[NSURL fileURLWithPath:Directory(root,@"Fixture.app")].URLByResolvingSymlinksInPath.path;app.executable=[app.path stringByAppendingPathComponent:@"Fixture"];
+    HDumpApp *app=[HDumpApp new];
+    // realpath keeps /private/var (macOS temp dirs, iOS /var) like the inspector's canonical image paths;
+    // NSURL symlink resolution strips /private and made every host comparison fail.
+    char appReal[PATH_MAX];Check(realpath(Directory(root,@"Fixture.app").fileSystemRepresentation,appReal)!=NULL,@"Resolve app fixture path");
+    app.path=@(appReal);app.executable=[app.path stringByAppendingPathComponent:@"Fixture"];
     Check([Thin(CPU_SUBTYPE_ARM64_ALL,0) writeToFile:app.executable atomically:YES],@"Write app main fixture");
     NSError *error=nil;NSArray<HDumpImage *> *images=HDImagesForApp(app,&error);
     Check(images.count==1 && error==nil && [images[0].hostExecutable isEqualToString:app.executable],@"Absent optional directories retain main executable");

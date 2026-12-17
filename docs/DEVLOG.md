@@ -1,5 +1,6 @@
 # DEVLOG
 ## 接续检查点（2026-12-17 CST，继续模块静态审计，构建/设备验收待补）
+- Codemagic `6b23a323`（bc44730）：类型解码通过，Mach-O inspector 8 项失败。原因：fixture 用 NSURL 解析临时目录会去掉 /private，而 inspector 统一 realpath，宿主路径对不上；产品侧主程序宿主也未规范化，显式 /var 路径时可能把同一 App 拆成两个注入任务。修复：fixture 改用 realpath；HDImagesForApp 以规范化主程序路径作为全部镜像宿主。待复验。
 - 最新功能提交 `a684437`，已先把上一批检查点保存/推送为 `cedaead`，再逐模块提交/非 force 推送 `4663bc6` mobile runtime 会话目录创建/容器收集后清理错误 73/74、`a684437` 显式 cache-only framework 使用 plist executable 名。后者复用原系统枚举 helper，原 Mac inspector fixture 补“无磁盘 binary、目录名与 executable 不同”断言；Apple 编译/执行仍待 CI。沿已有实现继续审查，未重写模块或丢弃工作。
 - 在 `a684437` 通过同范围全量静态检查：4 Python AST、4 shell/postinst、3 Python heredoc、4 plist/entitlements、workflow 6 段 shell/指定 Xcode16.4/mac_mini_m2/两个触发分支/3 artifacts、81 双语键/格式/69 字面量 lookup、UIKit/字体、8 Markdown UTF-8/README 链接、既有 native fixture 入口及 `cedaead..HEAD` diff。fetch 确认功能分支与 origin 0/0、记录前工作树干净、75 个跟踪文件，main 双方仍 `9e51db2`。本轮未构建/运行 Mac 或设备程序，未触发 Codemagic；没有新 deb/包检查/设备证据，NSString 修复及后续回归仍待对应提交日志。完整目标 active，未合 main；下一次 CI/设备证据到来时优先处理实际失败。
 - 最新功能提交 `98f3ae1`，本批从干净同步的 `53208af` 接续，已逐模块提交/非 force 推送 `ce86696` 只有协议属性的 Class/init getter 回退、`1044d75` 后台分享归档失败持久显示、`98f3ae1` helper 诊断管道永久 read 错误终止/reap/74。协议用例检查真实 runtime property API 无隐式 getter、已有 required/optional 方法不重复，helper 用例在真实 pipe/shell PID 行后注入 EIO，沿既有 Mac 入口；均未编译执行。UI 失败状态未上机，详见下方模块记录。
