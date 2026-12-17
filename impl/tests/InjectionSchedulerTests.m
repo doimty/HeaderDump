@@ -25,6 +25,9 @@ int main(int argc,const char *argv[]){
             watchdog=HDCreateInjectionWatchdog(queue, ^{
                 if(stall){for(;;)pause();} // Model a blocked JSON/file operation.
                 // A finalizer that already claimed completion returns here.
+                // Model it completing during the old one-second grace: the
+                // watchdog must exit 124 before this late publisher can run.
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC/10),dispatch_get_global_queue(QOS_CLASS_DEFAULT,0), ^{_exit(99);});
             });
             if(!watchdog)return 71;
             dispatch_source_set_timer(watchdog,dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC/100),DISPATCH_TIME_FOREVER,0);

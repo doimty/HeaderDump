@@ -72,6 +72,9 @@ dispatch_source_t HDCreateInjectionWatchdog(dispatch_queue_t queue,dispatch_bloc
         // diagnostic path can itself block in JSON encoding or filesystem I/O.
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC),terminationQueue, ^{_exit(124);});
         reportTimeout();
+        // A finalizer may already own completion and make reporting return.
+        // Do not leave it another second to publish success after expiry.
+        _exit(124);
     });
     return source;
 }
