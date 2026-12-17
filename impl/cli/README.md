@@ -130,7 +130,12 @@ suggesting --image, and headers remain in the output. JSON reads reject growth o
 truncation while reading, final symlinks and special files without blocking.
 The UIKit bridge optionally supplies a socket on stdin with `HDUMP_CANCEL_STDIN=1`.
 Only the supervisor monitors it; a byte or disconnection requests the same cleanup as
-SIGTERM. Terminal invocations keep their existing stdin/signal behavior.
+SIGTERM. Interrupted receives retry immediately; a temporary not-ready result waits
+for readiness again. A permanent receive failure also requests cleanup, since that
+socket can no longer deliver Stop Export. Separate Mac fixture invocations exercise
+the production monitor with real sockets and injected receive faults; no signal state
+or dispatch source carries between cases. Terminal invocations keep their existing
+stdin/signal behavior.
 The supervisor and re-executed worker unblock SIGINT/SIGTERM when installing their
 cleanup handlers. Worker spawn starts with an explicit empty signal mask/default
 dispositions, so a caller's blocked signals cannot silently disable cancellation.

@@ -22,6 +22,7 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 | 防御性解析/Swift 跳过/非法编码 | Mac 主机 `impl/tests/check-type-decoder.sh`，含函数指针/双指针/const 数组指针、struct/union/匿名名称碰撞、零宽 b0 位域对齐屏障、t/T 128 位整数、C11 atomic 值/依赖、j 整数复数、非法方法数组返回/void 参数、qualified void 值/属性、真实 callback ivar/方法 | 正常/畸形/深度/超长回归、指针层级/聚合身份与生成 fixture clang 检查通过，设备不崩溃 | 用例已写，未运行 |
 | readonly 与 setter 冲突元数据 | 原 Mac generator fixture 动态注册 R/S 两种顺序，包含 @dynamic | 生成头 clang 检查通过；只读属性的冲突 setter 留在注释和具体 warning，属性选项中不保留冲突且 @dynamic 注释不丢失 | 用例已写，待 CI |
 | 异常 dealloc 返回值 | 原 Mac generator fixture 动态协议、生成头 clang 入口 | 精确无参数实例 dealloc 的非 void 结果留在原签名注释和具体 warning；正常 void、类方法、__dealloc 和 dealloc: 继续声明，头文件 ARC 检查通过 | 用例已写，待 CI |
+| UI 取消通道读取失败 | 原 Mac supervisor fixture 独立进程模式，真实 socket/dispatch read source + Mac 专用 recv 边界注入 | byte/EOF/持续连接错误触发 143；EINTR 重试和暂时 EAGAIN 后仍收到停止请求，永久错误不继续任务或忙等，source 释放 descriptor | 用例已写，待 CI/设备 |
 | Foundation 自身接口与依赖组合 | 公共类型头仅 objc/objc.h/NSZone 前置 typedef，外部 NSObject/NSProxy 根按需导入；Mac inventory 边界选择真实 NSString/NSProxy 元数据 | Mac 生成的 NSString/NSProxy 头单独 clang 检查通过，不被 umbrella 提前定义；普通应用头在预导入 Foundation 后仍通过；设备 Foundation/shared-cache 样本验证 | 用例已写，待 CI/设备 |
 | JSON 标记与大清单 | Mac CI production JSON reader fixture、8 MiB 请求/进度、1 MiB done、64 MiB summary | 正常/9 MiB summary、超限/截断/链接/FIFO 回归通过；设备大应用 summary 验证及具体错误 | 用例已写，待 CI/设备 |
 | 静态 Mach-O、共享缓存 | `HDumpStatic.m` + 固定 ipsw flags | 未加密文件、fat slice、缓存镜像生成有效 .h | 待设备 |

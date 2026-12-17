@@ -43,9 +43,13 @@ env -u SDKROOT "$compiler" -isysroot "$sdk" -x objective-c-header -fobjc-arc -fb
   -fsyntax-only -Werror "$work/header-fixtures-FoundationString/NSString.h" \
   "$work/header-fixtures-FoundationProxy/NSProxy.h"
 env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
+  -include "$impl/tests/host/SupervisorOverrides.h" \
   -I"$impl/tests/host" -I"$impl/cli" "$impl/tests/SupervisorTests.m" \
   "$impl/cli/HDumpProcess.m" "$impl/cli/HDumpFiles.m" -framework Foundation -lz -o "$work/check-supervisor"
 "$work/check-supervisor"
+for scenario in byte eof eintr eagain reset; do
+  "$work/check-supervisor" "--cancel-$scenario"
+done
 env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
   -I"$impl/cli" "$impl/tests/FrontBoardLaunchTests.m" "$impl/cli/HDumpLaunch.m" \
   -framework Foundation -o "$work/check-frontboard"

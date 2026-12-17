@@ -1,3 +1,4 @@
+#undef recv
 #import <Foundation/Foundation.h>
 #import "HDumpProcess.h"
 #import "HDumpFiles.h"
@@ -6,8 +7,10 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
@@ -26,10 +29,57 @@ typedef struct {int32_t code;uint32_t flags;char message[1024];} Reply;
 typedef enum {Valid,Missing,Duplicate,BadDigest,Premature,Truncated,Timeout,EOFBeforeExit,ErrorBeforeExit,ClosedWithoutExit} Scenario;
 static NSUInteger failures;
 static void Check(BOOL ok,NSString *message){if(!ok){fprintf(stderr,"FAIL %s\n",message.UTF8String);failures++;}}
+// Only the Mac compile redirects production recv to this boundary. A real
+// dispatch source/socket still drives cancellation; other supervisor reads pass
+// through unchanged. Transient faults happen once; reset persists until exit.
+static _Atomic int receiveFault,receiveCalls,receiveDescriptor=-1;
+ssize_t HDTestRecv(int fd,void *bytes,size_t length,int flags){
+    atomic_store(&receiveDescriptor,fd);
+    atomic_fetch_add(&receiveCalls,1);int code=atomic_load(&receiveFault);
+    if(code){
+        if(code==EINTR || code==EAGAIN)atomic_store(&receiveFault,0);
+        errno=code;return -1;
+    }
+    return recv(fd,bytes,length,flags);
+}
 static BOOL Transfer(int fd,void *bytes,size_t length,BOOL writing){
     uint8_t *cursor=bytes;
     while(length){ssize_t count=writing?write(fd,cursor,length):read(fd,cursor,length);if(count<0 && errno==EINTR)continue;if(count<=0)return NO;cursor+=count;length-=(size_t)count;}
     return YES;
+}
+static int CancellationChannel(const char *mode){
+    int channel[2];
+    if(socketpair(AF_UNIX,SOCK_STREAM,0,channel)!=0)return 91;
+    if(dup2(channel[0],STDIN_FILENO)<0){close(channel[0]);close(channel[1]);return 92;}
+    if(channel[0]!=STDIN_FILENO)close(channel[0]);
+    if(strcmp(mode,"--cancel-eintr")==0)atomic_store(&receiveFault,EINTR);
+    if(strcmp(mode,"--cancel-eagain")==0)atomic_store(&receiveFault,EAGAIN);
+    if(strcmp(mode,"--cancel-reset")==0)atomic_store(&receiveFault,ECONNRESET);
+    HDInstallSignalHandlers();NSError *error=nil;
+    if(setenv("HDUMP_CANCEL_STDIN","1",1)!=0 || !HDMonitorCancellation(&error)){
+        close(STDIN_FILENO);close(channel[1]);return 93;
+    }
+    // The monitor owns a duplicate. Retain the peer during the error cases so
+    // an eventual EOF cannot make a regressed error-ignoring handler pass.
+    close(STDIN_FILENO);
+    if(strcmp(mode,"--cancel-eof")==0){close(channel[1]);channel[1]=-1;}
+    else{char byte=1;Check(Transfer(channel[1],&byte,1,YES),@"Deliver UI cancellation readiness");}
+    for(unsigned i=0;i<200 && !HDInterrupted();i++){
+        struct timespec delay={.tv_nsec=10000000};nanosleep(&delay,NULL);
+    }
+    Check(HDInterrupted() && HDInterruptionStatus()==143,@"UI byte, EOF or permanent receive failure reaches SIGTERM cleanup");
+    Check(atomic_load(&receiveCalls)>0,@"The production monitor uses the injected receive boundary");
+    if(strcmp(mode,"--cancel-eintr")==0 || strcmp(mode,"--cancel-eagain")==0)
+        Check(atomic_load(&receiveCalls)>=2,@"Transient receive failure retries without losing the stop request");
+    int monitored=atomic_load(&receiveDescriptor);BOOL closed=NO;
+    for(unsigned i=0;i<200 && monitored>=0;i++){
+        errno=0;if(fcntl(monitored,F_GETFD)<0 && errno==EBADF){closed=YES;break;}
+        struct timespec delay={.tv_nsec=10000000};nanosleep(&delay,NULL);
+    }
+    Check(closed,@"Cancelling the read source closes its duplicated socket descriptor");
+    if(channel[1]>=0)close(channel[1]);
+    fprintf(stderr,"Cancellation monitor %s: %s (%lu failures)\n",mode,failures?"FAILED":"passed",(unsigned long)failures);
+    return failures?1:0;
 }
 @interface HDThrowingPlan : NSObject
 - (NSUInteger)count;
@@ -116,8 +166,10 @@ static void ExceptionCleanup(void){
     Check(waited<0 && errno==ECHILD,@"Exception cleanup reaps the output worker");
     Check(fcntl(channel[0],F_GETFD)<0 && errno==EBADF,@"Exception cleanup closes the IPC descriptor");
 }
-int main(void){
+int main(int argc,const char *argv[]){
     @autoreleasepool {
+        if(argc==2 && (strcmp(argv[1],"--cancel-byte")==0 || strcmp(argv[1],"--cancel-eof")==0 || strcmp(argv[1],"--cancel-eintr")==0 || strcmp(argv[1],"--cancel-eagain")==0 || strcmp(argv[1],"--cancel-reset")==0))return CancellationChannel(argv[1]);
+        if(argc!=1)return 64;
         Check(signal(SIGCHLD,SIG_IGN)!=SIG_ERR,@"Simulate inherited automatic child reaping");
         HDInstallSignalHandlers();
         struct sigaction childDisposition={0};

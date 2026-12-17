@@ -54,8 +54,13 @@ BOOL HDMonitorCancellation(NSError **error){
     cancellation=dispatch_source_create(DISPATCH_SOURCE_TYPE_READ,(uintptr_t)fd,0,dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0));
     if(!cancellation){close(fd);if(error)*error=HDError(71,@"Cannot monitor the UI cancellation channel.");return NO;}
     dispatch_source_set_event_handler(cancellation,^{
-        char byte;ssize_t count=recv(fd,&byte,1,MSG_DONTWAIT);
-        if(count>=0){hdSignal=SIGTERM;dispatch_source_cancel(cancellation);}
+        char byte;ssize_t count;
+        do{count=recv(fd,&byte,1,MSG_DONTWAIT);}while(count<0 && errno==EINTR);
+        // A permanently failed socket cannot deliver the UI's stop request.
+        // Treat it like EOF, while a readiness race may simply try again later.
+        if(count>=0 || (errno!=EAGAIN && errno!=EWOULDBLOCK)){
+            hdSignal=SIGTERM;dispatch_source_cancel(cancellation);
+        }
     });
     dispatch_source_set_cancel_handler(cancellation,^{close(fd);});
     dispatch_resume(cancellation);return YES;
