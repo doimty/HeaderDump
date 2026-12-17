@@ -46,13 +46,23 @@ BOOL HDPrepareOutputDirectory(NSString *path,NSError **error){
 typedef struct HDGeneratorPoint { double x; double y; } HDGeneratorPoint;
 typedef struct HDGeneratorAligned { char prefix; unsigned : 0; int value; } HDGeneratorAligned;
 typedef struct HDGeneratorObjectStorage { id __unsafe_unretained *items; } HDGeneratorObjectStorage;
+typedef struct HDGeneratorObjectFields {
+    id __unsafe_unretained object;
+    int count;
+    id __unsafe_unretained second;
+    NSString * __unsafe_unretained named;
+    id<NSCopying> __unsafe_unretained qualified;
+    id __unsafe_unretained *storage;
+    _Atomic(id) atomicObject;
+    NSObject * __unsafe_unretained last;
+} HDGeneratorObjectFields;
 typedef struct HDGeneratorUnionPayload { id __unsafe_unretained value; } HDGeneratorUnionPayload;
 typedef union HDGeneratorObjectUnion {
     NSObject * __unsafe_unretained named;
     id __unsafe_unretained objects[2];
     HDGeneratorUnionPayload payload;
-    NSInteger integer;
     id __unsafe_unretained object;
+    NSInteger integer;
 } HDGeneratorObjectUnion;
 @protocol HDGeneratorParent
 - (NSInteger)requiredValue;
@@ -83,6 +93,7 @@ typedef union HDGeneratorObjectUnion {
     NSObject * __unsafe_unretained *_namedObjectStorage;
     id __unsafe_unretained (*_objectRows)[3];
     HDGeneratorObjectStorage _storage;
+    HDGeneratorObjectFields _objectFields;
     HDGeneratorObjectUnion _objectUnion;
 }
 @property(nonatomic,copy,getter=displayTitle,setter=renameTitle:) NSString *title;
@@ -328,7 +339,9 @@ int main(int argc,const char *argv[]){
         Check([classHeader containsString:@"id __unsafe_unretained /* ARC ownership unavailable */ *objectStorage;"] && [classHeader containsString:@"- (id __unsafe_unretained /* ARC ownership unavailable */ *)objectStorage;"] && [classHeader containsString:@"- (void)readObject:(id __unsafe_unretained /* ARC ownership unavailable */ *)arg1;"] && [structs containsString:@"id __unsafe_unretained /* ARC ownership unavailable */ *items_0;"],@"The same ownership fallback covers properties, method parameters/results and aggregate fields");
         Check([classHeader containsString:@"- (void * /* invalid array return type */)hd_invalidReturn;"] && [classHeader containsString:@"- (void)hd_invalidArgument:(void * /* invalid void argument type */)arg1;"],@"Invalid runtime method types produce annotated declarable signatures");
         Check([classHeader containsString:@"- (void)consumeObjects:(id __unsafe_unretained /* ARC ownership unavailable */ [3])arg1;"],@"Compiler-emitted object array parameters retain bounds and declarable ARC ownership");
-        Check([classHeader containsString:@"HDUnion_HDGeneratorObjectUnion _objectUnion;"] && [classHeader containsString:@"- (HDUnion_HDGeneratorObjectUnion)unionValue:(HDUnion_HDGeneratorObjectUnion)arg1;"] && [structs containsString:@"id __unsafe_unretained /* ARC ownership unavailable */ object_4;"] && [structs containsString:@"id __unsafe_unretained /* ARC ownership unavailable */ objects_1[2];"] && [structs containsString:@"id __unsafe_unretained /* ARC ownership unavailable */ value_0;"],@"Real union ivar and by-value method preserve their layouts without inferred strong union members");
+        Check([classHeader containsString:@"HDUnion_HDGeneratorObjectUnion _objectUnion;"] && [classHeader containsString:@"- (HDUnion_HDGeneratorObjectUnion)unionValue:(HDUnion_HDGeneratorObjectUnion)arg1;"] && [structs containsString:@"id __unsafe_unretained /* ARC ownership unavailable */ object_3;"] && [structs containsString:@"id __unsafe_unretained /* ARC ownership unavailable */ objects_1[2];"] && [structs containsString:@"id __unsafe_unretained /* ARC ownership unavailable */ value_0;"],@"Real union ivar and by-value method preserve their layouts without inferred strong union members");
+        Check([classHeader containsString:@"HD_HDGeneratorObjectFields _objectFields;"] && [structs containsString:@"struct HD_HDGeneratorObjectFields {\n    id object_0;\n    int count_1;\n    id second_2;\n    NSString * named_3;\n    id<NSCopying> qualified_4;\n    id __unsafe_unretained /* ARC ownership unavailable */ *storage_5;\n    _Atomic(id) atomicObject_6;\n    NSObject * last_7;"],@"Compiler-emitted plain id, named/protocol objects, pointer and atomic storage preserve adjacent field labels and types");
+        Check(![structs containsString:@"@class count;"] && ![structs containsString:@"@class integer;"] && ![structs containsString:@"@class atomicObject;"] && ![structs containsString:@"@class last;"],@"Real aggregate field labels do not become invented class declarations");
         Check([classHeader containsString:@"- (Class)initClass:(long long)arg1 __attribute__((objc_method_family(none))) /* ARC method family unavailable */;"] && [classHeader containsString:@"- (Class)__initClass __attribute__((objc_method_family(none))) /* ARC method family unavailable */;"],@"Class-returning init names retain a declarable ARC family fallback even after leading underscores");
         Check([classHeader containsString:@"- (Class)initializeFixture;"] && [classHeader containsString:@"+ (Class)initClass;"],@"Lowercase init continuations and class methods do not acquire an instance-init fallback");
         NSRange primaryEnd=[classHeader rangeOfString:@"\n@end\n"];

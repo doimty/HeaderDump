@@ -110,7 +110,7 @@ NSString *HDDemangle(NSString *name) {
     }
     return value;
 }
-- (HDType *)parse:(const char **)cursor end:(const char *)end depth:(NSUInteger)depth {
+- (HDType *)parse:(const char **)cursor end:(const char *)end depth:(NSUInteger)depth fieldValue:(BOOL)fieldValue {
     HDType *t=[HDType new];
     if(depth>64 || *cursor>=end){[self warn:@"Truncated encoding or recursion limit; represented as void *. "];return t;}
     BOOL isConst=NO,isComplex=NO;
@@ -132,7 +132,13 @@ NSString *HDDemangle(NSString *name) {
             t.objectType=YES;
             t.base=@"id";
             if(*cursor<end && **cursor=='?'){(*cursor)++;t.base=@"id /* block; runtime encoding omits its signature */";break;}
-            NSString *s=[self quoted:cursor end:end];
+            const char *nameStart=*cursor;NSString *s=[self quoted:cursor end:end];
+            // In a labelled aggregate, plain id is only '@'. The following
+            // quote can instead name the next field. A real object name is
+            // followed by another field label or the aggregate's closing tag.
+            if(fieldValue && *cursor>nameStart && *cursor<end && **cursor!='"' && **cursor!='}' && **cursor!=')'){
+                *cursor=nameStart;s=@"";
+            }
             NSArray *parts=[s componentsSeparatedByString:@"<"];
             NSString *cls=parts.firstObject;
             NSMutableArray *protocols=[NSMutableArray array];
@@ -163,7 +169,7 @@ NSString *HDDemangle(NSString *name) {
             // void-pointer fallback would incorrectly turn every callback into **.
             if(**cursor=='?'){(*cursor)++;t.base=@"void * /* function pointer; runtime encoding omits its signature */";break;}
             const char *start=*cursor;
-            HDType *pointee=[self parse:cursor end:end depth:depth+1];
+            HDType *pointee=[self parse:cursor end:end depth:depth+1 fieldValue:fieldValue];
             if([pointee.kind isEqualToString:@"bitfield"]){[self warn:@"Pointer encoding refers to a bitfield; represented as void *. "];break;}
             // Foundation declares typedef struct _NSZone NSZone. Keep this known
             // opaque pointer's identity so NSCopying matches the SDK signature.
@@ -185,7 +191,7 @@ NSString *HDDemangle(NSString *name) {
             t.kind=@"pointer";t.child=pointee;break;
         }
         case 'A': {
-            HDType *value=[self parse:cursor end:end depth:depth+1];
+            HDType *value=[self parse:cursor end:end depth:depth+1 fieldValue:fieldValue];
             // C11 atomic values cannot contain arrays, void, another atomic
             // or a top-level qualified type. Preserve a declarable fallback for
             // such metadata instead of silently removing its atomic identity.
@@ -200,7 +206,8 @@ NSString *HDDemangle(NSString *name) {
             BOOL overflow=NO;const char *digits=*cursor;
             NSUInteger count=[self number:cursor end:end limit:1048576 overflow:&overflow];
             BOOL hasCount=*cursor>digits;
-            HDType *element=[self parse:cursor end:end depth:depth+1];
+            // The array's ']' separates its element from the next field label.
+            HDType *element=[self parse:cursor end:end depth:depth+1 fieldValue:NO];
             BOOL closed=*cursor<end && **cursor==']';
             if(closed)(*cursor)++;
             else {*cursor=end;[self warn:@"Unterminated array encoding; represented as void *. "];}
@@ -230,11 +237,11 @@ NSString *HDDemangle(NSString *name) {
             if(*cursor<end && **cursor=='='){
                 (*cursor)++;NSMutableArray *fields=[NSMutableArray array];NSUInteger i=0;
                 while(*cursor<end && **cursor!=close && i<4096){
-                    const char *before=*cursor;NSString *label=[self quoted:cursor end:end];
+                    const char *before=*cursor;BOOL labelled=**cursor=='"';NSString *label=[self quoted:cursor end:end];
                     if(!HDIdentifier(label))label=[NSString stringWithFormat:@"field%lu",(unsigned long)i];
                     // Runtime metadata may repeat labels. Field indices keep declarations unique.
                     else label=[label stringByAppendingFormat:@"_%lu",(unsigned long)i];
-                    HDType *field=[self parse:cursor end:end depth:depth+1];
+                    HDType *field=[self parse:cursor end:end depth:depth+1 fieldValue:labelled];
                     if(field.isVoid){field.base=@"void * /* invalid void field */";[self warn:@"Invalid void aggregate field; represented as void *. "];}
                     [fields addObject:@{@"name":label,@"type":field}];i++;
                     if(*cursor<=before)break;
@@ -274,7 +281,7 @@ NSString *HDDemangle(NSString *name) {
     if(!encoding){[self warn:@"Missing type encoding."];return [HDType new];}
     size_t n=strnlen(encoding,65536);
     if(n==65536){[self warn:@"Type encoding exceeds 64 KiB."];return [HDType new];}
-    const char *p=encoding;HDType *type=[self parse:&p end:encoding+n depth:0];
+    const char *p=encoding;HDType *type=[self parse:&p end:encoding+n depth:0 fieldValue:NO];
     if(p!=encoding+n)[self warn:@"Trailing bytes after a type encoding were ignored."];
     // Runtime ivars/properties need complete value layouts. Pointer references to
     // opaque aggregates are legal, while a direct/array value cannot be declared.
@@ -291,7 +298,7 @@ NSString *HDDemangle(NSString *name) {
     const char *cursor=encoding,*end=encoding+length;
     NSMutableArray<HDType *> *types=[NSMutableArray array];
     while(cursor<end && types.count<259){
-        const char *before=cursor;[types addObject:[self parse:&cursor end:end depth:0]];
+        const char *before=cursor;[types addObject:[self parse:&cursor end:end depth:0 fieldValue:NO]];
         if(cursor<=before){[self warn:@"Method type parser made no progress."];return @[];}
         // Frame size and signed register/stack offsets are not part of a type.
         if(cursor<end && (*cursor=='+' || *cursor=='-'))cursor++;
