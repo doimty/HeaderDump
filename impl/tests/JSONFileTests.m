@@ -49,6 +49,9 @@ int main(int argc,const char *argv[]){
         NSDictionary *small=@{@"ok":@YES,@"token":@"fixture",@"images":@[]};
         Check(HDWriteJSON(small,path,&error),@"Write small JSON");
         Check([HDReadJSONWithLimit(path,1024*1024,&error) isEqual:small],@"Read small JSON within marker bound");
+        NSString *badDestination=[path stringByAppendingPathComponent:@"child.json"];error=nil;
+        Check(!HDWriteJSON(small,badDestination,&error) && [error.domain isEqualToString:@"HeaderDump"] && error.code==74 && [error.localizedDescription containsString:@"Cannot write JSON child.json:"],@"JSON write failures use I/O exit code 74 and retain the destination diagnostic");
+        error=nil;
         NSMutableString *payload=[NSMutableString stringWithCapacity:9*1024*1024];
         for(NSUInteger i=0;i<9*1024;i++)[payload appendString:[@"x" stringByPaddingToLength:1024 withString:@"x" startingAtIndex:0]];
         Check(HDWriteJSON(@{@"payload":payload},path,&error),@"Write summary larger than progress bound");
@@ -61,7 +64,7 @@ int main(int argc,const char *argv[]){
         if(descriptor>=0)close(descriptor);error=nil;
         Check(!HDReadJSONWithLimit(path,HD_JSON_SUMMARY_LIMIT,&error) && error.code==65 && [error.localizedDescription containsString:@"64 MiB"],@"Reject oversized manifest with concrete limit error");
         Check([@"{\"images\":[" writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil],@"Write truncated JSON");error=nil;
-        Check(!HDReadJSONWithLimit(path,1024*1024,&error) && error!=nil,@"Truncated JSON reports parse error");
+        Check(!HDReadJSONWithLimit(path,1024*1024,&error) && [error.domain isEqualToString:@"HeaderDump"] && error.code==65 && [error.localizedDescription containsString:@"Cannot parse JSON summary.json:"],@"Truncated JSON reports input exit code 65 with its filename and parse diagnostic");
         NSString *link=[root stringByAppendingPathComponent:@"link.json"];
         Check(symlink(path.fileSystemRepresentation,link.fileSystemRepresentation)==0,@"Create JSON symlink");error=nil;
         Check(!HDReadJSONWithLimit(link,1024*1024,&error) && error.code==74,@"Reject final JSON symlink");

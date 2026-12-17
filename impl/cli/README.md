@@ -130,6 +130,9 @@ Injected summaries have a separate 64 MiB bound; progress/request JSON keeps its
 smaller 8 MiB bound and done markers 1 MiB. Oversized manifests produce a clear error
 suggesting --image, and headers remain in the output. JSON reads reject growth or
 truncation while reading, final symlinks and special files without blocking.
+Malformed JSON uses input exit code 65; JSON write failures use I/O exit code 74.
+The filename and Foundation explanation remain in the diagnostic, while Cocoa's
+error numbers are not treated as CLI exit codes (or reduced to software error 70).
 The UIKit bridge optionally supplies a socket on stdin with `HDUMP_CANCEL_STDIN=1`.
 Only the supervisor monitors it; a byte or disconnection requests the same cleanup as
 SIGTERM. Interrupted receives retry immediately; a temporary not-ready result waits

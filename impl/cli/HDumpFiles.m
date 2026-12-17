@@ -94,8 +94,13 @@ BOOL HDPrepareOutputDirectory(NSString *path,NSError **error) {
     return YES;
 }
 BOOL HDWriteJSON(id object,NSString *path,NSError **error) {
-    NSData *data=[NSJSONSerialization dataWithJSONObject:object options:NSJSONWritingPrettyPrinted|NSJSONWritingSortedKeys error:error];
-    return data && [data writeToFile:path options:NSDataWritingAtomic error:error];
+    NSError *failure=nil;
+    NSData *data=[NSJSONSerialization dataWithJSONObject:object options:NSJSONWritingPrettyPrinted|NSJSONWritingSortedKeys error:&failure];
+    if(!data){if(error)*error=HDError(65,[NSString stringWithFormat:@"Cannot encode JSON %@: %@",path.lastPathComponent,failure.localizedDescription?:@"Invalid JSON object."]);return NO;}
+    if(![data writeToFile:path options:NSDataWritingAtomic error:&failure]){
+        if(error)*error=HDError(74,[NSString stringWithFormat:@"Cannot write JSON %@: %@",path.lastPathComponent,failure.localizedDescription?:@"Write failed."]);return NO;
+    }
+    return YES;
 }
 id HDReadJSON(NSString *path) {
     return HDReadJSONWithLimit(path,8u*1024u*1024u,NULL);
@@ -120,7 +125,11 @@ id HDReadJSONWithLimit(NSString *path,NSUInteger limit,NSError **error) {
     }
     close(fd);
     if(!ok){if(error)*error=HDError(74,@"JSON input changed or could not be completely read.");return nil;}
-    return [NSJSONSerialization JSONObjectWithData:data options:0 error:error];
+    NSError *failure=nil;id object=[NSJSONSerialization JSONObjectWithData:data options:0 error:&failure];
+    // Cocoa's parse code (e.g. 3840) is not a CLI exit status. Keep the
+    // underlying explanation, but classify malformed marker/summary data as 65.
+    if(!object && error)*error=HDError(65,[NSString stringWithFormat:@"Cannot parse JSON %@: %@",path.lastPathComponent,failure.localizedDescription?:@"Invalid JSON data."]);
+    return object;
 }
 NSString *HDProtocolText(NSString *text) {
     NSMutableString *line=[NSMutableString string];
