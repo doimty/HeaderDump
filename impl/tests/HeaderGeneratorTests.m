@@ -523,6 +523,9 @@ int main(int argc,const char *argv[]){
         NSString *missingRoot=[root stringByAppendingString:@"-UnloadedImage"];error=nil;
         NSArray *unloaded=HDDumpLoadedImages(@[@{@"path":@"/fixture/HeaderDumpNotLoaded.dylib",@"output":missingRoot}],nil,^BOOL{return YES;},&error);
         Check(!unloaded && error.code==69 && [error.localizedDescription containsString:@"not loaded"] && [error.localizedDescription containsString:@"ipsw"] && runtimeLoadAttempts==0 && ![NSFileManager.defaultManager fileExistsAtPath:missingRoot],@"An injected image that is not loaded fails clearly without dlopen, target initializers or an output directory");
+        __block NSUInteger inventoryChecks=0;error=nil;
+        NSArray *inventoryExpired=HDDumpLoadedImages(@[@{@"path":@"/fixture/HeaderDumpNotLoaded.dylib",@"output":missingRoot}],nil,^BOOL{return ++inventoryChecks<2;},&error);
+        Check(!inventoryExpired && error.code==124 && inventoryChecks==2 && runtimeLoadAttempts==0 && ![NSFileManager.defaultManager fileExistsAtPath:missingRoot],@"Budget expiration inside the dyld inventory returns timeout 124 before a missing-image result, dlopen or generation");
         NSString *progressRoot=[root stringByAppendingString:@"-ProgressExpired"];error=nil;
         __block BOOL progressExpired=NO;
         __block NSUInteger progressCalls=0;
