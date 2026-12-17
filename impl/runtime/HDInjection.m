@@ -147,6 +147,12 @@ __attribute__((constructor)) static void HDInjectedEntry(void) {
         BOOL application=NO;
         if(bundle){CFStringRef extension=CFURLCopyPathExtension(bundle);application=extension && CFStringCompare(extension,CFSTR("app"),kCFCompareCaseInsensitive)==kCFCompareEqualTo;if(extension)CFRelease(extension);CFRelease(bundle);}
         HDObserveInjectionLaunch(application);
-        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0), ^{@autoreleasepool {HDPrepareInjectedEntry();}});
+        // An async global block can start before this initializer returns and
+        // race other dyld initializers' Foundation class initialization. The
+        // injected launch runs on main: return through its queue first, then
+        // perform JSON/path preparation on the background queue.
+        dispatch_async(dispatch_get_main_queue(), ^{
+            dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0), ^{@autoreleasepool {HDPrepareInjectedEntry();}});
+        });
     }
 }
