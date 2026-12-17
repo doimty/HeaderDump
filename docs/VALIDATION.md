@@ -74,7 +74,6 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 | 中文开源说明与非官方声明 | README、MIT LICENSE、模块文档 | 文档与实际行为一致、上游许可随包 | 源码已补；随包证据待 CI |
 | runtime 会话目录创建/容器清理 | mobile worker 创建 .hdump-NNN、mobile collector 完成复制并关闭 fd 后删除临时树 | 创建失败为 HeaderDump/73，收集后清理失败为 74，包含完整路径/底层原因；均 fatal，既有启动/超时/取消错误仍优先 | 源码已补，待 CI/设备 |
 | 显式 cache-only framework target | CLI fallback 复用 HDImageNameFromFrameworkPath，原 Mac inspector 只有 plist 且 executable 名不同样本 | 磁盘文件优先；无磁盘文件时依据有效 CFBundleExecutable 形成 install path，runtime/ipsw 接收相同解析结果，不能按目录名误猜镜像 | 用例/源码已补，待 CI/设备 |
-
 | 元数据扫描不初始化目标类 | 类清单仅存 NSValue 裸指针，Class 局部/参数显式 unsafe，原 Mac generator 的真实未初始化类计数与生成文件检查 | 导出前后目标 +initialize 计数均零且声明仍产出；小红书/UIScreen 样本不再因 retain 类触发主线程初始化等待 | 已接入真机 watchdog 原因修复，源码静态复核，Mac 用例未执行，待 CI/设备 |
 | 头文件发布阶段协作预算 | decoder 前置声明/union/聚合字段与生成器 adoption/依赖/preamble 循环检查、最终头写入/清单组装后的检查；原 Mac generator 的实际最终文件失效用例 | 早期遍历和最后文件写入期间预算失效均报124，无成功清单，已生成头可保留排查；长循环分片、主线程响应与独立 watchdog 保持 | 源码/fixture 已补，仅静态复核，未编译执行，待 CI/设备 |
 | 注入启动完成后后台导出 | HDInjectionScheduler 的通知/主队列返回/扩展 idle 门控，HDInjection 异步准备、loaded-only 导出、分片预算/独立 watchdog；Mac scheduler 四场景（launch-only/active-only/晚请求/扩展）与 generator 预算/硬 deadline 用例 | constructor/启动通知栈不 dump，后台恰一次且任务运行期间主队列响应；单个生命周期事件即可调度，晚请求不丢状态，重复通知不重入；不主动初始化 UIKit 或加载新 target 镜像，20s 协作/25s 独立/启动30s/CLI60s/IPC100s 超时正确，reporter 卡住也在 watchdog 触发约1s内以124退出，discover 9.59.1 原场景不再 0x8BADF00D；对应 deb/检查报告与设备复验 | 真实崩溃已记录并接入修复/回归；仅静态复核，新原生用例未执行，待 CI/设备 |
@@ -84,11 +83,18 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 Yahel 反馈小红书 discover 9.59.1、iOS15.1.1：HDInjectedEntry 在 dyld initializer 内同步
 进入生成器，UIScreen initialize 等待主线程超过20秒，watchdog0x8BADF00D。修复功能提交
 依次为 `b0351e3`（不 retain 目标类）、`9a4eb7f`（启动完成后后台执行与分片/超时）、
-`73f614c`（main 前快照并清除注入环境）。已非 force 推送 feat/v0.1，未合 main。
+`73f614c`（main 前快照并清除注入环境）。后续 `7176142` 确保 JSON/文件收尾阻塞时也能
+独立硬退出，`d095244` 补齐 FrontBoard 文件请求分支的 DYLD 环境清理，`1a6d355` 隔离四类
+调度回归并验证任务内主队列响应，`67a5b5d` 将20秒协作预算延续到最终头文件/清单发布。
+均已非 force 推送 feat/v0.1，未合 main；下一次验收构建须覆盖以上全部提交。
 
 `73f614c` 静态检查通过：5 Python、4 shell/postinst、4 heredoc、4 plist、workflow6段脚本/
 指定工具链、81双语键与格式、UIKit/字体、Markdown UTF-8、八类 Mac fixture 接入和本批 diff。
 新增未初始化类计数、真实生成预算到期、启动通知/晚请求/扩展调度用例均未编译执行。
+`67a5b5d` 再通过5份 Python AST、4份 shell/postinst、5段内嵌 Python、4份 plist、workflow
+6段脚本/指定工具链/分支/产物、81双语键/格式/引用、UIKit/字体、Markdown UTF-8、八类 Mac
+回归接入及本批 diff 静态检查。单个生命周期事件、后台任务中的主队列响应、最终真实文件落盘
+后预算失效、reporter 返回/卡住仍124退出等新增原生场景均未编译执行。
 不得将静态检查写成设备崩溃已修复。还需对应 workflow 成功、deb/SHA-256、package-check.json、
 host-checks.txt，以及原设备小红书全映像/单映像、UI启动可交互、超时/取消/输出清理复验。
 
