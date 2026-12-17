@@ -130,6 +130,13 @@ ZIP 空目录、属性隐式 dealloc getter、已导出总览实时 footer 和 J
 ownership 回退已推送。后者补充直接/嵌套/Class/命名对象数组的生成协议，以及真实对象数组
 方法的原有 clang 检查入口；均未编译/执行，相关语义与 UI 操作仍待 CI/设备，验收状态不变。
 
+截至 `0d17b25` 同范围全量静态检查通过（4 Python/4 shell/3 heredoc/4 plist、workflow
+6 段 shell/工具链/两个分支/3 artifacts、79 双语键/格式/引用、UIKit/字体、8 Markdown/
+README 链接与本批 diff）。新增生成头 I/O、文件分享类型检查、supervisor poll 收尾、
+后台删除导航、注入失败 errorCode 和 RootHide 加载诊断已逐模块推送。新增 Mac generator/
+supervisor/JSON fixture 未编译执行，UI/加载/注入未上机；CI NSString 修复仍待对应新提交
+的实际 clang 日志。没有将这些静态检查写成构建、deb/包检查或设备验收通过。
+
 ## 设备取证（待录入）
 
 保持目标设备 iPhone14,3、iOS15.1.1、Dopamine RootHide/TrollStore 环境，记录 RootHide 版本。
