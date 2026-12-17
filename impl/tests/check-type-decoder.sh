@@ -61,6 +61,11 @@ env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
   -I"$impl/cli" "$impl/tests/FrontBoardLaunchTests.m" "$impl/cli/HDumpLaunch.m" \
   -framework Foundation -o "$work/check-frontboard"
 "$work/check-frontboard"
+# The scheduler fixture does not link the real dyld constructor. Type-check that
+# production entry separately without linking/running it on the Mac host.
+env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
+  -fsyntax-only -I"$impl/tests/host" -I"$impl/cli" -I"$impl/runtime" \
+  "$impl/runtime/HDInjection.m"
 env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
   -I"$impl/runtime" "$impl/tests/InjectionSchedulerTests.m" "$impl/runtime/HDInjectionScheduler.m" \
   -framework Foundation -o "$work/check-injection-scheduler"
