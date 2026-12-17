@@ -139,6 +139,12 @@ Mac syntax-only/ARC gate，八类运行回归数量保持，不在host执行cons
 静态suite与pool/ARC/命令接入核对；无编译、原生或设备执行、内存测量、新build ID/deb。
 下一次构建和设备验收应覆盖 `9938687` 及其全部前序修复，不能据新增gate关闭时序/交付验收。
 
+接续 `fd93a1e` 将启动期限从注入入口起算，主队列排队和后台请求准备只消耗剩余时间；准备
+返回时已过期则不登记metadata，准备自身阻塞仍靠CLI兜底。`7341231` 补上已知无继承关系对象
+的init getter声明回退及真实属性/方法、父子类/协议/未知类/custom-RR回归，并沿原独立与
+Foundation预导入头检查。全量静态suite与unsafe层级/擦除返回值guard接入核对通过；未调用
+clang或执行原生/设备代码。交付构建需覆盖 `7341231` 及前序修复，尚无对应新deb/报告。
+
 本机当前没有 Codemagic/Vault 认证入口，API 只读请求为401，公开 GitHub checks/status未提供
 可用构建链接；本批没有新 build ID 或 deb，也没有重复触发已成功构建。
 
