@@ -174,7 +174,7 @@ static NSString *HDCategory(Method method,NSString *className) {
 }
 // Public runtime APIs merge categories into the class. Attribute methods by their
 // implementation image so categories extending classes in other images are exported.
-static NSString *HDExternalCategories(Class __unsafe_unretained cls,NSString *image,HDTypeDecoder *decoder) {
+static NSString *HDExternalCategories(Class __unsafe_unretained cls,const char *imagePath,HDTypeDecoder *decoder) {
     NSString *name=HDString(class_getName(cls));
     if(!HDDeclarationIdentifier(name) || [name hasPrefix:@"_Tt"] || [name hasPrefix:@"$s"])return nil;
     NSMutableDictionary<NSString *,NSMutableArray<NSString *> *> *groups=[NSMutableDictionary dictionary];
@@ -189,7 +189,7 @@ static NSString *HDExternalCategories(Class __unsafe_unretained cls,NSString *im
             address=ptrauth_strip(address,ptrauth_key_function_pointer);
 #endif
             Dl_info info={0};
-            if(!dladdr(address,&info) || ![HDString(info.dli_fname) isEqualToString:image])continue;
+            if(!dladdr(address,&info) || !info.dli_fname || strcmp(info.dli_fname,imagePath)!=0)continue;
             NSString *selector=HDString(sel_getName(method_getName(methods[i])));
             if([seen containsObject:selector])continue;[seen addObject:selector];
             NSString *line=HDMethod(method_getName(methods[i]),NULL,methods[i],!meta,decoder);
@@ -386,6 +386,8 @@ static NSString *HDClassHeader(Class __unsafe_unretained cls,HDTypeDecoder *deco
 }
 static NSDictionary *HDGenerateHeadersBody(NSString *image,NSString *directory,HDTypeDecoder *decoder,NSError **error) {
     [decoder checkpoint];
+    const char *imagePath=image.UTF8String;
+    if(!imagePath || !*imagePath){if(error)*error=HDError(65,@"Expected a nonempty UTF-8 image path.");return nil;}
     if(getuid()!=HD_MOBILE_UID || geteuid()!=HD_MOBILE_UID || getgid()!=HD_MOBILE_GID || getegid()!=HD_MOBILE_GID){if(error)*error=HDError(77,@"Header generation requires mobile:mobile credentials.");return nil;}
     if(!HDPrepareOutputDirectory(directory,error))return nil;
     NSMutableDictionary *bodies=[NSMutableDictionary dictionary],*protocols=[NSMutableDictionary dictionary];
@@ -393,7 +395,7 @@ static NSDictionary *HDGenerateHeadersBody(NSString *image,NSString *directory,H
     // container can send +retain and enter its +initialize (UIKit may wait for
     // the main thread). Keep only inert pointers and use runtime C APIs below.
     NSMutableArray *skipped=[NSMutableArray array];NSMutableDictionary<NSString *,NSValue *> *classes=[NSMutableDictionary dictionary];
-    unsigned count=0;const char **names=objc_copyClassNamesForImage(image.UTF8String,&count);
+    unsigned count=0;const char **names=objc_copyClassNamesForImage(imagePath,&count);
     if(count>1000000)[decoder warn:@"Image class inventory exceeds 1000000 entries; remaining classes were omitted."];
     for(unsigned i=0;names && i<MIN(count,1000000u);i++){
         [decoder checkpoint];
@@ -419,7 +421,7 @@ static NSDictionary *HDGenerateHeadersBody(NSString *image,NSString *directory,H
         [decoder checkpoint];
         NSString *name=HDString(class_getName(external[i]));if([local containsObject:name])continue;
         @autoreleasepool {@try{
-            NSString *body=HDExternalCategories(external[i],image,decoder);
+            NSString *body=HDExternalCategories(external[i],imagePath,decoder);
             if(body)bodies[[name stringByAppendingString:@"+Categories.h"]]=body;
         }@catch(NSException *exception){if([exception.name isEqualToString:@"HDMetadataDeadline"])@throw;[decoder warn:HDComment(exception.reason?:@"Category metadata exception.")];}}
     }
@@ -429,7 +431,7 @@ static NSDictionary *HDGenerateHeadersBody(NSString *image,NSString *directory,H
     if(count>1000000)[decoder warn:@"Global protocol inventory exceeds 1000000 entries; the image protocol scan was truncated."];
     for(unsigned i=0;all && i<MIN(count,1000000u);i++){
         [decoder checkpoint];
-        Dl_info info={0};if(dladdr((__bridge const void *)all[i],&info) && [HDString(info.dli_fname) isEqualToString:image])HDCollectProtocol(all[i],protocols,0,decoder);
+        Dl_info info={0};if(dladdr((__bridge const void *)all[i],&info) && info.dli_fname && strcmp(info.dli_fname,imagePath)==0)HDCollectProtocol(all[i],protocols,0,decoder);
     }free(all);
     // Types can refer to unadopted protocols. Resolve those too, to a bounded fixed point.
     NSMutableSet *processed=[NSMutableSet set];
