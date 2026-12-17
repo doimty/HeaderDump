@@ -17,6 +17,29 @@ uid_t HDTestGetEUID(void){return HD_MOBILE_UID;}
 
 static NSUInteger failures;
 static void Check(BOOL ok,NSString *message){if(!ok){fprintf(stderr,"FAIL %s\n",message.UTF8String);failures++;}}
+static void CheckRuntimeManifests(NSString *path){
+    void (^check)(id,id,NSInteger)=^(id files,id headers,NSInteger expectedCode){
+        NSError *error=nil;NSDictionary *source=@{@"files":files,@"headers":headers};
+        Check(HDWriteJSON(source,path,&error),@"Serialize the runtime manifest fixture");
+        NSDictionary *record=HDReadJSONWithLimit(path,1024*1024,&error);
+        Check(record!=nil && !error,@"Read the serialized runtime manifest before testing its validation");
+        NSArray *validated=record?HDRuntimeHeaderFiles(record,&error):nil;
+        if(expectedCode)Check(!validated && [error.domain isEqualToString:@"HeaderDump"] && error.code==expectedCode,@"Malformed serialized manifest counts/names fail before filesystem access with the expected code");
+        else Check(validated!=nil && [validated isEqual:files] && !error,@"Valid serialized manifest retains exact Unicode filenames and integral counts");
+    };
+    for(id count in @[@1,@1.0])check(@[@"示例.h"],count,0);
+    for(id count in @[@YES,@NO,@1.5,@0,@2,@(-1),@1000001,@"1",NSNull.null])check(@[@"示例.h"],count,70);
+    check(@[@"示例.h",@"Types.h"],@2,0);
+    check(@[@"示例.h",@"示例.h"],@2,70);
+    check(@[],@0,70);check(NSNull.null,@1,70);check(@"示例.h",@1,70);
+    unichar nul=0;
+    NSString *embeddedNUL=[[@"示例.h" stringByAppendingString:[NSString stringWithCharacters:&nul length:1]] stringByAppendingString:@"shadow.h"];
+    for(id name in @[@"../示例.h",@"/示例.h",@"Nested/示例.h",@"示例.txt",@"",@"line\nbreak.h",embeddedNUL,@1,NSNull.null])check(@[name],@1,74);
+    NSError *error=nil;
+    Check(!HDRuntimeHeaderFiles(@{@"files":@[@"示例.h"]},&error) && error.code==70,@"Missing manifest count cannot imply one header");
+    unichar invalid[]={0xd800,'.','h'};NSString *invalidUTF16=[NSString stringWithCharacters:invalid length:3];error=nil;
+    Check(!HDRuntimeHeaderFiles(@{@"files":@[invalidUTF16],@"headers":@1},&error) && error.code==74,@"A non-UTF-8 filename cannot reach a filesystem representation");
+}
 int main(int argc,const char *argv[]){
     @autoreleasepool {
         if(argc!=2)return 64;
@@ -75,6 +98,7 @@ int main(int argc,const char *argv[]){
             Check(record!=nil && error==nil && [failure.domain isEqualToString:@"HeaderDump"] && failure.code==expected && [failure.localizedDescription isEqualToString:runtimeFailure[@"error"]],@"Serialized injected failures preserve valid exit codes and Unicode diagnostics; malformed or legacy codes retain failure 70");
         }
         Check(HDRuntimeSummaryError(@{@"errorCode":@74,@"error":@0}).code==74 && [HDRuntimeSummaryError(@{}).localizedDescription isEqualToString:@"Runtime failed."],@"Missing or non-string failure messages use a stable fallback");
+        CheckRuntimeManifests(path);
         error=nil;
         NSMutableString *payload=[NSMutableString stringWithCapacity:9*1024*1024];
         for(NSUInteger i=0;i<9*1024;i++)[payload appendString:[@"x" stringByPaddingToLength:1024 withString:@"x" startingAtIndex:0]];

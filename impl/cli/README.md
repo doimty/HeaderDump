@@ -206,6 +206,9 @@ each image keeps its nearest extension executable as the runtime injection host.
 Runtime summaries include each requested path and a generated-header manifest.
 After injection the worker checks image order/identity, header counts, unique safe
 filenames and the presence/ownership of every nonempty .h before accepting success.
+Header counts must be numeric integers equal to the manifest length; booleans and
+fractions are rejected. Names must be unique UTF-8 .h leaves without control
+characters, including NUL, so a JSON name cannot be truncated by a C filesystem call.
 Failed injected summaries carry a numeric errorCode alongside the diagnostic.
 After checking the token and both failure states, direct-spawn and FrontBoard
 collection preserve that status (for example, 74 for header output I/O). Legacy,

@@ -118,18 +118,14 @@ static BOOL HDInjectedResults(NSDictionary *job,NSMutableArray *results,NSError 
     if(![marker[@"ok"] isKindOfClass:NSNumber.class] || ![marker[@"ok"] boolValue] || ![summary[@"ok"] isKindOfClass:NSNumber.class] || ![summary[@"ok"] boolValue] || ![summary[@"images"] isKindOfClass:NSArray.class] || [summary[@"images"] count]!=[job[@"requests"] count]){if(error)*error=HDError(70,@"Runtime completion state or image count does not match the request.");return NO;}
     for(NSUInteger i=0;i<[job[@"requests"] count];i++){
         NSDictionary *request=job[@"requests"][i];id image=summary[@"images"][i];
-        if(![image isKindOfClass:NSDictionary.class] || ![image[@"requestedPath"] isEqual:request[@"path"]] || ![image[@"files"] isKindOfClass:NSArray.class] || ![image[@"headers"] isKindOfClass:NSNumber.class]){
+        if(![image isKindOfClass:NSDictionary.class] || ![image[@"requestedPath"] isEqual:request[@"path"]]){
             if(error)*error=HDError(70,@"Runtime summary does not match the requested image plan.");return NO;
         }
-        NSArray *files=image[@"files"];
-        if(!files.count || files.count>1000000 || [image[@"headers"] unsignedIntegerValue]!=files.count || [NSSet setWithArray:files].count!=files.count){
-            if(error)*error=HDError(70,@"Runtime summary has an invalid header manifest.");return NO;
-        }
+        NSArray<NSString *> *files=HDRuntimeHeaderFiles(image,error);if(!files)return NO;
         int directory=open(HDHostPath(request[@"output"]).fileSystemRepresentation,O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW);
         if(directory<0){if(error)*error=HDError(74,@"Runtime output directory is missing or inaccessible.");return NO;}
         BOOL valid=YES;
-        for(id file in files){
-            if(![file isKindOfClass:NSString.class] || ![file isEqual:[file lastPathComponent]] || ![[file pathExtension] isEqualToString:@"h"]){valid=NO;break;}
+        for(NSString *file in files){
             struct stat st;
             if(fstatat(directory,[file fileSystemRepresentation],&st,AT_SYMLINK_NOFOLLOW)!=0 || !S_ISREG(st.st_mode) || st.st_size<=0 || st.st_uid!=HD_MOBILE_UID || st.st_gid!=HD_MOBILE_GID){valid=NO;break;}
         }

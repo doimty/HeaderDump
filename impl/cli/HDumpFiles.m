@@ -146,6 +146,25 @@ NSError *HDRuntimeSummaryError(NSDictionary *summary) {
     }
     return HDError(status,[message isKindOfClass:NSString.class] && [message length]?message:@"Runtime failed.");
 }
+NSArray<NSString *> *HDRuntimeHeaderFiles(NSDictionary *image,NSError **error) {
+    id files=image[@"files"],headers=image[@"headers"];
+    // boolValue/unsignedIntegerValue accept true and truncate fractions. A
+    // manifest count must describe exactly the bounded array received over JSON.
+    if(![files isKindOfClass:NSArray.class] || ![headers isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)headers)==CFBooleanGetTypeID() || ![files count] || [files count]>1000000 || [headers doubleValue]!=(double)[files count]){
+        if(error)*error=HDError(70,@"Runtime summary has an invalid header manifest.");return nil;
+    }
+    for(id file in files){
+        // NSString can contain NUL, but filesystemRepresentation is a C string.
+        // Reject controls before a truncated name can identify a different file.
+        if(![file isKindOfClass:NSString.class] || ![file isEqual:[file lastPathComponent]] || ![[file pathExtension] isEqualToString:@"h"] || [file rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].location!=NSNotFound || ![file dataUsingEncoding:NSUTF8StringEncoding]){
+            if(error)*error=HDError(74,@"Runtime header manifest contains an unsafe filename.");return nil;
+        }
+    }
+    if([NSSet setWithArray:files].count!=[files count]){
+        if(error)*error=HDError(70,@"Runtime summary has an invalid header manifest.");return nil;
+    }
+    return files;
+}
 NSString *HDProtocolText(NSString *text) {
     NSMutableString *line=[NSMutableString string];
     NSUInteger limit=MIN(text.length,4096u);

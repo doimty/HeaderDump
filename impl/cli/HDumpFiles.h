@@ -22,6 +22,9 @@ id _Nullable HDReadJSONWithLimit(NSString *path, NSUInteger limit, NSError **err
 // Call only after validating the failed marker/summary identity and state.
 // Older summaries without an errorCode retain the original software-error code.
 NSError *HDRuntimeSummaryError(NSDictionary *summary);
+// Validate the serialized header count and safe unique leaf names before using
+// a runtime manifest in filesystem calls. File existence/ownership is checked by the caller.
+NSArray<NSString *> *_Nullable HDRuntimeHeaderFiles(NSDictionary *image, NSError **error);
 typedef BOOL (^HDArchiveCancellation)(void);
 BOOL HDWriteZipForDirectory(NSString *directory, NSString *_Nullable *_Nullable zipPath, HDArchiveCancellation _Nullable cancelled, NSError **error);
 NSString *HDProtocolText(NSString *text);
