@@ -55,6 +55,7 @@ env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
   -framework Foundation -o "$work/check-frontboard"
 "$work/check-frontboard"
 env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
+  -Dgeteuid=HDTestGetEUID \
   -I"$impl/tests/host" -I"$impl/cli" "$impl/tests/JSONFileTests.m" "$impl/cli/HDumpFiles.m" \
   -framework Foundation -lz -o "$work/check-json"
 "$work/check-json" "$work/json-fixtures"

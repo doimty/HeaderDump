@@ -84,13 +84,16 @@ BOOL HDPrepareOutputDirectory(NSString *path,NSError **error) {
     if (geteuid()!=HD_MOBILE_UID) { if(error)*error=HDError(77,@"Refusing to create output with root credentials.");return NO; }
     if (!path.isAbsolutePath) { if(error)*error=HDError(64,@"Output must be an absolute path.");return NO; }
     NSFileManager *fm=NSFileManager.defaultManager;
-    if (![fm createDirectoryAtPath:path withIntermediateDirectories:YES attributes:@{NSFilePosixPermissions:@0755} error:error]) return NO;
+    NSError *failure=nil;
+    if (![fm createDirectoryAtPath:path withIntermediateDirectories:YES attributes:@{NSFilePosixPermissions:@0755} error:&failure]) {
+        if(error)*error=HDError(73,[NSString stringWithFormat:@"Cannot create output directory %@: %@",path,failure.localizedDescription?:@"Creation failed."]);return NO;
+    }
     struct stat st;
     if (lstat(path.fileSystemRepresentation,&st)!=0 || !S_ISDIR(st.st_mode) || st.st_uid!=HD_MOBILE_UID || st.st_gid!=HD_MOBILE_GID) {
         if(error)*error=HDError(73,@"Output must be a directory owned by mobile:mobile, without a final symlink.");return NO;
     }
-    NSArray *items=[fm contentsOfDirectoryAtPath:path error:error];
-    if (!items) return NO;
+    NSArray *items=[fm contentsOfDirectoryAtPath:path error:&failure];
+    if (!items) { if(error)*error=HDError(74,[NSString stringWithFormat:@"Cannot read output directory %@: %@",path,failure.localizedDescription?:@"Read failed."]);return NO; }
     if (items.count) { if(error)*error=HDError(73,@"Output directory is not empty; choose a new -o directory.");return NO; }
     return YES;
 }

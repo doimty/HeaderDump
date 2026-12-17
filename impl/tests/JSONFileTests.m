@@ -1,3 +1,4 @@
+#undef geteuid
 #import <Foundation/Foundation.h>
 #import "HDumpFiles.h"
 #include <errno.h>
@@ -7,6 +8,12 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+// Only this Mac compile substitutes the initial credential query so directory
+// creation errors are tested regardless of the CI account's numeric UID. These
+// failure cases stop before the real filesystem owner/mode checks; no setuid or
+// other credential-changing function is invoked by the fixture.
+uid_t HDTestGetEUID(void){return HD_MOBILE_UID;}
 
 static NSUInteger failures;
 static void Check(BOOL ok,NSString *message){if(!ok){fprintf(stderr,"FAIL %s\n",message.UTF8String);failures++;}}
@@ -51,6 +58,11 @@ int main(int argc,const char *argv[]){
         Check([HDReadJSONWithLimit(path,1024*1024,&error) isEqual:small],@"Read small JSON within marker bound");
         NSString *badDestination=[path stringByAppendingPathComponent:@"child.json"];error=nil;
         Check(!HDWriteJSON(small,badDestination,&error) && [error.domain isEqualToString:@"HeaderDump"] && error.code==74 && [error.localizedDescription containsString:@"Cannot write JSON child.json:"],@"JSON write failures use I/O exit code 74 and retain the destination diagnostic");
+        for(NSString *destination in @[path,[path stringByAppendingPathComponent:@"child"]]){
+            error=nil;NSString *prefix=[NSString stringWithFormat:@"Cannot create output directory %@: ",destination];
+            Check(!HDPrepareOutputDirectory(destination,&error) && [error.domain isEqualToString:@"HeaderDump"] && error.code==73 && [error.localizedDescription hasPrefix:prefix] && error.localizedDescription.length>prefix.length,@"A file at the output directory or an ancestor reports creation code 73 with its path and Foundation explanation");
+            Check([HDReadJSONWithLimit(path,1024*1024,NULL) isEqual:small],@"Directory creation failure retains the existing file");
+        }
         error=nil;
         NSMutableDictionary *runtimeFailure=[@{@"ok":@NO,@"token":@"fixture",@"images":@[],@"error":@"Cannot write header 示例.h: filesystem failure"} mutableCopy];
         NSArray *cases=@[@[@1,@1],@[@65,@65],@[@69,@69],@[@74,@74],@[@77,@77],@[@124,@124],@[@255,@255],@[@0,@70],@[@256,@70],@[@(-1),@70],@[@74.5,@70],@[@YES,@70],@[@NO,@70],@[@"74",@70],@[NSNull.null,@70]];

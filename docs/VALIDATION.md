@@ -34,6 +34,7 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 | worker 注入/finalization 回复 poll 错误 | 原 Mac supervisor fixture，真实 socket 与预置 reply、Mac 专用 poll 边界注入 | 两条等待路径 EINTR 后成功，永久 ENOMEM 立即返回 HeaderDump/71 与系统原因，注入真实超时保持 124；请求种类正确，caller-owned channel 保持可收尾 | 用例已写，待 CI |
 | Foundation 自身接口与依赖组合 | 公共类型头仅 objc/objc.h/NSZone 前置 typedef，外部 NSObject/NSProxy 根按需导入；Mac inventory 边界选择真实 NSString/NSProxy 元数据 | Mac 生成的 NSString/NSProxy 头单独 clang 检查通过，不被 umbrella 提前定义；普通应用头在预导入 Foundation 后仍通过；设备 Foundation/shared-cache 样本验证 | 用例已写，待 CI/设备 |
 | JSON 标记与大清单 | Mac CI production JSON reader/writer fixture、8 MiB 请求/进度、1 MiB done、64 MiB summary | 正常/9 MiB summary、超限/截断/链接/FIFO 回归通过；解析失败为 HeaderDump/65，写入失败为 HeaderDump/74，保留文件名和底层诊断；设备大应用 summary 验证及具体错误 | 用例已写，待 CI/设备 |
+| 输出目录创建/读取失败 | HDPrepareOutputDirectory；原 Mac files/JSON fixture 仅替换初始 geteuid 查询，真实文件分别阻挡目录自身/祖先 | 创建失败为 HeaderDump/73，完整路径/底层原因可见且原文件保留；读取失败为 HeaderDump/74；权限与已有非空目录仍拒绝 | 创建用例已写，待 CI；读取失败待 CI/设备 |
 | 静态 Mach-O、共享缓存 | `HDumpStatic.m` + 固定 ipsw flags | 未加密文件、fat slice、缓存镜像生成有效 .h | 待设备 |
 | 加密默认拒绝 | supervisor 与 re-exec worker 都解析 `--decrypt` | 不带 flag 得到指定 ERR 且不解密；UI 提示改用运行时 | 待设备 |
 | 实验性 FairPlay staging | `HDumpDecrypt.m` | 运行中拒绝、最近 bundle/SC_Info 缺失/链接拒绝、全新 vnode、清理、mobile 0644/cryptid=0 | 历史 panic；缓解未验证 |
