@@ -254,6 +254,9 @@ extension UIViewController {
     }
     func share(_ url: URL, anchor: UIBarButtonItem? = nil) {
         guard ExportFiles.canDelete(url) else { showError(HDError(L("export_in_progress"))); return }
+        do { try ExportFiles.checkShareFile(url) } catch {
+            ExportFiles.removeTemporaryShare(url); showError(error); return
+        }
         let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
         sheet.popoverPresentationController?.barButtonItem = anchor
         if anchor == nil {

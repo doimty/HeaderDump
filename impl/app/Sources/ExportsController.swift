@@ -10,6 +10,13 @@ struct ExportItem {
 }
 
 enum ExportFiles {
+    static func checkShareFile(_ url: URL) throws {
+        // The file may have changed since a directory scan or a failed preview.
+        // Inspect the current final component without following a link.
+        var metadata = stat()
+        guard lstat(url.path, &metadata) == 0 else { throw HDError(String(cString: strerror(errno))) }
+        guard (metadata.st_mode & S_IFMT) == S_IFREG else { throw HDError(L("unsupported_export_file")) }
+    }
     static func removeTemporaryShare(_ url: URL) {
         let parent = url.deletingLastPathComponent()
         if parent.lastPathComponent.hasPrefix("HeaderDump-Share-"),
