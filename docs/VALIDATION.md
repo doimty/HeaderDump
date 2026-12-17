@@ -170,6 +170,12 @@ NSString fixture 修复与这些增量继续待实际 Mac 日志，不据静态�
 编译执行；UI 未上机。静态语法/引用/输出顺序检查不能证明 Apple 编译或设备行为，
 没有新 build ID、deb 或包检查结果，原失败修复与新增项目均继续待 CI/设备验收。
 
+截至 `a684437` 再次通过同范围全量静态检查（4 Python/4 shell/3 heredoc/4 plist、workflow
+6 段脚本/指定工具链/两个分支/3 artifacts、81 双语键/格式/69 字面量引用、UIKit/字体、
+8 Markdown/README 链接及本批 diff）。runtime 会话目录创建/容器清理诊断与显式
+cache-only framework executable 名解析已逐模块推送，原 inspector fixture 新断言未
+编译执行；依然没有新 CI/设备证据，不将静态检查或新增用例视为构建/导出验收通过。
+
 ## 设备取证（待录入）
 
 保持目标设备 iPhone14,3、iOS15.1.1、Dopamine RootHide/TrollStore 环境，记录 RootHide 版本。
