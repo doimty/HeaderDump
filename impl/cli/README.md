@@ -129,6 +129,9 @@ metadata exports to 30 seconds, including framework initializers that do not ret
 worker has its own process group; cancellation allows one second for cleanup before
 killing the group. Output directories must be empty and mobile:mobile owned;
 existing archives are never overwritten. Partial output is retained on failure.
+Default output names beginning with a dot gain an underscore prefix, matching
+the app's automatic naming rule so its export browser can discover CLI results.
+An explicit `-o` path keeps the user's chosen name, including a leading dot.
 Creating an output directory fails with 73, and reading that directory fails with
 74; both diagnostics retain the path and Foundation explanation. Cocoa filesystem
 error numbers are not reused as CLI exit statuses.

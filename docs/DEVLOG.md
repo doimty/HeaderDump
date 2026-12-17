@@ -1,4 +1,9 @@
 # DEVLOG
+## 模块：CLI 默认点号名称在已导出页的可见性（2026-12-17 CST）
+- 从干净同步 `51b3f65` 接续，fetch 确认 feat/v0.1 与 origin 一致，main 未合。继续审计确认 UIKit freshOutput 已为前导点自动名称补 `_`，但 CLI HDDefaultOutputPath 仍保留点号；合法 `.Example` 镜像的默认导出及同级 ZIP 会被已导出页 skipsHiddenFiles 隐藏。
+- CLI 默认命名复用相同前缀规则，仅影响未指定 -o 的自动输出；显式输出路径和原清理/空目录/归属/不覆盖规则保持。清理名称最多160 ASCII字节，加 `_`、`-runtime` 和 `.zip.UUID.tmp` 最多214字节，仍在255字节预算内。README/CLI用法与VALIDATION同步。
+- 本机全量静态检查通过5 Python AST、4 shell/postinst、8 Python heredoc、4 plist、workflow6脚本/工具链/分支/3产物、81双语键/92引用、UIKit/字体、8 Markdown/本地链接、九类native接入、Objective-C括号与diff；另核对默认与显式 -o 调用分支及字节预算。这是可逆局部命名修复，未新增实现镜像测试，未编译或执行CLI/UI/原生回归。当前修复仍待对应deb/两份报告与原机验证，不重触发旧构建、不合main。
+
 ## 模块：FrontBoard 等待 finalizer 退出再收集（2026-12-17 CST）
 - 从干净同步 `39fd13f` 接续，复查 `6206701` 端到端确认CLI原在done首次出现时立即break/SIGKILL目标；目标此时仍可能执行最后期限检查/撤标记/失败改写，根进程会把活的finalizer终止在成功状态。因此仅增加runtime写后guard不能覆盖该collector触发条件。
 - 提取小函数HDFrontBoardOutputSettled共用于生产loop：有PID时done不代替进程退出，只有kill(pid,0)的ESRCH持续一秒才放行；活着/EPERM等不能视为退出且重置等待。无可观察PID时标记需持续一秒，撤标记重置。已确认结束时清零旧PID，不再对已退出身份发SIGKILL；取消/60秒仍沿原kill/finally/清理路径，worker继续校验token/summary/done/实际headers。

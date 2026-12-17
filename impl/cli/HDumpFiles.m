@@ -70,7 +70,11 @@ NSString *HDSafeName(NSString *name) {
     return s;
 }
 NSString *HDDefaultOutputPath(NSString *name,NSString *mode) {
-    return [@"/var/mobile/Documents/HeaderDump" stringByAppendingPathComponent:[NSString stringWithFormat:@"%@-%@",HDSafeName(name),mode]];
+    NSString *safe=HDSafeName(name);
+    // The app's export inventory skips hidden entries. Match its automatic
+    // naming rule so a dot-prefixed CLI target and sibling ZIP stay visible.
+    if([safe hasPrefix:@"."])safe=[@"_" stringByAppendingString:safe];
+    return [@"/var/mobile/Documents/HeaderDump" stringByAppendingPathComponent:[NSString stringWithFormat:@"%@-%@",safe,mode]];
 }
 BOOL HDSetMobileCredentials(NSError **error) {
     gid_t groups[]={HD_MOBILE_GID};
