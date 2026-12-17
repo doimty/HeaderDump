@@ -71,10 +71,12 @@ ssize_t HDTestRecv(int fd,void *bytes,size_t length,int flags){
     return recv(fd,bytes,length,flags);
 }
 static int pollFault,pollDescriptor=-1,pollCalls;
+static void (^pollStep)(void);
 int HDTestPoll(struct pollfd *descriptors,nfds_t count,int timeout){
     if(pollDescriptor>=0 && count==1 && descriptors[0].fd==pollDescriptor){
         pollCalls++;
         if(pollFault){int code=pollFault;if(code==EINTR)pollFault=0;errno=code;return -1;}
+        if(pollStep)pollStep();
     }
     return poll(descriptors,count,timeout);
 }
@@ -271,6 +273,48 @@ static void WorkerReplyPolling(BOOL finalization,int fault){
     Check(fcntl(channel[0],F_GETFD)>=0,@"Worker wait leaves its caller-owned channel open for cleanup");
     close(channel[0]);close(channel[1]);
 }
+static void WorkerProgressItems(void){
+    NSString *session=[NSTemporaryDirectory() stringByAppendingPathComponent:[@"headerdump-progress-" stringByAppendingString:NSUUID.UUID.UUIDString]];
+    NSFileManager *fm=NSFileManager.defaultManager;NSError *error=nil;
+    if(![fm createDirectoryAtPath:session withIntermediateDirectories:NO attributes:nil error:&error]){Check(NO,error.localizedDescription?:@"Create progress fixture directory");return;}
+    int channel[2];if(socketpair(AF_UNIX,SOCK_STREAM,0,channel)!=0){Check(NO,@"Create progress IPC pair");[fm removeItemAtPath:session error:nil];return;}
+    FILE *status=HDStatusStream(),*capture=tmpfile();int saved=dup(fileno(status));
+    if(!capture || saved<0){
+        Check(NO,@"Preserve progress output stream");if(capture)fclose(capture);if(saved>=0)close(saved);
+        close(channel[0]);close(channel[1]);[fm removeItemAtPath:session error:nil];return;
+    }
+    NSArray *records=@[@[@0,@"第一张"],@[@1,@"第一张"],@[@1,@"第二张"],@[@1,@"第二张"],@[@2,@"第二张"]];
+    __block NSUInteger step=0;int replyFD=channel[1];
+    // Only poll readiness is stepped: each iteration reads a real atomically
+    // written JSON file. The final iteration receives a real socket reply.
+    pollDescriptor=channel[0];pollFault=0;pollCalls=0;
+    pollStep=^{
+        if(step>=records.count)return;
+        NSArray *record=records[step++];NSError *failure=nil;
+        Check(HDWriteJSON(@{@"done":record[0],@"total":@2,@"item":record[1]},[session stringByAppendingPathComponent:@"progress.json"],&failure),@"Publish the next real injected progress record");
+        if(step==records.count){Reply reply={0};Check(Transfer(replyFD,&reply,sizeof(reply),YES),@"Deliver the final supervisor reply");}
+    };
+    BOOL redirected=NO,ok=NO;
+    @try{
+        fflush(status);redirected=dup2(fileno(capture),fileno(status))>=0;
+        Check(redirected,@"Capture the production PROGRESS stream");
+        if(redirected){
+            NSDictionary *job=@{@"executable":@"/unused/Fixture.app/Fixture",@"session":session,@"token":@"fixture",@"requests":@[@{},@{}],@"base":@3,@"total":@5};
+            ok=HDRequestInjectedJob(channel[0],0,job,&error);fflush(status);
+        }
+    }@finally{
+        pollStep=nil;pollDescriptor=-1;pollFault=0;
+        if(redirected){fflush(status);Check(dup2(saved,fileno(status))>=0,@"Restore progress output stream");}
+        close(saved);
+    }
+    rewind(capture);char bytes[1024];size_t length=fread(bytes,1,sizeof(bytes),capture);fclose(capture);
+    NSString *output=[[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding];
+    Check(ok && !error && step==records.count,@"Production worker consumes each progress snapshot before completion");
+    Check([output isEqualToString:@"PROGRESS 3/5 第一张\nPROGRESS 4/5 第一张\nPROGRESS 4/5 第二张\nPROGRESS 5/5 第二张\n"],@"A changed current image is forwarded at the same count while an identical progress snapshot stays suppressed");
+    Request request={0};ssize_t received=recv(channel[1],&request,sizeof(request),MSG_DONTWAIT);
+    Check(received==(ssize_t)sizeof(request) && request.index==0,@"Progress polling retains the real injected-job request");
+    close(channel[0]);close(channel[1]);[fm removeItemAtPath:session error:nil];
+}
 static void ExceptionCleanup(void){
     int channel[2];if(socketpair(AF_UNIX,SOCK_STREAM,0,channel)!=0){failures++;return;}
     id plan=[HDThrowingPlan new];
@@ -328,6 +372,7 @@ int main(int argc,const char *argv[]){
             WorkerReplyPolling(finalization,EINTR);
             WorkerReplyPolling(finalization,ENOMEM);
         }
+        WorkerProgressItems();
         LongErrorReply();
         ExceptionCleanup();
         DiagnosticReadFailure(EINTR);DiagnosticReadFailure(EAGAIN);DiagnosticReadFailure(EIO);

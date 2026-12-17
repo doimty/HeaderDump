@@ -59,7 +59,10 @@ The mobile worker copies only precomputed image directories and session JSON fil
 using pinned directory descriptors, rejecting symlinks and special files. It
 checks each file's inode/size after opening, copies only that observed byte count,
 and rejects truncation, extra bytes or a changed final size. It also
-reads container progress while FrontBoard runs. The supervisor only launches and
+reads container progress while FrontBoard runs. Progress changes include the
+current image name as well as the completed count: starting the next image is
+forwarded even when it shares the previous image's completion count. Identical
+snapshots remain suppressed. The supervisor only launches and
 always removes the request and temporary tweak, including on launch errors, timeout or SIGINT/SIGTERM. Stale
 requests and `zzzHeaderDumpRuntime.*` are cleared before each FrontBoard job.
 Requests live in jbroot:/usr/lib/hdump/requests (root:wheel directory 0755, files 0644),

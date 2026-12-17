@@ -505,7 +505,7 @@ BOOL HDRequestInjectedJob(int channel,NSUInteger index,NSDictionary *job,NSError
     if(!HDSocketTransfer(channel,&request,sizeof request,YES,1)){if(error)*error=HDError(hdSignal?128+hdSignal:71,@"Root supervisor request interrupted or disconnected.");return NO;}
     // FrontBoard may spend 25 s submitting launch, then the target waits for
     // startup before its background metadata budget. Keep IPC outside both.
-    NSUInteger previous=NSUIntegerMax;double deadline=HDClock()+100;
+    NSUInteger previous=NSUIntegerMax;NSString *previousItem=nil;double deadline=HDClock()+100;
     NSString *container=HDContainerOutput(job);
     for(;;){
         struct pollfd p={.fd=channel,.events=POLLIN};int ready=poll(&p,1,100);
@@ -521,8 +521,11 @@ BOOL HDRequestInjectedJob(int channel,NSUInteger index,NSDictionary *job,NSError
         }
         if([progress isKindOfClass:NSDictionary.class] && [progress[@"done"] isKindOfClass:NSNumber.class] && [progress[@"total"] isKindOfClass:NSNumber.class] && [progress[@"item"] isKindOfClass:NSString.class]){
             NSUInteger done=[progress[@"done"] unsignedIntegerValue],total=[job[@"requests"] count];
-            if(done<=total && [progress[@"total"] unsignedIntegerValue]==total && done!=previous){
-                previous=done;HDSetProgress([job[@"base"] unsignedIntegerValue]+done,[job[@"total"] unsignedIntegerValue],progress[@"item"]);
+            NSString *item=progress[@"item"];
+            // Finishing one image and starting the next share the same count.
+            // Forward the changed item too, or the UI stays on the old image.
+            if(done<=total && [progress[@"total"] unsignedIntegerValue]==total && (done!=previous || ![item isEqualToString:previousItem])){
+                previous=done;previousItem=[item copy];HDSetProgress([job[@"base"] unsignedIntegerValue]+done,[job[@"total"] unsignedIntegerValue],item);
             }
         }
         if(p.revents&POLLIN)break;
