@@ -17,9 +17,12 @@ static double hdLaunchDeadline,fixtureClock;
 static NSString *fixtureScenario,*fixtureDirectory;
 static NSUInteger fixtureJSONCalls;
 static double HDInjectionClock(void){
-    // Expire only once the real summary is on disk. No file writer is replaced.
-    if([fixtureScenario hasPrefix:@"completion-"] && [fixtureScenario hasSuffix:@"-write"] && access([fixtureDirectory stringByAppendingPathComponent:@"summary.json"].fileSystemRepresentation,F_OK)==0)
-        fixtureClock=[fixtureScenario containsString:@"-expired-"]?55:54;
+    // Expire only once the selected real output is on disk. No writer is replaced.
+    if([fixtureScenario hasPrefix:@"completion-"] && [fixtureScenario hasSuffix:@"-write"]){
+        NSString *leaf=[fixtureScenario hasSuffix:@"-done-write"]?@"done.json":@"summary.json";
+        if(access([fixtureDirectory stringByAppendingPathComponent:leaf].fileSystemRepresentation,F_OK)==0)
+            fixtureClock=[fixtureScenario containsString:@"-expired-"]?55:54;
+    }
     return fixtureClock;
 }
 @interface HDCompletionJSON : NSObject
@@ -37,6 +40,9 @@ static double HDInjectionClock(void){
     // A regressed finalizer that drops either state or the original cause must
     // fail before writing a marker. The successful retry still uses real JSON.
     if(failOnce && (fixtureJSONCalls!=2 || [object[@"errorCode"] integerValue]!=124 || ![object[@"error"] isEqual:@"注入导出超时"]))_exit(97);
+    // The expired success marker must be absent before failure serialization,
+    // rather than remaining visible until the replacement marker is written.
+    if([fixtureScenario hasSuffix:@"-done-write"] && ![object[@"ok"] boolValue] && access([fixtureDirectory stringByAppendingPathComponent:@"done.json"].fileSystemRepresentation,F_OK)==0)_exit(96);
     NSData *data=[NSJSONSerialization dataWithJSONObject:object options:options error:error];
     if([fixtureScenario hasPrefix:@"completion-"] && [fixtureScenario hasSuffix:@"-encoding"] && [object[@"ok"] boolValue])
         fixtureClock=[fixtureScenario containsString:@"-expired-"]?55:54;
@@ -85,7 +91,7 @@ int main(int argc,const char *argv[]){
         if(argc!=3)return 64;
         NSString *scenario=@(argv[1]),*directory=@(argv[2]);
         BOOL launch=[scenario isEqualToString:@"launch-timely"] || [scenario isEqualToString:@"launch-deadline-preparation"] || [scenario isEqualToString:@"launch-expired-preparation"] || [scenario isEqualToString:@"launch-deadline-ready"] || [scenario isEqualToString:@"launch-expired-ready"];
-        BOOL completion=[@[@"completion-before-deadline",@"completion-deadline-return",@"completion-expired-return",@"completion-deadline-encoding",@"completion-expired-encoding",@"completion-deadline-write",@"completion-expired-write"] containsObject:scenario];
+        BOOL completion=[@[@"completion-before-deadline",@"completion-deadline-return",@"completion-expired-return",@"completion-deadline-encoding",@"completion-expired-encoding",@"completion-deadline-write",@"completion-expired-write",@"completion-deadline-done-write",@"completion-expired-done-write"] containsObject:scenario];
         BOOL timeout=[scenario hasPrefix:@"timeout"],success=[scenario isEqualToString:@"success"];
         if(!launch && !completion && !timeout && !success && ![scenario isEqualToString:@"failure"])return 64;
         fixtureScenario=scenario;

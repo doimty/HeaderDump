@@ -249,8 +249,9 @@ marker is published and the injected process still exits 124.
 The injected 25-second absolute deadline
 starts when the launch gate switches to metadata and also covers summary
 serialization and writing. The finalizer checks before encoding, after encoding
-and after the summary write; expiry replaces that summary with a bounded failure
-record before publishing done, even if timer delivery is delayed. The independent
+and after the summary and done writes; expiry withdraws any just-written done
+marker and replaces the summary and marker with bounded failure records, even if
+timer delivery is delayed. The independent
 watchdog still terminates blocked operations. These checks do not make the done
 write and concurrent watchdog delivery atomic; that publication race still needs
 device validation. A runtime failure never becomes a skippable

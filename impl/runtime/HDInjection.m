@@ -55,7 +55,15 @@ static void HDFinishInjectedDump(NSString *directory,NSString *nonce,NSArray *re
         // Rewrite an expired success summary as failure before publishing done.
         // The failure pass has no success deadline and cannot loop indefinitely.
         if(completionDeadline>0 && HDInjectionClock()>=completionDeadline)continue;
-        if(wrote)wrote=HDWriteJSON(@{@"token":nonce,@"ok":@(results!=nil)},[directory stringByAppendingPathComponent:@"done.json"],NULL);
+        NSString *done=[directory stringByAppendingPathComponent:@"done.json"];
+        if(wrote)wrote=HDWriteJSON(@{@"token":nonce,@"ok":@(results!=nil)},done,NULL);
+        // The marker's own serialization/write can consume the remaining time.
+        // Withdraw that marker before replacing the summary with timeout state.
+        // Readers racing this publication still require device validation.
+        if(completionDeadline>0 && HDInjectionClock()>=completionDeadline){
+            if(wrote)unlink(done.fileSystemRepresentation);
+            continue;
+        }
         _exit(timedOut?124:(wrote && results?0:70));
     }
 }

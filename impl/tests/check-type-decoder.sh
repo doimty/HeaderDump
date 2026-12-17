@@ -98,7 +98,8 @@ for scenario, expected in [('success', 0), ('failure', 70), ('timeout', 124),
                            ('launch-expired-ready', 124), ('completion-before-deadline', 0),
                            ('completion-deadline-return', 124), ('completion-expired-return', 124),
                            ('completion-deadline-encoding', 124), ('completion-expired-encoding', 124),
-                           ('completion-deadline-write', 124), ('completion-expired-write', 124)]:
+                           ('completion-deadline-write', 124), ('completion-expired-write', 124),
+                           ('completion-deadline-done-write', 124), ('completion-expired-done-write', 124)]:
     directory = Path(root) / ('completion-' + scenario)
     result = subprocess.run([tool, scenario, str(directory)], timeout=5)
     assert result.returncode == expected, (scenario, result.returncode, expected)
