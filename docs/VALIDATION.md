@@ -212,6 +212,13 @@ cache-only framework executable 名解析已逐模块推送，原 inspector fixt
 
 ## 设备取证（待录入）
 
+截至 `2cc84b4`，挂起创建期间取消的 SIGCONT 前检查与 Mac supervisor 独立场景已提交推送。
+同范围全量静态检查通过（5 Python、4 shell、3 heredoc、4 plist、6 workflow 脚本/工具链/
+分支/3 artifacts、81 双语键/69 个直接引用键/92 次调用、UIKit/字体、8 Markdown/README
+链接、7 类原生入口/三份 Overrides、新场景接入/顺序/回收与 diff）。用例使用真实停止的
+C/POSIX 子进程但本机没有编译执行该用例；创建期间取消后的零恢复和设备清理仍待实际日志。
+没有新增构建请求、deb 或设备验收结论，不据静态通过关闭验收项。
+
 截至 `a2b8981`，本批 runtime 清单/完成状态与 UIKit 名称/快照清理修复已逐模块推送，
 再次通过全量静态检查：5 Python AST、4 shell/postinst、3 heredoc、4 plist、6 workflow
 脚本/指定工具链/分支/3 artifacts、81 双语键/格式/69 个直接引用键（92 次）、UIKit/字体、
