@@ -150,15 +150,19 @@ static BOOL HDWalkApps(NSString *directory, NSMutableArray<HDumpApp *> *result, 
         if(error)*error=HDError(74,[NSString stringWithFormat:@"Cannot inspect application directory %@: %s",directory,strerror(errno)]);return NO;
     }
     if(!S_ISDIR(root.st_mode)){if(error)*error=HDError(74,[@"Application root is not a directory: " stringByAppendingString:directory]);return NO;}
-    if(depth>5){if(error)*error=HDError(65,@"Application directories exceed 5 nested levels; refusing an incomplete app list.");return NO;}
+    // Device containers hold deep, protected and churning subtrees. Like the first
+    // build that worked on device, skip what cannot be read below a root instead
+    // of hiding every installed app; a broken root itself is still an error.
+    if(depth>5)return YES;
     NSError *readError=nil;
     NSArray<NSString *> *entries = [[fm contentsOfDirectoryAtPath:view error:&readError] sortedArrayUsingSelector:@selector(compare:)];
+    if(!entries && depth>0)return YES;
     if(!entries){if(error)*error=HDError(74,[NSString stringWithFormat:@"Cannot enumerate application directory %@: %@",directory,readError.localizedDescription?:@"Read failed"]);return NO;}
     for (NSString *entry in entries) {
         if ([entry hasPrefix:@"."]) continue;
         NSString *candidate = [view stringByAppendingPathComponent:entry];
         struct stat st;
-        if(lstat(candidate.fileSystemRepresentation,&st)!=0){if(error)*error=HDError(74,[NSString stringWithFormat:@"Application entry changed or is inaccessible %@: %s",candidate,strerror(errno)]);return NO;}
+        if(lstat(candidate.fileSystemRepresentation,&st)!=0)continue;
         if(!S_ISDIR(st.st_mode))continue;
         NSString *infoPath = [candidate stringByAppendingPathComponent:@"Info.plist"];
         NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:infoPath];

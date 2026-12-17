@@ -125,7 +125,7 @@ static void CheckAppDiscovery(NSString *root){
     Check([fm removeItemAtPath:applicationRoot error:nil],@"Remove invalid root");
     NSString *deep=Directory(root,@"Applications");
     for(int i=0;i<6;i++)deep=Directory(deep,@"Nested");
-    error=nil;Check(HDInstalledApps(&error)==nil && error.code==65,@"Discovery depth limit reports an incomplete list instead of silently truncating");
+    error=nil;Check(HDInstalledApps(&error)!=nil && error==nil,@"Discovery depth limit stops descending without failing the app list (as v0.1 initial did on device)");
     applicationRoot=nil;
 }
 static void CheckAppImages(NSString *root){
