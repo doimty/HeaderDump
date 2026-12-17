@@ -54,7 +54,11 @@ the exact declared filename as a candidate, including its original extension.
 Every export gets a unique directory and requests `--zip`. Sharing a directory creates
 a fresh Foundation coordinated `.forUploading` archive so later edits/deletions are
 reflected; a sibling ZIP is never assumed to still match the directory. A ZIP row
-shares that saved snapshot directly. Every file-share entry checks the current
+shares that saved snapshot directly. A long imported/CLI folder name is shortened
+only for its temporary share filename, leaving room for `.zip` within 255 UTF-8
+bytes and preserving complete Unicode scalars; the source directory is unchanged.
+Each snapshot has its own UUID directory, so these names cannot overwrite another
+snapshot. Every file-share entry checks the current
 final component with lstat before presenting the system sheet. A missing file
 reports its filesystem error; links, directories and special files are rejected,
 including when a preview failed or an item changed after scanning. This check does

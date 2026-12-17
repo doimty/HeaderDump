@@ -47,7 +47,16 @@ enum ExportFiles {
                 let cache = fm.temporaryDirectory.appendingPathComponent("HeaderDump-Share-" + UUID().uuidString, isDirectory: true)
                 temporary = cache
                 try fm.createDirectory(at: cache, withIntermediateDirectories: true)
-                let target = cache.appendingPathComponent(item.lastPathComponent + ".zip")
+                // A valid 255-byte folder name cannot take a four-byte suffix.
+                // This UUID directory owns one archive, so no digest is needed
+                // to distinguish truncated names. Preserve complete scalars.
+                var archiveName = ""; var nameBytes = 0
+                for scalar in item.lastPathComponent.unicodeScalars {
+                    let piece = String(scalar); let length = piece.utf8.count
+                    guard nameBytes + length <= 251 else { break }
+                    archiveName += piece; nameBytes += length
+                }
+                let target = cache.appendingPathComponent(archiveName + ".zip")
                 var coordinationError: NSError?; var copyError: Error?; var copied = false
                 NSFileCoordinator(filePresenter: nil).coordinate(readingItemAt: item, options: .forUploading, error: &coordinationError) { archive in
                     do { try fm.copyItem(at: archive, to: target); copied = true } catch { copyError = error }
