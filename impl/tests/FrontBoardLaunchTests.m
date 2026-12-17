@@ -22,6 +22,7 @@ NSError *HDError(NSInteger code,NSString *message){return [NSError errorWithDoma
 @property(nonatomic) LaunchAPI api;
 @property(nonatomic) BOOL submitted;
 @property(nonatomic) BOOL usedPortless;
+@property(nonatomic) NSUInteger pidQueries;
 @property(nonatomic) mach_port_t client;
 @property(nonatomic,copy) NSDictionary *options;
 + (instancetype)sharedService;
@@ -48,6 +49,7 @@ static FBSSystemService *service;
 }
 - (pid_t)pidForApplication:(NSString *)identifier{
     (void)identifier;
+    self.pidQueries++;
     if(!self.submitted)return 0; // No previous process, so production never calls kill().
     if(self.scenario==PIDException)@throw [NSException exceptionWithName:@"HDPIDFixture" reason:@"PID query failed" userInfo:nil];
     return getpid();
@@ -81,6 +83,7 @@ static void Run(Scenario scenario,LaunchAPI api){
     }
     BOOL expectedSubmission=scenario!=CancelledDuringPortCreation && api!=NoFallback;
     Check(service.submitted==expectedSubmission,@"Cancellation during port creation and a missing fallback never submit an app launch");
+    if(!expectedSubmission)Check(service.pidQueries==1,@"An unsubmitted launch performs only the initial PID query, never taking ownership of a later unrelated process");
     Check(service.usedPortless==(expectedSubmission && api!=ClientPort),@"Null/missing client-port APIs use the port-less fallback; a valid port keeps the port API");
     if(expectedSubmission){
         BOOL foundEnvironment=NO;
@@ -107,7 +110,7 @@ int main(void){
         for(LaunchAPI api=ClientPort;api<=OnlyNoPort;api++){
             Run(Success,api);Run(ServiceError,api);Run(SubmissionException,api);Run(Cancelled,api);Run(PIDException,api);
         }
-        Run(Success,NoFallback);Run(CancelledDuringPortCreation,ClientPort);Run(CancelledDuringPortCreation,NullClientPort);
+        Run(Success,NoFallback);Run(CancelledDuringPortCreation,ClientPort);Run(CancelledDuringPortCreation,NullClientPort);Run(CancelledDuringPortCreation,NoFallback);
         fprintf(stderr,"FrontBoard launcher: %s (%lu failures)\n",failures?"FAILED":"passed",(unsigned long)failures);
         return failures?1:0;
     }

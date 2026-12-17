@@ -76,8 +76,8 @@ BOOL HDLaunchAppViaFBS(NSString *bundleID,NSDictionary<NSString *,NSString *> *e
     // On device (RootHide, root from a terminal) createClientPort returns
     // MACH_PORT_NULL; the port-less openApplication:options:withResult: works there.
     mach_port_t client=portAPI?((mach_port_t(*)(id,SEL))objc_msgSend)(service,port):MACH_PORT_NULL;
-    if(client==MACH_PORT_NULL && !noPortAPI){if(error)*error=HDError(71,@"Cannot create a FrontBoard launch client port.");return NO;}
     dispatch_semaphore_t done=dispatch_semaphore_create(0);NSLock *completionLock=[NSLock new];
+    BOOL submitted=NO;
     __block NSError *launchError=nil;
     void (^result)(NSError *)=^(NSError *e){
         [completionLock lock];launchError=e;[completionLock unlock];
@@ -89,6 +89,8 @@ BOOL HDLaunchAppViaFBS(NSString *bundleID,NSDictionary<NSString *,NSString *> *e
         // Creating a client port (or selecting the port-less fallback) may take
         // time. A stop request received there must not start a fresh app.
         if(HDInterrupted()){if(error)*error=HDError(HDInterruptionStatus(),@"Export interrupted before submitting the FrontBoard launch request.");return NO;}
+        if(client==MACH_PORT_NULL && !noPortAPI){if(error)*error=HDError(71,@"Cannot create a FrontBoard launch client port.");return NO;}
+        submitted=YES;
         if(client!=MACH_PORT_NULL)((void(*)(id,SEL,id,id,mach_port_t,id))objc_msgSend)(service,open,bundleID,options,client,result);
         else ((void(*)(id,SEL,id,id,id))objc_msgSend)(service,openNoPort,bundleID,options,result);
         BOOL answered=NO;double deadline=HDFBSClock()+20;
@@ -111,7 +113,7 @@ BOOL HDLaunchAppViaFBS(NSString *bundleID,NSDictionary<NSString *,NSString *> *e
         // Error replies and exceptions can arrive after the service has started
         // a process. Hand the currently observed new PID to the caller's cleanup
         // before its FrontBoard lock is released; late callbacks never kill a PID.
-        @try{if(*pid<=0){pid_t current=HDFBSPid(service,bundleID);if(current>0 && current!=old)*pid=current;}}
+        @try{if(submitted && *pid<=0){pid_t current=HDFBSPid(service,bundleID);if(current>0 && current!=old)*pid=current;}}
         @finally{if(client!=MACH_PORT_NULL)mach_port_deallocate(mach_task_self(),client);}
     }
 }
