@@ -72,6 +72,9 @@ for extra bytes or a changed final size. Early EOF/growth produces a visible err
 instead of an apparently complete truncated preview. Syntax colours are prepared on a cancellable serial
 background queue, refreshed for theme/text size, and capped at the first 1 MiB / 50,000
 runs; the complete accepted text remains readable, selectable and shareable.
+Loading and read failures stay inside the preview page. A failure arriving after
+switching tabs or opening another presentation remains visible on return instead
+of relying on an alert from an offscreen controller.
 
 Pillow regenerates the checked-in opaque RGB icons: `python3 impl/app/icon/make_icon.py`.
 The icon's indigo brand fill is `#2C49AE`, with white text contrast above 4.5:1; light and

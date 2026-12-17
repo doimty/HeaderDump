@@ -269,6 +269,7 @@ final class ExportsController: HouseTableController, UISearchResultsUpdating {
 final class HeaderViewer: UIViewController {
     private let url: URL
     private let textView = UITextView()
+    private let statusLabel = Theme.label(L("loading"), color: Glass.secondary)
     private var source = ""
     private var renderRevision = 0
     private let renderQueue: OperationQueue = {
@@ -285,6 +286,12 @@ final class HeaderViewer: UIViewController {
         textView.font = Theme.font(); textView.adjustsFontForContentSizeCategory = true
         textView.textContainerInset = UIEdgeInsets(top: 20, left: 16, bottom: 24, right: 16)
         textView.alwaysBounceVertical = true; view.addSubview(textView); textView.pin(to: view)
+        statusLabel.textAlignment = .center; statusLabel.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(statusLabel)
+        NSLayoutConstraint.activate([
+            statusLabel.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 24),
+            statusLabel.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -24),
+            statusLabel.centerYAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerYAnchor)])
         navigationItem.rightBarButtonItems = [
             UIBarButtonItem(image: UIImage(systemName: "square.and.arrow.up"), style: .plain, target: self, action: #selector(shareHeader)),
             UIBarButtonItem(image: UIImage(systemName: "folder"), style: .plain, target: self, action: #selector(filza))]
@@ -313,8 +320,15 @@ final class HeaderViewer: UIViewController {
                     throw HDError(L("header_changed"))
                 }
                 guard let text = String(data: data, encoding: .utf8) else { throw HDError(L("invalid_text")) }
-                DispatchQueue.main.async { self.source = text; self.render() }
-            } catch { DispatchQueue.main.async { self.showError(error) } }
+                DispatchQueue.main.async { self.statusLabel.isHidden = true; self.source = text; self.render() }
+            } catch {
+                // Reading can finish while another tab/page or share sheet is
+                // visible. Keep the failure on the preview instead of losing
+                // an alert that cannot be presented from an offscreen page.
+                DispatchQueue.main.async {
+                    self.statusLabel.text = error.localizedDescription; self.statusLabel.textColor = Glass.danger
+                }
+            }
         }
     }
     @objc private func render() {
