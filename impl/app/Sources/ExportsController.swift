@@ -274,7 +274,15 @@ final class ExportsController: HouseTableController, UISearchResultsUpdating {
                     try FileManager.default.removeItem(at: url)
                     DispatchQueue.main.async {
                         NotificationCenter.default.post(name: .exportsChanged, object: nil)
-                        if self?.directory == url { self?.navigationController?.popViewController(animated: true) } else { self?.reload() }
+                        guard let self = self else { return }
+                        // Removal may finish after the user opens a child or
+                        // switches tabs. Never pop a later page on that user's
+                        // behalf; an offscreen deleted directory can show its
+                        // read error when it is visited again.
+                        if self.directory == url, self.isViewLoaded, self.view.window != nil,
+                           self.navigationController?.topViewController === self {
+                            self.navigationController?.popViewController(animated: true)
+                        } else { self.reload() }
                     }
                 } catch { DispatchQueue.main.async { self?.showError(error) } }
             }

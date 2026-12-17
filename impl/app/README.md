@@ -74,6 +74,9 @@ without rescanning files or replacing rows; directory action availability still
 changes only when the running state changes.
 An opened directory that is removed externally reports its read error when refreshed;
 only overview roots that have not been created yet are treated as absent normally.
+Deleting the currently opened directory returns to its parent only while that page
+is still visible and at the top of its navigation stack. A removal finishing after
+opening a child or switching tabs never pops a later page; file lists still refresh.
 Export-folder searches use the same cancellable background filtering and revision
 checks as app/system catalogs. A large header directory is not compared on the UI
 thread; clearing a query restores the current scan immediately, and results from
