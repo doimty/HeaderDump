@@ -359,12 +359,12 @@ static BOOL HDCleanupFrontBoardJob(NSError **error){
         struct stat st;
         if(lstat(directory.fileSystemRepresentation,&st)!=0){if(errno!=ENOENT && !failure)failure=HDError(74,@(strerror(errno)));continue;}
         NSError *readError=nil;NSArray *leaves=[fm contentsOfDirectoryAtPath:directory error:&readError];
-        if(!leaves){if(!failure)failure=readError;continue;}
+        if(!leaves){if(!failure)failure=HDError(74,[NSString stringWithFormat:@"Cannot read FrontBoard state directory %@: %@",directory,readError.localizedDescription?:@"Read failed."]);continue;}
         for(NSString *leaf in leaves){
             if([directory isEqualToString:tweaks] && ![@[[HDTweakName stringByAppendingString:@".dylib"],[HDTweakName stringByAppendingString:@".plist"]] containsObject:leaf])continue;
             if([directory isEqualToString:requests] && ![leaf.pathExtension isEqualToString:@"json"])continue;
-            NSError *removeError=nil;
-            if(![fm removeItemAtPath:[directory stringByAppendingPathComponent:leaf] error:&removeError] && !failure)failure=removeError;
+            NSError *removeError=nil;NSString *path=[directory stringByAppendingPathComponent:leaf];
+            if(![fm removeItemAtPath:path error:&removeError] && !failure)failure=HDError(74,[NSString stringWithFormat:@"Cannot remove FrontBoard state file %@: %@",path,removeError.localizedDescription?:@"Removal failed."]);
         }
     }
     if(failure && error)*error=failure;return failure==nil;
@@ -376,8 +376,9 @@ static BOOL HDFBSAttributes(NSString *path,mode_t mode,uid_t uid,gid_t gid,NSErr
 static BOOL HDPrepareFrontBoardJob(NSString *bundleID,NSDictionary *job,NSString *runtime,NSString *json,NSError **error){
     NSFileManager *fm=NSFileManager.defaultManager;
     if(!bundleID.length || ![bundleID.lastPathComponent isEqualToString:bundleID]){if(error)*error=HDError(65,@"Invalid FrontBoard bundle identifier.");return NO;}
-    id images=[NSJSONSerialization JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding] options:0 error:error];
-    if(![images isKindOfClass:NSArray.class]){if(error && !*error)*error=HDError(65,@"Invalid FrontBoard image requests.");return NO;}
+    NSError *failure=nil;
+    id images=[NSJSONSerialization JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding] options:0 error:&failure];
+    if(![images isKindOfClass:NSArray.class]){if(error)*error=HDError(65,[NSString stringWithFormat:@"Invalid FrontBoard image requests: %@",failure.localizedDescription?:@"Expected an array."]);return NO;}
     if(!HDPrepareRequestsDirectory(error))return NO;
     NSString *request=[HDRequestsDirectory stringByAppendingPathComponent:[bundleID stringByAppendingString:@".json"]];
     if(!HDWriteJSON(@{@"token":job[@"token"],@"session":job[@"session"],@"images":images,@"created":@((long long)time(NULL))},request,error) || !HDFBSAttributes(request,0644,0,0,error))return NO;
@@ -386,10 +387,15 @@ static BOOL HDPrepareFrontBoardJob(NSString *bundleID,NSDictionary *job,NSString
     NSString *dylib=[HDTweaksDirectory stringByAppendingPathComponent:[HDTweakName stringByAppendingString:@".dylib"]];
     NSString *filter=[HDTweaksDirectory stringByAppendingPathComponent:[HDTweakName stringByAppendingString:@".plist"]];
     // Copy bytes so even a source symlink produces a regular, independently removable dylib.
-    NSData *library=[NSData dataWithContentsOfFile:HDHostPath(runtime) options:0 error:error];
-    if(!library || ![library writeToFile:dylib options:NSDataWritingAtomic error:error] || !HDFBSAttributes(dylib,0644,0,0,error))return NO;
-    NSData *plist=[NSPropertyListSerialization dataWithPropertyList:@{@"Filter":@{@"Bundles":@[bundleID]}} format:NSPropertyListXMLFormat_v1_0 options:0 error:error];
-    return plist && [plist writeToFile:filter options:NSDataWritingAtomic error:error] && HDFBSAttributes(filter,0644,0,0,error);
+    NSString *source=HDHostPath(runtime);
+    NSData *library=[NSData dataWithContentsOfFile:source options:0 error:&failure];
+    if(!library){if(error)*error=HDError(74,[NSString stringWithFormat:@"Cannot read FrontBoard runtime %@: %@",source,failure.localizedDescription?:@"Read failed."]);return NO;}
+    if(![library writeToFile:dylib options:NSDataWritingAtomic error:&failure]){if(error)*error=HDError(74,[NSString stringWithFormat:@"Cannot write FrontBoard runtime %@: %@",dylib,failure.localizedDescription?:@"Write failed."]);return NO;}
+    if(!HDFBSAttributes(dylib,0644,0,0,error))return NO;
+    NSData *plist=[NSPropertyListSerialization dataWithPropertyList:@{@"Filter":@{@"Bundles":@[bundleID]}} format:NSPropertyListXMLFormat_v1_0 options:0 error:&failure];
+    if(!plist){if(error)*error=HDError(65,[NSString stringWithFormat:@"Cannot encode FrontBoard filter: %@",failure.localizedDescription?:@"Invalid property list."]);return NO;}
+    if(![plist writeToFile:filter options:NSDataWritingAtomic error:&failure]){if(error)*error=HDError(74,[NSString stringWithFormat:@"Cannot write FrontBoard filter %@: %@",filter,failure.localizedDescription?:@"Write failed."]);return NO;}
+    return HDFBSAttributes(filter,0644,0,0,error);
 }
 static BOOL HDRunFrontBoardJob(NSString *bundleID,NSDictionary *job,NSString *runtime,NSString *json,NSError **error){
     int lock=HDLockFrontBoard(error);if(lock<0)return NO;

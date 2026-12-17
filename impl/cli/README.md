@@ -70,6 +70,10 @@ to the diagnostic. A collection failure after a successful or skippable launch r
 FrontBoard jobs take an exclusive lock in the root-owned installed runtime directory
 before touching shared requests/tweak files. A concurrent fallback fails with code 75
 and a retry message; it never cleans another supervisor's active injection files.
+Reading/writing the temporary FrontBoard runtime/filter or cleaning state files
+fails with 74 and retains the operation, full path and Foundation explanation.
+Malformed requests or an unencodable filter fail with 65. Cocoa error numbers
+are not transported as CLI exit codes; cleanup retains an earlier launch failure.
 The original environment-based injection path remains available for direct spawns.
 RootHide's spawn error 202 can leave a created, already terminated child. Both the
 app bridge and CLI worker re-exec reap that PID, as the injected-launch path does.
