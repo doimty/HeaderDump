@@ -5,12 +5,19 @@
 #include <sys/socket.h>
 #include <poll.h>
 #include <unistd.h>
+#include <signal.h>
+#include <spawn.h>
 // libdispatch declares its source types through macros that would expand
 // `read` into _dispatch_source_type_HDTestRead; declare them first.
 #include <dispatch/dispatch.h>
 ssize_t HDTestRecv(int fd, void *bytes, size_t length, int flags);
 int HDTestPoll(struct pollfd *descriptors, nfds_t count, int timeout);
 ssize_t HDTestRead(int fd, void *bytes, size_t length);
+int HDTestPosixSpawn(pid_t *pid, const char *path, const posix_spawn_file_actions_t *actions,
+                     const posix_spawnattr_t *attributes, char *const argv[], char *const environment[]);
+int HDTestKill(pid_t pid, int signal);
 #define recv HDTestRecv
 #define poll HDTestPoll
 #define read HDTestRead
+#define posix_spawn HDTestPosixSpawn
+#define kill HDTestKill

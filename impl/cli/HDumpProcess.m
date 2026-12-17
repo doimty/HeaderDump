@@ -176,7 +176,13 @@ static int HDSpawn(NSString *tool,NSArray<NSString *> *arguments,NSArray<NSStrin
     if(usePersona&&rc&&!hdSignal){fprintf(stderr,"hdump: persona spawn failed (rc=%d), retrying as root without persona\n",rc);continue;}
     break;
     }
-    if(!rc&&injected&&kill(*pid,SIGCONT)!=0){rc=errno;HDKill(*pid);int status;while(waitpid(*pid,&status,0)<0&&errno==EINTR){}}
+    if(!rc && injected){
+        // posix_spawn and the jailbreak hook may outlast a stop request. The
+        // new child is still suspended; do not run its initializers after cancel.
+        if(hdSignal)rc=ECANCELED;
+        else if(kill(*pid,SIGCONT)!=0)rc=errno;
+        if(rc){HDKill(*pid);int status;while(waitpid(*pid,&status,0)<0&&errno==EINTR){}*pid=0;}
+    }
 done:
     free(argv);free(env);
     if(rc&&error)*error=hdSignal?HDError(HDInterruptionStatus(),@"Export interrupted before child launch."):HDError(71,[NSString stringWithFormat:@"Cannot spawn %@: rc=%d (%@)",tool,rc,rc==202?@"RootHide jbdSpawnPatchChild failed; check jailbreakd log":@(strerror(rc))]);return rc;

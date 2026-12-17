@@ -1,6 +1,8 @@
 #undef recv
 #undef poll
 #undef read
+#undef posix_spawn
+#undef kill
 #import <Foundation/Foundation.h>
 #import "HDumpProcess.h"
 #import "HDumpFiles.h"
@@ -31,6 +33,30 @@ typedef struct {int32_t code;uint32_t flags;char message[1024];} Reply;
 typedef enum {Valid,Missing,Duplicate,BadDigest,Premature,Truncated,Timeout,EOFBeforeExit,ErrorBeforeExit,ClosedWithoutExit,PollInterrupted,PollFailure} Scenario;
 static NSUInteger failures;
 static void Check(BOOL ok,NSString *message){if(!ok){fprintf(stderr,"FAIL %s\n",message.UTF8String);failures++;}}
+static const char *const cancelledSpawnPath="/fixture/HeaderDumpCancelled.app/HeaderDumpCancelled";
+static pid_t cancelledSpawnPID;
+static NSUInteger cancelledSpawnCalls,cancelledSpawnResumes;
+int HDTestKill(pid_t pid,int signal){
+    if(pid==cancelledSpawnPID && signal==SIGCONT)cancelledSpawnResumes++;
+    return kill(pid,signal);
+}
+int HDTestPosixSpawn(pid_t *pid,const char *path,const posix_spawn_file_actions_t *actions,
+                     const posix_spawnattr_t *attributes,char *const argv[],char *const environment[]){
+    if(strcmp(path,cancelledSpawnPath)!=0)return posix_spawn(pid,path,actions,attributes,argv,environment);
+    cancelledSpawnCalls++;
+    // Only this fake app path uses a stopped C/POSIX child. There is no iOS
+    // program or target initializer here, even with the regressed resume path.
+    pid_t child=fork();if(child<0)return errno;
+    if(child==0){if(setpgid(0,0)!=0)_exit(93);raise(SIGSTOP);_exit(0);}
+    int status=0;pid_t waited;
+    do{waited=waitpid(child,&status,WUNTRACED);}while(waited<0 && errno==EINTR);
+    if(waited!=child || !WIFSTOPPED(status)){
+        kill(child,SIGKILL);while(waitpid(child,NULL,0)<0 && errno==EINTR){}return EIO;
+    }
+    cancelledSpawnPID=child;*pid=child;
+    if(raise(SIGTERM)==0)return 0;
+    int saved=errno;kill(child,SIGKILL);while(waitpid(child,NULL,0)<0 && errno==EINTR){}*pid=0;return saved?:EIO;
+}
 // Only the Mac compile redirects production recv to this boundary. A real
 // dispatch source/socket still drives cancellation; other supervisor reads pass
 // through unchanged. Transient faults happen once; reset persists until exit.
@@ -83,6 +109,32 @@ static BOOL Transfer(int fd,void *bytes,size_t length,BOOL writing){
     uint8_t *cursor=bytes;
     while(length){ssize_t count=writing?write(fd,cursor,length):read(fd,cursor,length);if(count<0 && errno==EINTR)continue;if(count<=0)return NO;cursor+=count;length-=(size_t)count;}
     return YES;
+}
+static int CancelSuspendedSpawn(void){
+    HDInstallSignalHandlers();
+    NSDictionary *job=@{@"executable":@(cancelledSpawnPath),@"requests":@[],@"session":@"/unused",@"token":@"fixture"};
+    NSData *json=[NSJSONSerialization dataWithJSONObject:job options:NSJSONWritingSortedKeys error:nil];
+    Request request={.index=0};CC_SHA256(json.bytes,(CC_LONG)json.length,request.digest);
+    int channel[2];if(socketpair(AF_UNIX,SOCK_STREAM,0,channel)!=0)return 91;
+    fflush(NULL);pid_t worker=fork();
+    if(worker==0){
+        close(channel[0]);if(setpgid(0,0)!=0)_exit(93);
+        Reply reply={0};
+        BOOL transferred=Transfer(channel[1],&request,sizeof(request),YES) && Transfer(channel[1],&reply,sizeof(reply),NO);
+        close(channel[1]);_exit(transferred?reply.code:91);
+    }
+    close(channel[1]);if(worker<0){close(channel[0]);return 92;}
+    int result=HDSupervise(worker,channel[0],@[job],@"/unused-runtime",@"spawn",5);
+    Check(result==143 && HDInterruptionStatus()==143,@"Cancellation inside suspended spawn keeps SIGTERM status through supervisor cleanup");
+    Check(cancelledSpawnCalls==1 && cancelledSpawnPID>0,@"Production spawn reaches the stopped host-child boundary exactly once");
+    Check(cancelledSpawnResumes==0,@"A cancelled suspended injection child never receives SIGCONT");
+    int status=0;errno=0;pid_t waited=cancelledSpawnPID>0?waitpid(cancelledSpawnPID,&status,WNOHANG):0;
+    Check(waited<0 && errno==ECHILD,@"A cancelled suspended child is terminated and reaped before returning");
+    if(cancelledSpawnPID>0 && waited==0){kill(cancelledSpawnPID,SIGKILL);while(waitpid(cancelledSpawnPID,NULL,0)<0 && errno==EINTR){}}
+    errno=0;Check(waitpid(worker,&status,WNOHANG)<0 && errno==ECHILD,@"The supervisor also reaps its output worker after cancellation");
+    errno=0;Check(fcntl(channel[0],F_GETFD)<0 && errno==EBADF,@"Suspended-spawn cancellation closes the supervisor IPC descriptor");
+    fprintf(stderr,"Suspended-spawn cancellation: %s (%lu failures)\n",failures?"FAILED":"passed",(unsigned long)failures);
+    return failures?1:0;
 }
 static int CancellationChannel(const char *mode){
     int channel[2];
@@ -256,6 +308,7 @@ static void DiagnosticReadFailure(int fault){
 }
 int main(int argc,const char *argv[]){
     @autoreleasepool {
+        if(argc==2 && strcmp(argv[1],"--cancel-suspended-spawn")==0)return CancelSuspendedSpawn();
         if(argc==2 && (strcmp(argv[1],"--cancel-byte")==0 || strcmp(argv[1],"--cancel-eof")==0 || strcmp(argv[1],"--cancel-eintr")==0 || strcmp(argv[1],"--cancel-eagain")==0 || strcmp(argv[1],"--cancel-reset")==0))return CancellationChannel(argv[1]);
         if(argc!=1)return 64;
         Check(signal(SIGCHLD,SIG_IGN)!=SIG_ERR,@"Simulate inherited automatic child reaping");
