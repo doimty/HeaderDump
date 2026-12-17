@@ -10,11 +10,12 @@
 
 // CI extracts the exact finalizer and request runner. Clock/credentials, launch
 // readiness, metadata and timer delivery are host boundaries. Filesystem/JSON
-// stay real; the JSON shim advances only the clock after success serialization.
+// stay real; the JSON shim advances the clock or injects serialization failures.
 // The constructor and target metadata implementation are never linked/run here.
 static atomic_bool hdFinished;
 static double hdLaunchDeadline,fixtureClock;
 static NSString *fixtureScenario,*fixtureDirectory;
+static NSUInteger fixtureJSONCalls;
 static double HDInjectionClock(void){
     // Expire only once the real summary is on disk. No file writer is replaced.
     if([fixtureScenario hasPrefix:@"completion-"] && [fixtureScenario hasSuffix:@"-write"] && access([fixtureDirectory stringByAppendingPathComponent:@"summary.json"].fileSystemRepresentation,F_OK)==0)
@@ -26,6 +27,16 @@ static double HDInjectionClock(void){
 @end
 @implementation HDCompletionJSON
 + (NSData *)dataWithJSONObject:(id)object options:(NSJSONWritingOptions)options error:(NSError **)error{
+    fixtureJSONCalls++;
+    BOOL failOnce=[fixtureScenario isEqualToString:@"timeout-encoding-retry"];
+    BOOL failAlways=[fixtureScenario isEqualToString:@"timeout-encoding-failure"];
+    if(failAlways || (failOnce && fixtureJSONCalls==1)){
+        if(error)*error=[NSError errorWithDomain:NSCocoaErrorDomain code:3840 userInfo:@{NSLocalizedDescriptionKey:@"fixture serialization failed"}];
+        return nil;
+    }
+    // A regressed finalizer that drops either state or the original cause must
+    // fail before writing a marker. The successful retry still uses real JSON.
+    if(failOnce && (fixtureJSONCalls!=2 || [object[@"errorCode"] integerValue]!=124 || ![object[@"error"] isEqual:@"注入导出超时"]))_exit(97);
     NSData *data=[NSJSONSerialization dataWithJSONObject:object options:options error:error];
     if([fixtureScenario hasPrefix:@"completion-"] && [fixtureScenario hasSuffix:@"-encoding"] && [object[@"ok"] boolValue])
         fixtureClock=[fixtureScenario containsString:@"-expired-"]?55:54;
@@ -77,6 +88,7 @@ int main(int argc,const char *argv[]){
         BOOL completion=[@[@"completion-before-deadline",@"completion-deadline-return",@"completion-expired-return",@"completion-deadline-encoding",@"completion-expired-encoding",@"completion-deadline-write",@"completion-expired-write"] containsObject:scenario];
         BOOL timeout=[scenario hasPrefix:@"timeout"],success=[scenario isEqualToString:@"success"];
         if(!launch && !completion && !timeout && !success && ![scenario isEqualToString:@"failure"])return 64;
+        fixtureScenario=scenario;
         NSFileManager *fm=NSFileManager.defaultManager;
         if(![fm createDirectoryAtPath:directory withIntermediateDirectories:NO attributes:nil error:nil])return 73;
         if(launch || completion){

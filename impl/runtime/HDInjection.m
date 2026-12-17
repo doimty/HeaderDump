@@ -37,10 +37,16 @@ static void HDFinishInjectedDump(NSString *directory,NSString *nonce,NSArray *re
             failureCode=124;
         }
         NSDictionary *summary=@{@"ok":@(results!=nil),@"token":nonce,@"images":results?:@[],@"error":error.localizedDescription?:@"",@"errorCode":results?@0:@(failureCode)};
-        NSData *encoded=[NSJSONSerialization dataWithJSONObject:summary options:NSJSONWritingPrettyPrinted|NSJSONWritingSortedKeys error:&error];
+        NSError *encodingError=nil;
+        NSData *encoded=[NSJSONSerialization dataWithJSONObject:summary options:NSJSONWritingPrettyPrinted|NSJSONWritingSortedKeys error:&encodingError];
         if(!encoded || encoded.length>HD_JSON_SUMMARY_LIMIT){
-            error=error?:HDError(65,@"Injected header manifest exceeds the 64 MiB summary limit; retry with --image to export fewer images.");
-            failureCode=[error.domain isEqualToString:@"HeaderDump"] && error.code>0 && error.code<256?error.code:70;
+            // FrontBoard cannot observe this process's exit status. Its fallback
+            // summary must retain the timeout too, including the original cause.
+            if(timedOut)failureCode=124;
+            else{
+                error=encodingError?:error?:HDError(65,@"Injected header manifest exceeds the 64 MiB summary limit; retry with --image to export fewer images.");
+                failureCode=[error.domain isEqualToString:@"HeaderDump"] && error.code>0 && error.code<256?error.code:70;
+            }
             results=nil;summary=@{@"ok":@NO,@"token":nonce,@"images":@[],@"error":error.localizedDescription?:@"Cannot encode injected summary.",@"errorCode":@(failureCode)};
             encoded=[NSJSONSerialization dataWithJSONObject:summary options:NSJSONWritingSortedKeys error:nil];
         }

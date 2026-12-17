@@ -242,7 +242,11 @@ boolean, zero, fractional or out-of-range codes fall back to 70. Ordinary inject
 failures exit 70 to request detailed marker collection. An explicit runtime timeout
 exits 124 even if its diagnostic cannot be encoded or written; a valid timeout
 record can refine the CLI's message, while a different failure record cannot
-override an existing timeout status. The injected 25-second absolute deadline
+override an existing timeout status. If the first timeout-summary serialization
+fails, the fallback summary retains errorCode 124 and the original timeout cause,
+since FrontBoard can only read the files. If both serializations fail, no done
+marker is published and the injected process still exits 124.
+The injected 25-second absolute deadline
 starts when the launch gate switches to metadata and also covers summary
 serialization and writing. The finalizer checks before encoding, after encoding
 and after the summary write; expiry replaces that summary with a bounded failure

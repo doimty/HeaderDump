@@ -92,6 +92,7 @@ import sys
 tool, root = sys.argv[1:]
 for scenario, expected in [('success', 0), ('failure', 70), ('timeout', 124),
                            ('timeout-summary-failure', 124), ('timeout-done-failure', 124),
+                           ('timeout-encoding-retry', 124), ('timeout-encoding-failure', 124),
                            ('launch-timely', 0), ('launch-deadline-preparation', 124),
                            ('launch-expired-preparation', 124), ('launch-deadline-ready', 124),
                            ('launch-expired-ready', 124), ('completion-before-deadline', 0),
@@ -103,7 +104,7 @@ for scenario, expected in [('success', 0), ('failure', 70), ('timeout', 124),
     assert result.returncode == expected, (scenario, result.returncode, expected)
     summary, marker = directory / 'summary.json', directory / 'done.json'
     success = scenario in ('success', 'launch-timely', 'completion-before-deadline')
-    if scenario != 'timeout-summary-failure':
+    if scenario not in ('timeout-summary-failure', 'timeout-encoding-failure'):
         record = json.loads(summary.read_text())
         assert record['token'] == 'fixture' and record['ok'] == success, (scenario, record)
         assert record['errorCode'] == (0 if success else 74 if scenario == 'failure' else 124), (scenario, record)
@@ -117,6 +118,8 @@ for scenario, expected in [('success', 0), ('failure', 70), ('timeout', 124),
                 assert record['images'] == [] and record['error'] == reason, (scenario, record)
         elif not success:
             assert record['error'] == ('头文件写入失败' if scenario == 'failure' else '注入导出超时'), (scenario, record)
+    if scenario == 'timeout-encoding-failure':
+        assert not summary.exists(), (scenario, 'published a summary despite both serialization failures')
     if scenario.endswith('-failure'):
         assert not marker.is_file(), (scenario, 'published a completion marker despite output failure')
     else:
