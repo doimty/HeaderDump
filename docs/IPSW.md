@@ -55,7 +55,8 @@ CLI、运行时 dylib 和 Swift app 使用同一 SDK；arm64e 的 ObjC 编译必
 `-fno-ptrauth-objc-class-ro`，Swift app 的 clang importer 使用
 `-Xcc -fno-ptrauth-objc-class-ro`。app 的独立 Makefile 必须接收这些环境变量，
 并输出 `impl/app/build/HeaderDump.app/{Info.plist,HeaderDump}`；签名文件为
-`impl/app/HeaderDump.entitlements`。本打包流程通过 `make -C impl/app` 构建它。
+`impl/app/HeaderDump.entitlements`。正式打包先单独执行 `make -C impl/app clean`，再构建 app，
+使环境参数变化或已删除的资源不被旧 `.signed`/bundle 内容遮盖；独立 app Makefile 仍可增量开发。
 
 ipsw 的关键构建参数：
 

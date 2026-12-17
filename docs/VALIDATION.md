@@ -13,6 +13,7 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 | --- | --- | --- | --- |
 | RootHide 单 deb、app/hdump/runtime/ipsw 路径和包元数据 | `impl/scripts/package-local.sh`、DEBIAN、`check-package.py` | 对应提交 workflow 成功、deb 与 package-check.json | 待 CI |
 | 工具链/arm64e ABI/权限签名 | Apple clang/swiftc、两套 Makefile、逐架构 verifier、build-info.json | 编译日志、各 slice 的 iOS 平台/最低版本/RootHide 链接/entitlements 检查通过，clean commit 与当前 SHA 一致 | 待 CI |
+| package 中 app 来源一致性 | package-local.sh 在 app make 前独立等待 make clean，独立 app 开发仍支持增量 | 正式打包按本次 ARCHS/SDK/RootHide 参数生成 app，旧 .signed 不遮盖环境变化，删除资源不残留；对应源码/架构/签名/资源检查通过 | shell/顺序/路径静态复核通过，未构建，待 CI |
 | ipsw 固定版本 iOS arm64/cgo/签名、上游许可 | `build-ipsw.sh`，tag v3.1.600 + commit e05f48d；checked 精确架构/iOS framework/SDK 隔离/头写入错误传播四项补丁 | iOS 构建通过、UPSTREAM commit/补丁声明、helper 在设备执行成功 | 四项文本补丁已在固定源码应用核验；当前版本待 CI/设备 |
 | ipsw 缓存与构建输入一致性 | build-inputs.py，UPSTREAM 的 Inputs-SHA256；package-local 复用前核验及 Check package 当前源码核验 | 改动构建脚本/补丁/entitlements/指纹算法后旧 helper 缓存不能被接受；干净同输入可复用，包内记录与当前源码匹配 | Python 临时文件检查通过（四项各自变更/缺失/重复/损坏/空格路径）；实际构建/包检查待 CI |
 | 应用发现与 list apps JSON | CLI 含 jbroot 应用目录、Mach-O 加密检查；Mac inspector 临时应用根/缺失根/错误类型/加密三态 fixture | Mac fixture 通过；设备对比安装应用、版本/路径/可执行文件/cryptid；加密/明文分别 true/false，程序缺失或无效为 null/unknown 且 UI 明确未知；坏根/数量超限失败，深层不可读/条目消失/超过深度跳过且其他应用仍可见 | 已接入真机 JSON/遍历修复，最新行为待 CI/设备 |

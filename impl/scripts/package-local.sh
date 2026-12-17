@@ -84,6 +84,9 @@ install -m 0755 "$work/libhdumpruntime.dylib" "$stage/usr/lib/hdump/libhdumprunt
 
 # The app owns its Swift build, including -Xcc -fno-ptrauth-objc-class-ro for arm64e.
 # Pass the same toolchain, SDK, architectures and RootHide directories through env.
+# Make's stamp does not track environment changes or removed resources. Release
+# packages need a fresh app tree, just as native CLI/runtime slices are built fresh.
+make -C "$impl/app" clean >&2
 make -C "$impl/app" >&2
 [ -f app/build/HeaderDump.app/Info.plist ] || fail 'app build did not produce app/build/HeaderDump.app/Info.plist'
 [ -x app/build/HeaderDump.app/HeaderDump ] || fail 'app build did not produce app/build/HeaderDump.app/HeaderDump'
