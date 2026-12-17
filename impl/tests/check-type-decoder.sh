@@ -69,17 +69,17 @@ env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
 env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
   -fsyntax-only -I"$impl/tests/host" -I"$impl/cli" -I"$impl/runtime" \
   "$impl/runtime/HDInjection.m"
-# Compile the exact finalizer without linking the dyld constructor or a target.
+# Compile the exact finalizer/runner without linking the dyld constructor or a target.
 python3 - "$impl/runtime/HDInjection.m" "$work/HDInjectionCompletion.inc" <<'INJECTION_COMPLETION'
 from pathlib import Path
 import sys
 source = Path(sys.argv[1]).read_text()
 start = source.index('static void HDFinishInjectedDump(')
-end = source.index('\nstatic void HDRunInjectedDump(', start)
+end = source.index('// Runs asynchronously after the constructor returned.', start)
 Path(sys.argv[2]).write_text(source[start:end])
 INJECTION_COMPLETION
 env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
-  -I"$impl/tests/host" -I"$impl/cli" -I"$work" \
+  -I"$impl/tests/host" -I"$impl/cli" -I"$impl/runtime" -I"$work" \
   "$impl/tests/InjectionCompletionTests.m" "$impl/cli/HDumpFiles.m" \
   -framework Foundation -lz -o "$work/check-injection-completion"
 python3 - "$work/check-injection-completion" "$work" <<'CHECK_INJECTION_COMPLETION'
@@ -89,21 +89,31 @@ import subprocess
 import sys
 tool, root = sys.argv[1:]
 for scenario, expected in [('success', 0), ('failure', 70), ('timeout', 124),
-                           ('timeout-summary-failure', 124), ('timeout-done-failure', 124)]:
+                           ('timeout-summary-failure', 124), ('timeout-done-failure', 124),
+                           ('launch-timely', 0), ('launch-deadline-preparation', 124),
+                           ('launch-expired-preparation', 124), ('launch-deadline-ready', 124),
+                           ('launch-expired-ready', 124)]:
     directory = Path(root) / ('completion-' + scenario)
     result = subprocess.run([tool, scenario, str(directory)], timeout=5)
     assert result.returncode == expected, (scenario, result.returncode, expected)
     summary, marker = directory / 'summary.json', directory / 'done.json'
+    success = scenario in ('success', 'launch-timely')
     if scenario != 'timeout-summary-failure':
         record = json.loads(summary.read_text())
-        assert record['token'] == 'fixture' and record['ok'] == (scenario == 'success'), (scenario, record)
-        assert record['errorCode'] == (0 if scenario == 'success' else 74 if scenario == 'failure' else 124), (scenario, record)
-        if scenario != 'success':
+        assert record['token'] == 'fixture' and record['ok'] == success, (scenario, record)
+        assert record['errorCode'] == (0 if success else 74 if scenario == 'failure' else 124), (scenario, record)
+        if scenario.startswith('launch-'):
+            assert (directory / 'registered.json').is_file() == (not scenario.endswith('-preparation')), scenario
+            if success:
+                assert record['images'] == [{'fixtureMetadata': True}], (scenario, record)
+            else:
+                assert record['images'] == [] and record['error'] == 'Application did not complete launch within 30 seconds.', (scenario, record)
+        elif not success:
             assert record['error'] == ('头文件写入失败' if scenario == 'failure' else '注入导出超时'), (scenario, record)
     if scenario.endswith('-failure'):
         assert not marker.is_file(), (scenario, 'published a completion marker despite output failure')
     else:
-        assert json.loads(marker.read_text()) == {'token': 'fixture', 'ok': scenario == 'success'}, scenario
+        assert json.loads(marker.read_text()) == {'token': 'fixture', 'ok': success}, scenario
     print('Injection completion: ' + scenario + ' passed', flush=True)
 CHECK_INJECTION_COMPLETION
 env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \

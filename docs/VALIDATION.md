@@ -46,6 +46,7 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 | 注入失败标记退出码 | runtime summary 的 errorCode、直接 spawn 失败详情/FBS 完成读取、原 Mac JSON fixture 写盘/读取记录 | token 与双方失败状态验证后保留合法退出码和中文诊断，旧版/布尔/零/小数/非数值/越界回退 70；异常成功标记和清单不能覆盖状态，runtime 失败仍 fatal、不成为扩展启动跳过 | 用例已写，待 CI/设备 |
 | 注入timeout的直接退出状态 | HDInjection在写JSON前记住timeout原因，finalizer直接退出124；worker只用同为124的有效失败标记细化已有timeout | watchdog reporter进入finalizer退出时不旁路124，summary/done写失败仍124；有效timeout标记保留具体原因，其他失败标记不覆盖supervisor已给出的124；普通失败仍70后读详情 | 生产入口/worker调用链静态复核，原入口Mac syntax gate与JSON记录124边界已接入，真实finalizer/进程时序未运行，待CI/设备 |
 | 生产注入finalizer的主机回归 | CI精确抽取HDInjection.m的HDFinishInjectedDump，配真实HDumpFiles.m；独立子进程/临时目录与Python读回 | 成功0/普通失败70/超时124；summary.json或done.json被目录阻挡时仍124，无成功完成标记；正常记录保留token/同态ok/errorCode/中文原因；不链接constructor/metadata | 新增第九类Mac fixture接入/抽取/脚本静态复核，未编译执行，不能代替设备并发/时序验收 |
+| 注入请求执行的启动期限边界 | 同一Mac fixture扩展抽取真实HDRunInjectedDump，仅替换时钟/降权/启动回调/metadata/watchdog投递，文件与JSON保持生产实现 | 准备后或启动放行时恰好30秒及31秒均退出124，清单为空且原因是启动超时；准备已过期不得登记任务，放行过期不得进入metadata；29秒正常完成0；屏蔽timer回调以避免其掩盖显式检查缺失 | 五个新增独立进程场景接入/生产文本抽取与脚本静态复核，未编译执行；constructor起算/真实通知/设备时序仍待CI与原机 |
 | runtime 头文件清单计数/名称 | HDRuntimeHeaderFiles，在 worker 打开输出目录前使用；原 Mac JSON fixture 真实序列化/读回 | 整数/1.0 与中文唯一 .h 清单通过；布尔/小数/数量不符/空或重复清单报 70，非 UTF-8/路径/非字符串/控制字符（含 NUL）名称报 74，既有身份/顺序和实际文件/mobile 归属检查保持 | 源码/用例已补，仅静态复核，待 CI/设备 |
 | runtime 完成状态精确匹配 | HDRuntimeCompletionMatches 共用于成功接收/失败详情，原 JSON fixture 真实序列化/读回组合 | 双方同 token 且 Bool/历史数值 0/1 同态才接受，2/-1/小数/字符串/null/缺失字段、状态不同和坏 token 均拒绝；已匹配失败保留原有 errorCode 规则，成功仍需通过清单/实际文件校验 | 源码/用例已补，仅静态复核，待 CI/设备 |
 | 自动导出名称的可见性 | freshOutput 对点号开头的清理名称补 `_`，已导出仍跳过隐藏文件 | 普通/前导点/全点/长中文名称均能创建独立目录；目录/同级 ZIP 在已导出可见，含临时 ZIP 的单组件不超 255 字节，打开结果/分享可用 | 源码/预算静态复核通过，待设备 |
@@ -158,6 +159,12 @@ clang或执行原生/设备代码。交付构建需覆盖 `7341231` 及前序修
 fixture，以五个独立进程/真实目录验证0/70/124及summary/done写入失败；本机只实际执行了
 Python文本抽取并核对源码相等，未编译或运行原生用例。全量静态suite通过，内嵌Python增为
 7段；验收构建需覆盖 `a749d08`，不得将其接入写成超时/设备竞争已验证。
+
+同一fixture继续抽取真实HDRunInjectedDump，新增29秒及时放行，以及准备结束/启动放行两处
+恰好30秒和31秒的五个独立进程场景；模拟时钟但保留真实路径校验、文件和JSON收尾。该组
+屏蔽timer回调，避免定时器先退出掩盖生产显式检查缺失；真实watchdog仍由原scheduler用例
+覆盖。仅文本抽取/场景与断言/脚本静态复核，未编译执行，不据此证明constructor起算或设备
+生命周期时序通过；下一份构建须包含这些回归并归档实际输出。
 
 本机当前没有 Codemagic/Vault 认证入口，API 只读请求为401，公开 GitHub checks/status未提供
 可用构建链接；本批没有新 build ID 或 deb，也没有重复触发已成功构建。

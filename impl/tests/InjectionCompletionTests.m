@@ -1,23 +1,65 @@
 #import <Foundation/Foundation.h>
 #import "HDumpFiles.h"
+#import "HDumpRuntime.h"
+#import "HDInjectionScheduler.h"
 #include <stdatomic.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <string.h>
 #include <unistd.h>
 
-// CI extracts the exact production finalizer into this include. The constructor,
-// request preparation and target metadata code are never linked or run here.
+// CI extracts the exact finalizer and request runner. Only clock/credentials,
+// launch readiness and metadata are host boundaries; filesystem/JSON stay real.
+// The constructor and target metadata implementation are never linked/run here.
 static atomic_bool hdFinished;
+static double hdLaunchDeadline,fixtureClock;
+static NSString *fixtureScenario,*fixtureDirectory;
+static double HDInjectionClock(void){return fixtureClock;}
+static BOOL HDTestMobileCredentials(NSError **error){(void)error;return YES;}
+dispatch_source_t HDCreateInjectionWatchdog(dispatch_queue_t queue,dispatch_block_t reportTimeout){
+    // Exercise the runner's explicit deadline checks even when timer delivery
+    // is delayed. A timer callback must not mask a missing/incorrect check.
+    // The real watchdog's exit paths have separate scheduler subprocess tests.
+    (void)reportTimeout;
+    dispatch_source_t source=dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER,0,0,queue);
+    if(source)dispatch_source_set_event_handler(source,^{});
+    return source;
+}
+void HDAfterInjectionLaunch(dispatch_block_t task){
+    // Model a readiness delivery after request preparation, without waiting a
+    // real 30 s or requiring UIApplication. A nested/late lifecycle is tested
+    // independently by InjectionSchedulerTests.
+    if(!HDWriteJSON(@{@"registered":@YES},[fixtureDirectory stringByAppendingPathComponent:@"registered.json"],NULL))_exit(74);
+    if([fixtureScenario isEqualToString:@"launch-deadline-ready"])fixtureClock=30;
+    if([fixtureScenario isEqualToString:@"launch-expired-ready"])fixtureClock=31;
+    task();
+}
+NSArray<NSDictionary *> *HDDumpLoadedImages(NSArray<NSDictionary *> *requests,HDProgress progress,BOOL (^shouldContinue)(void),NSError **error){
+    (void)requests;(void)progress;(void)error;
+    if(![fixtureScenario isEqualToString:@"launch-timely"] || !shouldContinue())_exit(98);
+    return @[@{@"fixtureMetadata":@YES}];
+}
+// Substitute only inside the extracted request runner. The linked files helper
+// still has its real credential implementation, which this fixture never calls.
+#define HDSetMobileCredentials HDTestMobileCredentials
 #include "HDInjectionCompletion.inc"
+#undef HDSetMobileCredentials
 
 int main(int argc,const char *argv[]){
     @autoreleasepool {
         if(argc!=3)return 64;
         NSString *scenario=@(argv[1]),*directory=@(argv[2]);
+        BOOL launch=[scenario isEqualToString:@"launch-timely"] || [scenario isEqualToString:@"launch-deadline-preparation"] || [scenario isEqualToString:@"launch-expired-preparation"] || [scenario isEqualToString:@"launch-deadline-ready"] || [scenario isEqualToString:@"launch-expired-ready"];
         BOOL timeout=[scenario hasPrefix:@"timeout"],success=[scenario isEqualToString:@"success"];
-        if(!timeout && !success && ![scenario isEqualToString:@"failure"])return 64;
+        if(!launch && !timeout && !success && ![scenario isEqualToString:@"failure"])return 64;
         NSFileManager *fm=NSFileManager.defaultManager;
         if(![fm createDirectoryAtPath:directory withIntermediateDirectories:NO attributes:nil error:nil])return 73;
+        if(launch){
+            fixtureScenario=scenario;fixtureDirectory=directory;hdLaunchDeadline=30;
+            fixtureClock=[scenario isEqualToString:@"launch-expired-preparation"]?31:[scenario isEqualToString:@"launch-deadline-preparation"]?30:29;
+            HDRunInjectedDump(directory,@[@{@"path":@"/fixture/Example",@"output":[directory stringByAppendingPathComponent:@"headers"]}],@"fixture",NO);
+            return 99;
+        }
         NSString *blocked=nil;
         if([scenario isEqualToString:@"timeout-summary-failure"])blocked=@"summary.json";
         if([scenario isEqualToString:@"timeout-done-failure"])blocked=@"done.json";
