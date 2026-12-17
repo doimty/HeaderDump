@@ -20,10 +20,18 @@ gid_t HDTestGetGID(void){return HD_MOBILE_GID;}
 gid_t HDTestGetEGID(void){return HD_MOBILE_GID;}
 static NSUInteger runtimeLoadAttempts;
 void *HDTestDlopen(const char *path,int mode){runtimeLoadAttempts++;return dlopen(path,mode);}
-// Filter only the image inventory for two focused SDK export fixtures. The
-// production generator still reads all class/method/property/protocol metadata
-// from the real SDK runtime; its normal executable inventory remains unchanged.
+static NSArray<NSString *> *longHeaderInventory;
+static const void *longHeaderCategoryMethod;
+// Filter only the image inventory for focused SDK and long-name fixtures. The
+// production generator still reads real class/method/property/protocol metadata;
+// its normal executable inventory remains unchanged.
 const char **HDTestCopyClassNamesForImage(const char *image,unsigned int *count) {
+    if(strcmp(image,"/fixture/LongHeaders")==0){
+        const char **names=calloc(longHeaderInventory.count+1,sizeof(char *));
+        if(!names){*count=0;return NULL;}
+        for(NSUInteger i=0;i<longHeaderInventory.count;i++)names[i]=longHeaderInventory[i].UTF8String;
+        *count=(unsigned)longHeaderInventory.count;return names;
+    }
     const char *name=NULL;
     if(strcmp(image,"/fixture/FoundationString")==0)name="NSString";
     if(strcmp(image,"/fixture/FoundationProxy")==0)name="NSProxy";
@@ -194,6 +202,9 @@ static NSUInteger recoveredGetterSymbols;
 int HDTestDladdr(const void *address,Dl_info *info) {
     int result=dladdr(address,info);
     if(!result)return result;
+    // Dynamic classes have no on-disk image. Attribute only the dedicated C
+    // IMP to the synthetic image; method tables and declarations remain real.
+    if(address==longHeaderCategoryMethod)info->dli_fname="/fixture/LongHeaders";
     // Only symbol attribution is fixed here: all four IMPs and their metadata
     // come from the real category above. Do not depend on local-symbol export
     // choices of the Mac linker to exercise category recovery deterministically.
@@ -214,6 +225,72 @@ static NSUInteger PropertyCount(NSString *header,NSString *name) {
 }
 static void HDInvalidReturn(id object,SEL selector){(void)object;(void)selector;}
 static void HDInvalidArgument(id object,SEL selector,void *value){(void)object;(void)selector;(void)value;}
+static void HDLongCategory(id object,SEL selector){(void)object;(void)selector;}
+static void CheckLongHeaderNames(NSString *root) {
+    NSString *stem=[@"HDGeneratorLongHeader" stringByPaddingToLength:280 withString:@"X" startingAtIndex:0];
+    NSString *parent=[stem stringByAppendingString:@"Parent"],*peer=[stem stringByAppendingString:@"Peer"];
+    NSString *boundary=[@"HDGeneratorBoundary" stringByPaddingToLength:253 withString:@"Y" startingAtIndex:0];
+    NSString *child=@"HDGeneratorLongHeaderChild";
+    NSArray<NSString *> *names=@[parent,peer,boundary,child];
+    for(NSString *name in names){
+        Class __unsafe_unretained superclass=[name isEqualToString:child]?objc_lookUpClass(parent.UTF8String):objc_lookUpClass("NSObject");
+        Class __unsafe_unretained cls=objc_allocateClassPair(superclass,name.UTF8String,0);
+        Check(cls!=Nil,@"Allocate real classes with long and boundary declaration names");if(!cls)return;
+        objc_registerClassPair(cls);
+    }
+    NSString *parentProtocol=[stem stringByAppendingString:@"ParentProtocol"],*childProtocol=[stem stringByAppendingString:@"ChildProtocol"];
+    NSString *boundaryProtocol=[@"HDGeneratorProtocolBoundary" stringByPaddingToLength:244 withString:@"Z" startingAtIndex:0];
+    Protocol *ancestor=nil;
+    for(NSString *name in @[parentProtocol,childProtocol,boundaryProtocol]){
+        Protocol *protocol=objc_allocateProtocol(name.UTF8String);
+        Check(protocol!=nil,@"Allocate real long-name protocols");if(!protocol)return;
+        if([name isEqualToString:childProtocol])protocol_addProtocol(protocol,ancestor);
+        objc_registerProtocol(protocol);
+        if([name isEqualToString:parentProtocol])ancestor=protocol;
+        else Check(class_addProtocol(objc_lookUpClass(child.UTF8String),protocol),@"Adopt long and boundary protocol metadata");
+    }
+    NSString *external=[stem stringByAppendingString:@"External"];
+    NSString *categoryBoundary=[@"HDGeneratorCategoryBoundary" stringByPaddingToLength:242 withString:@"Q" startingAtIndex:0];
+    for(NSString *name in @[external,categoryBoundary]){
+        Class __unsafe_unretained cls=objc_allocateClassPair(objc_lookUpClass("NSObject"),name.UTF8String,0);
+        Check(cls!=Nil,@"Allocate external owners for long and boundary category filenames");if(!cls)return;
+        if(!class_addMethod(cls,sel_registerName("hd_longCategory"),(IMP)HDLongCategory,"v@:")){
+            Check(NO,@"Register a real external category method");return;
+        }
+        objc_registerClassPair(cls);
+    }
+    longHeaderCategoryMethod=(const void *)(IMP)HDLongCategory;longHeaderInventory=names;
+    NSString *directory=[root stringByAppendingString:@"-LongHeaders"];
+    NSError *error=nil;NSDictionary *summary=HDGenerateHeaders(@"/fixture/LongHeaders",directory,&error);
+    Check(summary!=nil,error.localizedDescription?:@"Generate real long-name metadata without a filename error");if(!summary)return;
+    NSArray<NSString *> *files=summary[@"files"];
+    Check(files.count==10 && [NSSet setWithArray:files].count==files.count,@"Long-name classes, protocols, categories and structs each retain a unique manifest entry");
+    Check([files containsObject:[boundary stringByAppendingString:@".h"]] && [files containsObject:[boundaryProtocol stringByAppendingString:@"-Protocol.h"]] && [files containsObject:[categoryBoundary stringByAppendingString:@"+Categories.h"]],@"Exactly 255-byte class, protocol and category filenames retain their original spelling");
+    NSMutableDictionary<NSString *,NSString *> *declarations=[NSMutableDictionary dictionary];
+    for(NSString *file in files){
+        Check([file lengthOfBytesUsingEncoding:NSUTF8StringEncoding]<=255,@"Every manifest leaf fits the filesystem byte limit");
+        NSString *body=[NSString stringWithContentsOfFile:[directory stringByAppendingPathComponent:file] encoding:NSUTF8StringEncoding error:nil];
+        Check(body.length>0,@"Every shortened manifest file exists with content");
+        for(NSString *name in names)
+            if([body containsString:[NSString stringWithFormat:@"\n@interface %@ : ",name]])declarations[name]=file;
+        for(NSString *name in @[parentProtocol,childProtocol])
+            if([body containsString:[NSString stringWithFormat:@"\n@protocol %@\n",name]] || [body containsString:[NSString stringWithFormat:@"\n@protocol %@ <",name]])declarations[name]=file;
+        if([body containsString:[NSString stringWithFormat:@"\n@interface %@ (HeaderDumpRecovered)\n",external]])declarations[external]=file;
+        for(NSString *line in [body componentsSeparatedByString:@"\n"]){
+            if([line hasPrefix:@"#import \""] && [line hasSuffix:@"\""]){
+                NSString *dependency=[line substringWithRange:NSMakeRange(9,line.length-10)];
+                Check([files containsObject:dependency] && [NSData dataWithContentsOfFile:[directory stringByAppendingPathComponent:dependency]].length>0,@"Every superclass/protocol/shared-type import resolves to its emitted filename");
+            }
+        }
+    }
+    for(NSString *name in @[parent,peer,parentProtocol,childProtocol,external]){
+        NSString *file=declarations[name];
+        Check(file.length==227 && [file hasPrefix:[[stem substringToIndex:160] stringByAppendingString:@"-"]],@"Shortened leaves retain a readable prefix and full-name digest without changing declaration identifiers");
+    }
+    Check(declarations[parent]!=nil && declarations[peer]!=nil && ![declarations[parent] isEqualToString:declarations[peer]],@"Names that differ after a shared 160-byte prefix cannot overwrite each other");
+    NSDictionary *repeated=HDGenerateHeaders(@"/fixture/LongHeaders",[directory stringByAppendingString:@"Repeat"],&error);
+    Check(repeated!=nil && [repeated[@"files"] isEqual:files],@"Repeated exports produce identical long-name mappings");
+}
 static void RegisterSetterMetadata(Class cls,Protocol *protocol){
     // None of these methods is called. Both public metadata APIs feed the real
     // generator so setter suppression must follow the property it actually emits.
@@ -558,6 +635,7 @@ int main(int argc,const char *argv[]){
             Check(!failed && [error.domain isEqualToString:@"HeaderDump"] && error.code==74 && [error.localizedDescription hasPrefix:prefix] && error.localizedDescription.length>prefix.length,@"Class and shared-type header write failures use I/O exit code 74 with their filename and filesystem diagnostic");
             Check([NSData dataWithContentsOfFile:[destination stringByAppendingPathComponent:@"HDGeneratorBase.h"]].length>0,@"Header write failure retains previously generated headers for inspection");
         }
+        CheckLongHeaderNames(root);
         Check(metadataInitializations==0 && metadataRetains==0,@"Repeated, loaded-image, external-category and failed exports never message the custom-RR target");
         fprintf(stderr,"Header generator: %s (%lu failures)\n",failures?"FAILED":"passed",(unsigned long)failures);
         return failures?1:0;

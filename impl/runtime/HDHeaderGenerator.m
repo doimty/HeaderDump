@@ -8,10 +8,22 @@
 #import "HDTypeDecoder.h"
 #import "HDumpFiles.h"
 #import <objc/runtime.h>
+#import <CommonCrypto/CommonDigest.h>
 #include <dlfcn.h>
 #include <stdlib.h>
 
 static NSString *HDString(const char *p) {return p?[NSString stringWithUTF8String:p]?:@"":@"";}
+static NSString *HDHeaderFile(NSString *name,NSString *suffix) {
+    // All callers use validated ASCII declaration identifiers. Keep ordinary
+    // names, but map oversized leaves before either writing or importing them.
+    NSString *leaf=[name stringByAppendingString:suffix];
+    if(leaf.length<=255)return leaf;
+    NSData *bytes=[leaf dataUsingEncoding:NSUTF8StringEncoding];
+    unsigned char digest[CC_SHA256_DIGEST_LENGTH];CC_SHA256(bytes.bytes,(CC_LONG)bytes.length,digest);
+    NSMutableString *shortened=[NSMutableString stringWithFormat:@"%@-",[leaf substringToIndex:160]];
+    for(NSUInteger i=0;i<sizeof(digest);i++)[shortened appendFormat:@"%02x",(unsigned)digest[i]];
+    [shortened appendString:@".h"];return shortened;
+}
 static NSString *HDSDKRootHeader(NSString *name) {
     if([name isEqualToString:@"NSObject"])return @"#import <objc/NSObject.h>\n";
     if([name isEqualToString:@"NSProxy"])return @"#import <Foundation/NSProxy.h>\n";
@@ -233,7 +245,7 @@ static NSString *HDProtocolHeader(Protocol *p,HDTypeDecoder *decoder) {
     if(count>65536)[decoder warn:[NSString stringWithFormat:@"Protocol %@ has more than 65536 parents; remaining adoptions were omitted.",HDString(protocol_getName(p))]];
     NSArray *adopt=HDAdoptions(parents,count,decoder);free(parents);
     NSMutableString *out=[NSMutableString string];
-    for(NSString *parent in adopt)[out appendFormat:@"#import \"%@-Protocol.h\"\n",parent];
+    for(NSString *parent in adopt)[out appendFormat:@"#import \"%@\"\n",HDHeaderFile(parent,@"-Protocol.h")];
     // Foundation may already define an adopted protocol. Keep the dumped metadata
     // available for inspection while allowing clients to import its SDK declaration.
     [out appendString:@"#if defined(__clang__)\n#pragma clang diagnostic push\n#pragma clang diagnostic ignored \"-Wduplicate-protocol\"\n#endif\n"];
@@ -304,7 +316,7 @@ static NSString *HDClassHeader(Class __unsafe_unretained cls,HDTypeDecoder *deco
         [decoder warn:[NSString stringWithFormat:@"Superclass of %@ is not an Objective-C identifier; omitted the inheritance clause.",name]];
         superClass=Nil;
     }
-    if(superClass && [localClasses containsObject:superName])[out appendFormat:@"#import \"%@.h\"\n",superName];
+    if(superClass && [localClasses containsObject:superName])[out appendFormat:@"#import \"%@\"\n",HDHeaderFile(superName,@".h")];
     else if(superClass){
         NSString *rootHeader=HDSDKRootHeader(superName);
         if(rootHeader)[out appendString:rootHeader];
@@ -314,7 +326,7 @@ static NSString *HDClassHeader(Class __unsafe_unretained cls,HDTypeDecoder *deco
     if(count>65536)[decoder warn:[NSString stringWithFormat:@"Class %@ has more than 65536 protocols; remaining adoptions were omitted.",name]];
     NSArray *adopt=HDAdoptions(ps,count,decoder);
     for(unsigned i=0;ps && i<MIN(count,65536u);i++)HDCollectProtocol(ps[i],protocols,0,decoder);free(ps);
-    for(NSString *protocol in adopt)[out appendFormat:@"#import \"%@-Protocol.h\"\n",protocol];
+    for(NSString *protocol in adopt)[out appendFormat:@"#import \"%@\"\n",HDHeaderFile(protocol,@"-Protocol.h")];
     [out appendFormat:@"@interface %@%@%@\n",name,superClass?[NSString stringWithFormat:@" : %@",superName]:@"",HDAdoptString(adopt)];
     Ivar *ivars=class_copyIvarList(cls,&count);
     if(count>65536)[decoder warn:[NSString stringWithFormat:@"Class %@ has more than 65536 ivars; remaining ivars were omitted.",name]];
@@ -412,7 +424,7 @@ static NSDictionary *HDGenerateHeadersBody(NSString *image,NSString *directory,H
         @autoreleasepool {@try{
             [decoder checkpoint];
             Class __unsafe_unretained cls=(__bridge Class)[classes[name] pointerValue];
-            bodies[[name stringByAppendingString:@".h"]]=HDClassHeader(cls,decoder,protocols,local);
+            bodies[HDHeaderFile(name,@".h")]=HDClassHeader(cls,decoder,protocols,local);
         }@catch(NSException *exception){if([exception.name isEqualToString:@"HDMetadataDeadline"])@throw;[skipped addObject:name];[decoder warn:HDComment(exception.reason?:@"Class metadata exception.")];}}
     }
     unsigned externalCount=0;Class __unsafe_unretained *external=objc_copyClassList(&externalCount);
@@ -422,7 +434,7 @@ static NSDictionary *HDGenerateHeadersBody(NSString *image,NSString *directory,H
         NSString *name=HDString(class_getName(external[i]));if([local containsObject:name])continue;
         @autoreleasepool {@try{
             NSString *body=HDExternalCategories(external[i],imagePath,decoder);
-            if(body)bodies[[name stringByAppendingString:@"+Categories.h"]]=body;
+            if(body)bodies[HDHeaderFile(name,@"+Categories.h")]=body;
         }@catch(NSException *exception){if([exception.name isEqualToString:@"HDMetadataDeadline"])@throw;[decoder warn:HDComment(exception.reason?:@"Category metadata exception.")];}}
     }
     free(external);
@@ -439,7 +451,7 @@ static NSDictionary *HDGenerateHeadersBody(NSString *image,NSString *directory,H
         for(NSString *name in decoder.protocols.allObjects)HDCollectProtocol(objc_getProtocol(name.UTF8String),protocols,0,decoder);
         NSMutableSet *pending=[NSMutableSet setWithArray:protocols.allKeys];[pending minusSet:processed];if(!pending.count)break;
         for(NSString *name in [pending.allObjects sortedArrayUsingSelector:@selector(compare:)]){
-            @try{bodies[[name stringByAppendingString:@"-Protocol.h"]]=HDProtocolHeader(protocols[name],decoder);}
+            @try{bodies[HDHeaderFile(name,@"-Protocol.h")]=HDProtocolHeader(protocols[name],decoder);}
             @catch(NSException *exception){
                 if([exception.name isEqualToString:@"HDMetadataDeadline"])@throw;
                 if(error)*error=HDError(70,[NSString stringWithFormat:@"Cannot generate required protocol %@: %@",name,HDComment(exception.reason?:@"Metadata exception")]);return nil;
@@ -451,7 +463,7 @@ static NSDictionary *HDGenerateHeadersBody(NSString *image,NSString *directory,H
     // A bounded traversal may stop at deep/corrupt metadata; never publish broken imports.
     for(NSString *name in protocols){
         [decoder checkpoint];
-        if(!bodies[[name stringByAppendingString:@"-Protocol.h"]]){
+        if(!bodies[HDHeaderFile(name,@"-Protocol.h")]){
             if(error)*error=HDError(65,@"Protocol dependency traversal exceeded its limit.");return nil;
         }
     }

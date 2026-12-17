@@ -45,6 +45,8 @@ env -u SDKROOT "$compiler" -isysroot "$sdk" -x objective-c-header -fobjc-arc -fb
 env -u SDKROOT "$compiler" -isysroot "$sdk" -x objective-c-header -fobjc-arc -fblocks \
   -fsyntax-only -Werror "$work/header-fixtures-FoundationString/NSString.h" \
   "$work/header-fixtures-FoundationProxy/NSProxy.h"
+env -u SDKROOT "$compiler" -isysroot "$sdk" -x objective-c-header -fobjc-arc -fblocks \
+  -fsyntax-only -Werror "$work/header-fixtures-LongHeaders/HDGeneratorLongHeaderChild.h"
 env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
   -include "$impl/tests/host/SupervisorOverrides.h" \
   -I"$impl/tests/host" -I"$impl/cli" "$impl/tests/SupervisorTests.m" \
