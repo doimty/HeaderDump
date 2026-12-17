@@ -1,5 +1,6 @@
 """Independent ZIP format/CRC checks of production writer fixtures (Mac CI only)."""
 import pathlib
+import hashlib
 import stat
 import sys
 import tempfile
@@ -38,4 +39,25 @@ with zipfile.ZipFile(root / "Empty Directory.zip") as archive:
     with tempfile.TemporaryDirectory(prefix="headerdump-empty-unzip-") as temporary:
         archive.extractall(temporary)
         assert (pathlib.Path(temporary) / "Empty Directory").is_dir(), "Empty export root disappeared"
+
+# Compute the expected destinations independently from production Objective-C.
+# Archive entries and extracted folders must retain the complete original name.
+long_names = ["a" * 210, "a" * 211, "b" * 251, "c" * 252, "d" * 255,
+              "中" * 85, "😀" * 63, "a" * 254 + "x", "a" * 254 + "y"]
+destinations = set()
+for name in long_names:
+    raw = name.encode()
+    leaf = name if len(raw) <= 210 else raw[:140].decode("utf-8", errors="ignore") + "-" + hashlib.sha256(raw).hexdigest()
+    destination = leaf + ".zip"
+    assert len(destination.encode()) + len(".00000000-0000-0000-0000-000000000000.tmp") <= 255
+    assert destination not in destinations
+    destinations.add(destination)
+    with zipfile.ZipFile(root / destination) as archive:
+        assert archive.namelist() == [name + "/", name + "/Example.h"], name
+        assert archive.testzip() is None, name
+        assert archive.read(name + "/Example.h") == "// 长目录头文件\n".encode(), name
+        with tempfile.TemporaryDirectory(prefix="headerdump-long-unzip-") as temporary:
+            archive.extractall(temporary)
+            assert (pathlib.Path(temporary) / name / "Example.h").read_text() == "// 长目录头文件\n", name
+assert not list(root.glob("*.tmp")), "ZIP temporary file survived long-name cases"
 print("ZIP interoperability: passed")

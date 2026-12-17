@@ -163,6 +163,12 @@ cancellation between entries and read chunks. Root and child directories have ex
 UTF-8 entries with Unix/DOS directory attributes, so empty folders survive extraction;
 the ZIP32 entry limit includes directories. Each file is copied only to its observed
 size; early EOF, extra bytes or a changed final size fail without following a growing file.
+Sibling archives keep the original leaf plus `.zip` for names up to 210 UTF-8 bytes.
+Longer leaves use a complete-scalar prefix (at most 140 bytes), `-`, the full
+SHA-256 of the original UTF-8 leaf, and `.zip`. This reserves the full
+`.UUID.tmp` suffix within the filesystem's 255-byte component limit. The archive
+contents retain the full original directory name; `ARCHIVE` reports the actual
+destination. Existing archives are never replaced, including for shortened names.
 Cancelled archives remove their temporary
 file and return 143; generated headers remain available for inspection.
 After all metadata jobs complete, the worker requests a checked finalization transition.

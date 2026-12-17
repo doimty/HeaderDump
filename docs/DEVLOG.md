@@ -1,4 +1,9 @@
 # DEVLOG
+## 模块：CLI 同级 ZIP 及临时文件的长目录名（2026-12-17 CST）
+- `6206701` 已deploy key非force推送。接续审计确认CLI的dest=directory+.zip、temp=dest+.UUID.tmp让211–255字节的合法目录叶名因45字节完整后缀超出255而失败；此前app分享临时ZIP修复不覆盖这个CLI writer。
+- 生产writer从canonical root构造同级ZIP；≤210字节名称保留原名，超出时取不拆Unicode scalar的≤140字节前缀、`-`和原UTF-8叶名完整SHA256（最终ZIP≤209字节、临时≤250）。保留原exclusive link发布/不覆盖/失败unlink语义与ZIP内部完整根目录名，不更改UI分享实现。App自动输出叶名最大192字节，仍保留原同级名和运行中ZIP.UUID.tmp保护规则。
+- 原Mac ZIP fixture加九样本：210/211/251/252/255字节ASCII、255字节中文、252字节emoji、254字节相同前缀后x/y；检查成功、目的路径唯一、重复导出保留原包、取消143与无临时残留。独立Python校验器按公开规则计算路径、验证CRC/完整内部名/头内容并实际解压至临时目录；本机完成全量静态suite（5Python/4shell/7heredoc/4plist、workflow6段与工具链/分支/产物、81双语键/92引用、UIKit/字体、8Markdown/链接、九类fixture、括号/diff）及九样本精确字节长度/Unicode截断/名字唯一/临时组件预算/app最大192字节核对，未编译运行writer/原生回归或实包解压。README中文及CLI文档说明ARCHIVE真实路径与长名规则，VALIDATION保持待CI/设备；新deb/两份报告和小红书原机复验仍待覆盖本模块，不触发旧成功构建、不合main。
+
 ## 模块：done.json 写盘后的注入期限复查（2026-12-17 CST）
 - 从干净同步 `475793b` 接续，复核现有finalizer后确认：25秒检查停在summary写盘后，done自身序列化/写盘即使跨期限，只要timer尚未投递仍可退出0。这是有明确控制流的缺口，不据先前summary检查推断完成标记已覆盖。
 - finalizer在HDWriteJSON(done.json)返回后再次检查同一绝对期限；到期时先unlink本次已写的标记，再沿已有单轮失败改写保留124、清空images并发布失败summary/done。失败改写不获新成功预算，独立watchdog不变。撤标记/读标记/强退的并发并未原子化，仍须设备取证。

@@ -81,7 +81,7 @@ hdump dump --mode ipsw UIKitCore -o /var/mobile/Documents/HeaderDump/UIKitCore-i
 hdump dump --mode ipsw /path/to/Example.app/Example -o /var/mobile/Documents/HeaderDump/Example-ipsw
 ```
 
-默认输出为真实文件系统的 `/var/mobile/Documents/HeaderDump/<名称>-<模式>/`，不在 jbroot 内。目录必须为空且归 mobile:mobile；重复导出请使用新的 `-o`。文件由 mobile 写入，`--zip` 在输出目录旁生成同名 `.zip`，不会覆盖已有压缩包。
+默认输出为真实文件系统的 `/var/mobile/Documents/HeaderDump/<名称>-<模式>/`，不在 jbroot 内。目录必须为空且归 mobile:mobile；重复导出请使用新的 `-o`。文件由 mobile 写入，`--zip` 在输出目录旁生成同名 `.zip`，不会覆盖已有压缩包。目录名超过 210 个 UTF-8 字节时，ZIP 文件名使用完整字符前缀与原名的 SHA-256，为临时文件后缀预留空间；压缩包内部仍保留完整目录名，实际压缩包路径见 `ARCHIVE` 行。
 
 stdout 用于列表 JSON/文本或版本。stderr 协议如下：
 

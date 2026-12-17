@@ -6,6 +6,7 @@
 #include <string.h>
 #import "HDumpFiles.h"
 #import <CoreFoundation/CoreFoundation.h>
+#import <CommonCrypto/CommonDigest.h>
 #import <roothide.h>
 #include <fcntl.h>
 #include <grp.h>
@@ -242,6 +243,22 @@ static NSString *HDZipDirectory(int out,NSString *path,NSMutableArray<NSDictiona
     if(!ok)return @"Cannot write ZIP directory entry.";
     [central addObject:@{@"name":name,@"crc":@0,@"size":@0,@"offset":@(offset),@"directory":@YES}];return nil;
 }
+static NSString *HDZipArchivePath(NSString *directory) {
+    NSString *name=directory.lastPathComponent;
+    NSData *bytes=[name dataUsingEncoding:NSUTF8StringEncoding];
+    // Leave 45 bytes for .zip.UUID.tmp in the same directory. Hash the full
+    // original leaf so different long names with an equal prefix stay distinct.
+    if(bytes.length>210){
+        const uint8_t *raw=bytes.bytes;NSUInteger length=140;
+        while(length && (raw[length]&0xc0)==0x80)length--;
+        NSString *prefix=[[NSString alloc] initWithBytes:raw length:length encoding:NSUTF8StringEncoding];
+        unsigned char digest[CC_SHA256_DIGEST_LENGTH];CC_SHA256(bytes.bytes,(CC_LONG)bytes.length,digest);
+        NSMutableString *shortened=[NSMutableString stringWithFormat:@"%@-",prefix];
+        for(NSUInteger i=0;i<sizeof(digest);i++)[shortened appendFormat:@"%02x",(unsigned)digest[i]];
+        name=shortened;
+    }
+    return [directory.stringByDeletingLastPathComponent stringByAppendingPathComponent:[name stringByAppendingString:@".zip"]];
+}
 BOOL HDWriteZipForDirectory(NSString *directory,NSString **zipPath,HDArchiveCancellation cancelled,NSError **error) {
     if(zipPath)*zipPath=nil;
     if(cancelled && cancelled()){if(error)*error=HDError(143,@"Export interrupted before ZIP creation.");return NO;}
@@ -255,7 +272,7 @@ BOOL HDWriteZipForDirectory(NSString *directory,NSString **zipPath,HDArchiveCanc
     char rootReal[PATH_MAX];
     if(!realpath(root.path.fileSystemRepresentation,rootReal)){if(error)*error=HDError(74,@(strerror(errno)));return NO;}
     root=[NSURL fileURLWithPath:@(rootReal) isDirectory:YES];
-    NSString *dest=[directory stringByAppendingString:@".zip"];
+    NSString *dest=HDZipArchivePath(root.path);
     NSString *temp=[dest stringByAppendingFormat:@".%@.tmp",NSUUID.UUID.UUIDString];
     int out=open(temp.fileSystemRepresentation,O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC|O_NOFOLLOW,0644);
     if(out<0){if(error)*error=HDError(73,@(strerror(errno)));return NO;}

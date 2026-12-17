@@ -88,6 +88,35 @@ int main(int argc,const char *argv[]) {
         Check(!HDWriteZipForDirectory(cancelDirectory,NULL,^BOOL{return ++calls>=2;},&error) && error.code==143,@"Cancel while enumerating directory entries");CheckNoArchive(cancelDirectory);
         NSString *cancelEarly=Directory(root,@"Cancel Early");error=nil;
         Check(!HDWriteZipForDirectory(cancelEarly,NULL,^BOOL{return YES;},&error) && error.code==143,@"Cancel before creating archive");CheckNoArchive(cancelEarly);
+        // APFS accepts these input leaves. The sibling archive's temporary
+        // .zip.UUID.tmp suffix must also fit without truncating a UTF-8 scalar.
+        NSArray<NSString *> *longNames=@[
+            [@"a" stringByPaddingToLength:210 withString:@"a" startingAtIndex:0],
+            [@"a" stringByPaddingToLength:211 withString:@"a" startingAtIndex:0],
+            [@"b" stringByPaddingToLength:251 withString:@"b" startingAtIndex:0],
+            [@"c" stringByPaddingToLength:252 withString:@"c" startingAtIndex:0],
+            [@"d" stringByPaddingToLength:255 withString:@"d" startingAtIndex:0],
+            [@"中" stringByPaddingToLength:85 withString:@"中" startingAtIndex:0],
+            [@"😀" stringByPaddingToLength:126 withString:@"😀" startingAtIndex:0],
+            [[@"a" stringByPaddingToLength:254 withString:@"a" startingAtIndex:0] stringByAppendingString:@"x"],
+            [[@"a" stringByPaddingToLength:254 withString:@"a" startingAtIndex:0] stringByAppendingString:@"y"]
+        ];
+        NSMutableSet *longArchives=[NSMutableSet set];
+        for(NSString *name in longNames){
+            NSString *directory=Directory(root,name),*zip=nil;error=nil;
+            Check([@"// 长目录头文件\n" writeToFile:[directory stringByAppendingPathComponent:@"Example.h"] atomically:YES encoding:NSUTF8StringEncoding error:nil],@"Write long-name ZIP input");
+            BOOL wrote=HDWriteZipForDirectory(directory,&zip,nil,&error);
+            Check(wrote && zip.length && !error,@"Long input name can publish a sibling ZIP and its temporary file");
+            if(!wrote || !zip.length)continue;
+            Check([zip.lastPathComponent lengthOfBytesUsingEncoding:NSUTF8StringEncoding]<=214,@"Archive name reserves the full UUID temporary suffix within 255 bytes");
+            Check(![longArchives containsObject:zip],@"Equal long prefixes retain distinct archive destinations");[longArchives addObject:zip];
+            NSData *saved=[NSData dataWithContentsOfFile:zip];error=nil;
+            Check(!HDWriteZipForDirectory(directory,NULL,nil,&error) && error.code==74 && [[NSData dataWithContentsOfFile:zip] isEqualToData:saved],@"Repeating a long-name export preserves the existing archive");
+            error=nil;
+            Check(!HDWriteZipForDirectory(directory,NULL,^BOOL{return YES;},&error) && error.code==143,@"Cancelling a long-name export preserves the existing archive");
+        }
+        for(NSString *leaf in [NSFileManager.defaultManager contentsOfDirectoryAtPath:root error:nil])
+            Check(![leaf hasSuffix:@".tmp"],@"Long-name ZIP publication, refusal and cancellation remove temporary files");
         fprintf(stderr,"ZIP writer: %s (%lu failures)\n",failures?"FAILED":"passed",(unsigned long)failures);
         return failures?1:0;
     }
