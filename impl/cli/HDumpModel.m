@@ -409,9 +409,14 @@ static BOOL HDSearchSystemTree(NSString *path, NSMutableDictionary<NSString *,HD
         if(error)*error=HDError(74,[NSString stringWithFormat:@"Cannot inspect system directory %@: %s",path,strerror(errno)]);return NO;
     }
     if(!S_ISDIR(root.st_mode)){if(error)*error=HDError(74,[@"System image root is not a directory: " stringByAppendingString:path]);return NO;}
-    if(depth>8){if(error)*error=HDError(65,@"System image directories exceed 8 nested levels; refusing an incomplete list.");return NO;}
+    // Real iOS framework trees nest resources, XPC services and bundles well past
+    // eight levels. Images live near the top; stop descending instead of failing
+    // the whole inventory (the shared-cache list is already complete).
+    if(depth>8)return YES;
     NSError *failure=nil;
     NSArray *entries=[[fm contentsOfDirectoryAtPath:view error:&failure] sortedArrayUsingSelector:@selector(compare:)];
+    // A protected subdirectory deep in a system tree must not hide every other image.
+    if(!entries && depth>0)return YES;
     if(!entries){if(error)*error=HDError(74,[NSString stringWithFormat:@"Cannot enumerate system directory %@: %@",path,failure.localizedDescription?:@"Read failed"]);return NO;}
     for (NSString *entry in entries) {
         if ([entry hasPrefix:@"."]) continue;
@@ -428,6 +433,7 @@ static BOOL HDSearchSystemTree(NSString *path, NSMutableDictionary<NSString *,HD
         } else if (S_ISREG(st.st_mode) && [ext isEqualToString:@"dylib"]) {
             if(!HDAddSystemImage(images,logical,@"dylib",error))return NO;
         }
+        if(childDir && ([ext isEqualToString:@"lproj"] || [entry isEqualToString:@"_CodeSignature"]))continue;
         if(childDir && !HDSearchSystemTree(logical,images,depth+1,NO,error))return NO;
     }
     return YES;

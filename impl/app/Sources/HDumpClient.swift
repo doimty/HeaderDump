@@ -223,7 +223,15 @@ final class HDumpClient {
                                transform: @escaping (Data) throws -> Value,
                                completion: @escaping (Result<Value, Error>) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
-            let parsed = result.flatMap { command in Result { try transform(command.output) } }
+            let parsed = result.flatMap { command in
+                Result { try transform(command.output) }.mapError { error -> Error in
+                    // Show what hdump actually printed, so a malformed list can be diagnosed on device.
+                    guard error is DecodingError else { return error }
+                    let head = String(decoding: command.output.prefix(240), as: UTF8.self)
+                        .replacingOccurrences(of: "\n", with: " ")
+                    return HDError("hdump JSON: \(error)\nstdout(\(command.output.count)B): \(head.isEmpty ? "<empty>" : head)")
+                }
+            }
             DispatchQueue.main.async { completion(parsed) }
         }
     }
