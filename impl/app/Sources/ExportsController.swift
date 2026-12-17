@@ -10,6 +10,9 @@ struct ExportItem {
 }
 
 enum ExportFiles {
+    // Published on the main queue before archive completion; all share-sheet
+    // cleanup runs on that queue too. Names alone never establish ownership.
+    private static var temporaryShares: [URL: URL] = [:]
     static func checkShareFile(_ url: URL) throws {
         // The file may have changed since a directory scan or a failed preview.
         // Inspect the current final component without following a link.
@@ -18,11 +21,8 @@ enum ExportFiles {
         guard (metadata.st_mode & S_IFMT) == S_IFREG else { throw HDError(L("unsupported_export_file")) }
     }
     static func removeTemporaryShare(_ url: URL) {
-        let parent = url.deletingLastPathComponent()
-        if parent.lastPathComponent.hasPrefix("HeaderDump-Share-"),
-           parent.deletingLastPathComponent().resolvingSymlinksInPath() == FileManager.default.temporaryDirectory.resolvingSymlinksInPath() {
-            try? FileManager.default.removeItem(at: parent)
-        }
+        guard let directory = temporaryShares.removeValue(forKey: url.standardizedFileURL) else { return }
+        try? FileManager.default.removeItem(at: directory)
     }
     static func openInFilza(_ url: URL, from controller: UIViewController) {
         let path = Paths.real(url.path)
@@ -54,7 +54,10 @@ enum ExportFiles {
                 }
                 if let error = coordinationError { throw error }; if let error = copyError { throw error }
                 guard copied else { throw HDError(L("archive_failed")) }
-                DispatchQueue.main.async { completion(.success(target)) }
+                DispatchQueue.main.async {
+                    temporaryShares[target.standardizedFileURL] = cache
+                    completion(.success(target))
+                }
             } catch {
                 if let temporary = temporary { try? FileManager.default.removeItem(at: temporary) }
                 DispatchQueue.main.async { completion(.failure(error)) }

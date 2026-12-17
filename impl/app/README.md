@@ -65,6 +65,9 @@ archive is being written. A failed export leaves its files available for inspect
 Repeated directory-share taps while archiving are coalesced. If navigation or another
 presentation makes the page unavailable before completion, its temporary archive is
 removed without trying to present a second or invisible share sheet.
+Cleanup records the exact snapshots created by this process; a user directory
+with a similar name under the app's temporary folder is never treated as owned
+merely because its name starts with HeaderDump-Share-.
 Archive failures retain the directory name and filesystem explanation in the
 page's empty state/footer even after navigation, another presentation or a later
 successful scan. Starting the next archive clears that earlier share error;
