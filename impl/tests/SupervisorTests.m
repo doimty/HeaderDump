@@ -273,7 +273,7 @@ static void WorkerReplyPolling(BOOL finalization,int fault){
     Check(fcntl(channel[0],F_GETFD)>=0,@"Worker wait leaves its caller-owned channel open for cleanup");
     close(channel[0]);close(channel[1]);
 }
-static void WorkerProgressItems(void){
+static void WorkerProgressItems(NSUInteger total){
     NSString *session=[NSTemporaryDirectory() stringByAppendingPathComponent:[@"headerdump-progress-" stringByAppendingString:NSUUID.UUID.UUIDString]];
     NSFileManager *fm=NSFileManager.defaultManager;NSError *error=nil;
     if(![fm createDirectoryAtPath:session withIntermediateDirectories:NO attributes:nil error:&error]){Check(NO,error.localizedDescription?:@"Create progress fixture directory");return;}
@@ -283,7 +283,17 @@ static void WorkerProgressItems(void){
         Check(NO,@"Preserve progress output stream");if(capture)fclose(capture);if(saved>=0)close(saved);
         close(channel[0]);close(channel[1]);[fm removeItemAtPath:session error:nil];return;
     }
-    NSArray *records=@[@[@0,@"第一张"],@[@1,@"第一张"],@[@1,@"第二张"],@[@1,@"第二张"],@[@2,@"第二张"]];
+    NSArray *records=total==1?@[
+        @[@0.0,@1.0,@"第一张"],@[@YES,@1,@"布尔完成"],@[@1,@YES,@"布尔总数"],
+        @[@0.5,@1,@"小数完成"],@[@1,@1.5,@"小数总数"],@[@(-1),@1,@"负数完成"],
+        @[@2,@1,@"超额完成"],@[@1e100,@1,@"越界完成"],@[@1,@1e100,@"越界总数"],
+        @[@1,@0,@"错误总数"],@[@"1",@1,@"字符串"],@[@1,@"1",@"字符串总数"],
+        @[NSNull.null,@1,@"空值"],@[@1.0,@1.0,@"第一张"]
+    ]:@[
+        @[@0,@2,@"第一张"],@[@1,@2,@"第一张"],@[@YES,@2,@"布尔完成"],
+        @[@1.5,@2,@"小数完成"],@[@1,@2.5,@"小数总数"],
+        @[@1,@2,@"第二张"],@[@1,@2,@"第二张"],@[@2,@2,@"第二张"]
+    ];
     __block NSUInteger step=0;int replyFD=channel[1];
     // Only poll readiness is stepped: each iteration reads a real atomically
     // written JSON file. The final iteration receives a real socket reply.
@@ -291,7 +301,7 @@ static void WorkerProgressItems(void){
     pollStep=^{
         if(step>=records.count)return;
         NSArray *record=records[step++];NSError *failure=nil;
-        Check(HDWriteJSON(@{@"done":record[0],@"total":@2,@"item":record[1]},[session stringByAppendingPathComponent:@"progress.json"],&failure),@"Publish the next real injected progress record");
+        Check(HDWriteJSON(@{@"done":record[0],@"total":record[1],@"item":record[2]},[session stringByAppendingPathComponent:@"progress.json"],&failure),@"Publish the next real injected progress record");
         if(step==records.count){Reply reply={0};Check(Transfer(replyFD,&reply,sizeof(reply),YES),@"Deliver the final supervisor reply");}
     };
     BOOL redirected=NO,ok=NO;
@@ -299,7 +309,8 @@ static void WorkerProgressItems(void){
         fflush(status);redirected=dup2(fileno(capture),fileno(status))>=0;
         Check(redirected,@"Capture the production PROGRESS stream");
         if(redirected){
-            NSDictionary *job=@{@"executable":@"/unused/Fixture.app/Fixture",@"session":session,@"token":@"fixture",@"requests":@[@{},@{}],@"base":@3,@"total":@5};
+            NSArray *requests=total==1?@[@{}]:@[@{},@{}];
+            NSDictionary *job=@{@"executable":@"/unused/Fixture.app/Fixture",@"session":session,@"token":@"fixture",@"requests":requests,@"base":@3,@"total":@(total+3)};
             ok=HDRequestInjectedJob(channel[0],0,job,&error);fflush(status);
         }
     }@finally{
@@ -310,7 +321,8 @@ static void WorkerProgressItems(void){
     rewind(capture);char bytes[1024];size_t length=fread(bytes,1,sizeof(bytes),capture);fclose(capture);
     NSString *output=[[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding];
     Check(ok && !error && step==records.count,@"Production worker consumes each progress snapshot before completion");
-    Check([output isEqualToString:@"PROGRESS 3/5 第一张\nPROGRESS 4/5 第一张\nPROGRESS 4/5 第二张\nPROGRESS 5/5 第二张\n"],@"A changed current image is forwarded at the same count while an identical progress snapshot stays suppressed");
+    NSString *expected=total==1?@"PROGRESS 3/4 第一张\nPROGRESS 4/4 第一张\n":@"PROGRESS 3/5 第一张\nPROGRESS 4/5 第一张\nPROGRESS 4/5 第二张\nPROGRESS 5/5 第二张\n";
+    Check([output isEqualToString:expected],@"Progress accepts exact non-boolean integer counts, ignores malformed snapshots, forwards changed image names and suppresses identical records");
     Request request={0};ssize_t received=recv(channel[1],&request,sizeof(request),MSG_DONTWAIT);
     Check(received==(ssize_t)sizeof(request) && request.index==0,@"Progress polling retains the real injected-job request");
     close(channel[0]);close(channel[1]);[fm removeItemAtPath:session error:nil];
@@ -372,7 +384,7 @@ int main(int argc,const char *argv[]){
             WorkerReplyPolling(finalization,EINTR);
             WorkerReplyPolling(finalization,ENOMEM);
         }
-        WorkerProgressItems();
+        WorkerProgressItems(1);WorkerProgressItems(2);
         LongErrorReply();
         ExceptionCleanup();
         DiagnosticReadFailure(EINTR);DiagnosticReadFailure(EAGAIN);DiagnosticReadFailure(EIO);

@@ -51,6 +51,7 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 | supervisor poll 错误收尾 | 原 Mac supervisor fixture，真实 socket/fork worker + Mac 专用 poll 边界注入 | 一次 EINTR 后正常 finalization；持续 ENOMEM 即使 worker 忽略 SIGTERM 也返回 71，系统原因可见、worker 已回收且 IPC 已关闭，不靠后续 watchdog 才退出 | 用例已写，待 CI |
 | worker 注入/finalization 回复 poll 错误 | 原 Mac supervisor fixture，真实 socket 与预置 reply、Mac 专用 poll 边界注入 | 两条等待路径 EINTR 后成功，永久 ENOMEM 立即返回 HeaderDump/71 与系统原因，注入真实超时保持 124；请求种类正确，caller-owned channel 保持可收尾 | 用例已写，待 CI |
 | 注入进度同数量换映像 | HDRequestInjectedJob 同时按 done/item 去重，原 Mac supervisor fixture 真实socket/JSON/输出捕获 | 第一张完成和第二张开始虽done相同仍显示新名称；完全重复记录不重发，base/全局total与中文输出正确，真实请求/完成回复仍成功 | 源码/fixture已补，仅静态复核，未编译执行，待CI/设备 |
+| 注入进度计数类型 | HDRequestInjectedJob 转整数前检查CFBoolean/精确数值/范围，原Mac supervisor fixture单映像与双映像真实JSON/状态捕获 | true/false、小数、负数、越界、错误total、字符串/null不能伪造PROGRESS；0.0/1.0等整数值可用，坏快照不改变去重状态，后续正常换映像/最终回复可继续 | 源码/fixture接入静态复核，未编译执行，待CI/设备 |
 | 启动期限转 metadata 窗口 | HDInjection 在 timerQueue 重设25秒前比较单调时钟 launchDeadline | 启动放行已晚于30秒但timer事件尚未投递时，仍报124/失败summary且不开始metadata；未过期正常进入20秒协作/25秒独立窗口 | 源码顺序静态复核，现有Mac scheduler fixture不覆盖真实注入入口边界，待CI/设备 |
 | 启动期限的计时起点 | HDInjectedEntry 进入时记录单调时钟期限，HDRunInjectedDump 只给timer剩余时间 | 主队列排队/后台请求准备不重新获得30秒；准备结束时已过期则失败summary/124且不提交metadata，准备阻塞仍由CLI兜底，正常启动保留原窗口 | 源码/顺序静态复核，真实入口沿既有Mac syntax gate，未编译执行，待CI/设备 |
 | CI 真实注入入口类型检查 | Native regressions 对HDInjection.m单独-fsyntax-only/ARC/blocks，使用已有host RootHide头，不链接或执行constructor | host-checks包含该生产入口的编译器检查通过；不代替iOS编译、生命周期/期限时序和最终标记行为验收 | gate已接入，仅脚本/源码静态核对，本机未调用clang，待CI |

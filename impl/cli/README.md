@@ -62,7 +62,11 @@ and rejects truncation, extra bytes or a changed final size. It also
 reads container progress while FrontBoard runs. Progress changes include the
 current image name as well as the completed count: starting the next image is
 forwarded even when it shares the previous image's completion count. Identical
-snapshots remain suppressed. The supervisor only launches and
+snapshots remain suppressed. Counts must be non-boolean numbers with exact integer
+values: done lies within the requested image count and total equals that count.
+Malformed snapshots are ignored without changing the last published progress or
+preventing a later valid record and the supervisor's completion reply.
+The supervisor only launches and
 always removes the request and temporary tweak, including on launch errors, timeout or SIGINT/SIGTERM. Stale
 requests and `zzzHeaderDumpRuntime.*` are cleared before each FrontBoard job.
 Requests live in jbroot:/usr/lib/hdump/requests (root:wheel directory 0755, files 0644),

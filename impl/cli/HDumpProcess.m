@@ -6,6 +6,7 @@
 #import "HDumpProcess.h"
 #import "HDumpFiles.h"
 #import "HDumpLaunch.h"
+#import <CoreFoundation/CoreFoundation.h>
 #include <fcntl.h>
 #include <dirent.h>
 #include <grp.h>
@@ -519,12 +520,16 @@ BOOL HDRequestInjectedJob(int channel,NSUInteger index,NSDictionary *job,NSError
             if(!container)container=HDContainerOutput(job);
             if(container)progress=HDReadJSON([container stringByAppendingPathComponent:@"session/progress.json"]);
         }
-        if([progress isKindOfClass:NSDictionary.class] && [progress[@"done"] isKindOfClass:NSNumber.class] && [progress[@"total"] isKindOfClass:NSNumber.class] && [progress[@"item"] isKindOfClass:NSString.class]){
-            NSUInteger done=[progress[@"done"] unsignedIntegerValue],total=[job[@"requests"] count];
+        if([progress isKindOfClass:NSDictionary.class] && [progress[@"done"] isKindOfClass:NSNumber.class] && [progress[@"total"] isKindOfClass:NSNumber.class] && [progress[@"item"] isKindOfClass:NSString.class] && CFGetTypeID((__bridge CFTypeRef)progress[@"done"])!=CFBooleanGetTypeID() && CFGetTypeID((__bridge CFTypeRef)progress[@"total"])!=CFBooleanGetTypeID()){
+            NSUInteger total=[job[@"requests"] count];double value=[progress[@"done"] doubleValue];
             NSString *item=progress[@"item"];
+            // Validate before converting: unsignedIntegerValue truncates
+            // fractions and accepts JSON booleans as plausible image counts.
+            BOOL valid=value>=0 && value<=(double)total && value==(double)(NSUInteger)value && [progress[@"total"] doubleValue]==(double)total;
             // Finishing one image and starting the next share the same count.
             // Forward the changed item too, or the UI stays on the old image.
-            if(done<=total && [progress[@"total"] unsignedIntegerValue]==total && (done!=previous || ![item isEqualToString:previousItem])){
+            if(valid && ((NSUInteger)value!=previous || ![item isEqualToString:previousItem])){
+                NSUInteger done=(NSUInteger)value;
                 previous=done;previousItem=[item copy];HDSetProgress([job[@"base"] unsignedIntegerValue]+done,[job[@"total"] unsignedIntegerValue],item);
             }
         }
