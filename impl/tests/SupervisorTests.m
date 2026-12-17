@@ -170,6 +170,27 @@ static void LongErrorReply(void){
     NSString *message=[[NSString alloc] initWithBytes:reply.message length:strlen(reply.message) encoding:NSUTF8StringEncoding];
     Check(message!=nil && [message hasPrefix:@"Cannot spawn /missing/汉"] && message.length>100,@"Truncated Chinese diagnostic remains valid UTF-8 and retains its useful prefix");
 }
+static void WorkerReplyPolling(BOOL finalization,int fault){
+    int channel[2];if(socketpair(AF_UNIX,SOCK_STREAM,0,channel)!=0){failures++;return;}
+    Reply reply={0};
+    Check(Transfer(channel[1],&reply,sizeof(reply),YES),@"Queue a real supervisor reply before exercising the worker's poll boundary");
+    NSDictionary *job=@{@"executable":@"/unused/Fixture.app/Fixture",@"session":@"/unused/headerdump-poll-fixture",@"token":@"fixture",@"requests":@[],@"base":@0,@"total":@0};
+    pollDescriptor=channel[0];pollFault=fault;pollCalls=0;NSError *error=nil;
+    BOOL ok=finalization?HDRequestFinalization(channel[0],&error):HDRequestInjectedJob(channel[0],0,job,&error);
+    int calls=pollCalls;pollDescriptor=-1;pollFault=0;
+    if(fault==EINTR){
+        Check(ok && !error && calls>=2,@"Worker response waits retry EINTR and consume the real queued reply");
+    }else{
+        NSString *prefix=finalization?@"Cannot wait for export finalization response: ":@"Cannot wait for injection response: ";
+        Check(!ok && [error.domain isEqualToString:@"HeaderDump"] && error.code==71 && calls==1 && [error.localizedDescription hasPrefix:prefix] && [error.localizedDescription containsString:@(strerror(fault))],@"Permanent worker poll errors retain their system cause and exit code 71 instead of reporting a timeout");
+    }
+    Request request={0};ssize_t received;
+    do{received=recv(channel[1],&request,sizeof(request),MSG_DONTWAIT);}while(received<0 && errno==EINTR);
+    Check(received==(ssize_t)sizeof(request),@"Worker wait sends its complete request over the real socket without leaving the fixture blocked on a missing request");
+    Check(request.index==(finalization?UINT32_MAX:0),@"Worker wait retains the correct finalization or injection request kind");
+    Check(fcntl(channel[0],F_GETFD)>=0,@"Worker wait leaves its caller-owned channel open for cleanup");
+    close(channel[0]);close(channel[1]);
+}
 static void ExceptionCleanup(void){
     int channel[2];if(socketpair(AF_UNIX,SOCK_STREAM,0,channel)!=0){failures++;return;}
     id plan=[HDThrowingPlan new];
@@ -210,6 +231,10 @@ int main(int argc,const char *argv[]){
         Run(Timeout,124,@"Metadata watchdog terminates worker");
         Run(PollInterrupted,0,@"Interrupted poll retries and finalizes normally");
         Run(PollFailure,71,@"Permanent poll failure cannot spin on a SIGTERM-ignoring worker");
+        for(unsigned finalization=0;finalization<2;finalization++){
+            WorkerReplyPolling(finalization,EINTR);
+            WorkerReplyPolling(finalization,ENOMEM);
+        }
         LongErrorReply();
         ExceptionCleanup();
         NSError *error=nil;

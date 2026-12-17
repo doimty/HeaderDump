@@ -458,8 +458,10 @@ BOOL HDRequestFinalization(int channel,NSError **error){
     while(!hdSignal && HDClock()<deadline){
         int ready=poll(&event,1,50);
         if(ready<0 && errno==EINTR)continue;
+        if(hdSignal)break;
+        if(ready<0){int saved=errno;if(error)*error=HDError(71,[NSString stringWithFormat:@"Cannot wait for export finalization response: %s",strerror(saved)]);return NO;}
         if(event.revents&POLLIN)return HDReadReply(channel,error);
-        if(ready<0 || (event.revents&(POLLHUP|POLLERR|POLLNVAL)))break;
+        if(event.revents&(POLLHUP|POLLERR|POLLNVAL))break;
     }
     if(error)*error=HDError(hdSignal?128+hdSignal:71,@"Export finalization response interrupted or disconnected.");return NO;
 }
@@ -473,7 +475,9 @@ BOOL HDRequestInjectedJob(int channel,NSUInteger index,NSDictionary *job,NSError
     for(;;){
         struct pollfd p={.fd=channel,.events=POLLIN};int ready=poll(&p,1,100);
         if(ready<0 && errno==EINTR && !hdSignal)continue;
-        if(hdSignal || HDClock()>=deadline || ready<0){if(error)*error=HDError(hdSignal?128+hdSignal:124,@"Injection response interrupted or timed out.");return NO;}
+        if(hdSignal){if(error)*error=HDError(HDInterruptionStatus(),@"Injection response interrupted.");return NO;}
+        if(ready<0){int saved=errno;if(error)*error=HDError(71,[NSString stringWithFormat:@"Cannot wait for injection response: %s",strerror(saved)]);return NO;}
+        if(HDClock()>=deadline){if(error)*error=HDError(124,@"Injection response timed out.");return NO;}
         // Only the mobile worker reads files controlled by the injected process.
         id progress=HDReadJSON([HDHostPath(job[@"session"]) stringByAppendingPathComponent:@"progress.json"]);
         if(!progress){
