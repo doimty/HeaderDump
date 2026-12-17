@@ -86,6 +86,11 @@ Mac 七类回归和设备验收仍未运行；没有新的构建 ID/产物证据
 真实 NSString/NSProxy 元数据输出和预导入 Foundation 的应用头检查已接入 Mac 入口，尚未执行。
 本机没有编译或运行 Mac/设备程序、没有 package verifier 结果，不据静态复核关闭这些验收项。
 
+截至 `8975d1e` 同范围全量静态检查通过（4 Python/4 shell/3 heredoc/4 plist、6 workflow
+脚本/3 artifacts、79 文案键及格式/引用、UIKit/字体、文档/README 链接和本批 diff）。
+重复 T/G/S 的首项处理和具体诊断、预览页内读取状态均已提交；新增 Mac generator 用例
+仍待执行，页面切换后的错误显示仍待设备验证，不据静态结果关闭验收项。
+
 ## 设备取证（待录入）
 
 保持目标设备 iPhone14,3、iOS15.1.1、Dopamine RootHide/TrollStore 环境，记录 RootHide 版本。
