@@ -18,11 +18,16 @@
     fprintf(stderr,"hdump: ignored assertion in %s (%s:%ld)\n",functionName.UTF8String?:"?",fileName.lastPathComponent.UTF8String?:"?",(long)line);
 }
 @end
-static void *HDOpenLenient(const char *path) {
+static void *HDOpenLenient(const char *path,NSString **diagnostic) {
     NSMutableDictionary *thread=NSThread.currentThread.threadDictionary;id previous=thread[NSAssertionHandlerKey];
     thread[NSAssertionHandlerKey]=[HDLenientAssertionHandler new];
     void *handle=NULL;
-    @try{handle=dlopen(path,RTLD_NOW|RTLD_LOCAL);}
+    @try{
+        dlerror();handle=dlopen(path,RTLD_NOW|RTLD_LOCAL);
+        // Capture this attempt before restoring the assertion handler or
+        // performing another load, either of which may replace dyld's error.
+        if(!handle && diagnostic){const char *why=dlerror();*diagnostic=why?@(why):@"dlopen failed";}
+    }
     @finally{if(previous)thread[NSAssertionHandlerKey]=previous;else [thread removeObjectForKey:NSAssertionHandlerKey];}
     return handle;
 }
@@ -47,8 +52,13 @@ NSArray<NSDictionary *> *HDDumpImages(NSArray<NSDictionary *> *requests,HDProgre
             NSString *loaded=HDLoadedImage(path);
             if(!loaded){
                 // Shared-cache install names are rootfs names; on-disk jb images need the host view.
-                void *handle=HDOpenLenient(path.fileSystemRepresentation);
-                if(!handle){const char *why=dlerror();NSString *first=why?@(why):@"dlopen failed";handle=HDOpenLenient(HDHostPath(path).fileSystemRepresentation);if(!handle){if(error)*error=HDError(69,[NSString stringWithFormat:@"Cannot load %@: %@",path,first]);return nil;}}
+                NSString *first=nil,*fallback=nil,*host=HDHostPath(path);
+                void *handle=HDOpenLenient(path.fileSystemRepresentation,&first);
+                if(!handle && ![host isEqualToString:path])handle=HDOpenLenient(host.fileSystemRepresentation,&fallback);
+                if(!handle){
+                    NSString *reason=fallback?[NSString stringWithFormat:@"%@; host path %@: %@",first,host,fallback]:first;
+                    if(error)*error=HDError(69,[NSString stringWithFormat:@"Cannot load %@: %@",path,reason]);return nil;
+                }
                 // Deliberately retain handles until process exit: metadata must remain mapped.
                 loaded=HDLoadedImage(path);
                 if(!loaded){if(error)*error=HDError(69,[NSString stringWithFormat:@"Loaded image not registered with dyld: %@",path]);return nil;}

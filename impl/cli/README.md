@@ -292,7 +292,11 @@ Missing optional app roots are allowed; directory/read/change and discovery-limi
 errors return a failure instead of a successful empty or truncated installed-app list.
 If discovery fails, an explicitly supplied `.app` path can still resolve independently;
 an unresolved bundle identifier retains the discovery diagnostic.
-Runtime loading can invoke target initializers. Metadata cannot recover stripped
+Runtime loading can invoke target initializers. Loader errors retain the
+explanation from each distinct path attempt, including
+RootHide's translated host path. The same path is not loaded twice when no host
+translation applies; the temporary assertion handler is restored on each attempt.
+Metadata cannot recover stripped
 category names, category-only properties, block/function signatures or Swift-only
 classes; unavailable information is recorded as comments/warnings. Generated
 headers referencing private superclasses or external category owners require
