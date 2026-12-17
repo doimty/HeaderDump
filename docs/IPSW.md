@@ -31,7 +31,8 @@ root 在 `.hdump-decrypted/.stage-<随机值>/<原 BundleDirName>/` 中创建新
 精确匹配，防止 `arm64` 子串先命中 `arm64e`；ApplePushService 的 load path 改为
 iOS 平坦 framework；dyld split 的 cgo CFLAGS 移除硬编码 macOS SDK include，统一使用
 wrapper 指定的 iPhoneOS sysroot；ObjC 头文件写入的普通 I/O 错误从上游的静默成功改为
-返回错误，避免部分文件已生成时仍接受残缺导出。上下文不匹配则构建失败，不能静默漏补丁。
+返回错误，避免部分文件已生成时仍接受残缺导出。文件名过长仍可重试；若完整路径过长但
+文件名不足以缩短，则保留错误，避免上游固定截取 50 字节越界。上下文不匹配则构建失败，不能静默漏补丁。
 
 在带 iPhoneOS SDK 的 macOS/Xcode 环境中执行（CI 使用 Xcode 16.4）：
 

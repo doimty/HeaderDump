@@ -47,6 +47,9 @@ before = '''\tif err := os.WriteFile(hdr.FileName, []byte(out), 0644); err != ni
 after = '''\tif err := os.WriteFile(hdr.FileName, []byte(out), 0644); err != nil {
 \t\tif pe, ok := err.(*os.PathError); ok && pe.Err == syscall.ENAMETOOLONG {
 \t\t\tbase := filepath.Base(strings.TrimSuffix(hdr.FileName, filepath.Ext(hdr.FileName)))
+\t\t\tif len(base) <= 50 {
+\t\t\t\treturn fmt.Errorf("failed to write header %s: %v", hdr.FileName, err)
+\t\t\t}
 \t\t\thdr.FileName = filepath.Join(filepath.Dir(hdr.FileName), base[:50]+".h")
 \t\t\tlog.Warnf("Filename too long; truncating to '%s'", hdr.FileName)
 \t\t\tif err := os.WriteFile(hdr.FileName, []byte(out), 0644); err != nil {
