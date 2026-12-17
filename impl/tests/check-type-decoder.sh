@@ -54,6 +54,7 @@ for scenario in byte eof eintr eagain reset; do
   "$work/check-supervisor" "--cancel-$scenario"
 done
 env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
+  -include "$impl/tests/host/FrontBoardOverrides.h" \
   -I"$impl/cli" "$impl/tests/FrontBoardLaunchTests.m" "$impl/cli/HDumpLaunch.m" \
   -framework Foundation -o "$work/check-frontboard"
 "$work/check-frontboard"

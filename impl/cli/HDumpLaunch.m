@@ -60,6 +60,9 @@ BOOL HDLaunchAppViaFBS(NSString *bundleID,NSDictionary<NSString *,NSString *> *e
     if(!portAPI && !noPortAPI){if(error)*error=HDError(69,@"FBSSystemService does not support openApplication.");return NO;}
     // A fresh process is needed for the runtime constructor and tweak-loader filter.
     pid_t old=HDFBSPid(service,bundleID);
+    // The service lookup can outlast a cancellation request. Check it before
+    // terminating an existing app on behalf of an export that has been stopped.
+    if(HDInterrupted()){if(error)*error=HDError(HDInterruptionStatus(),@"Export interrupted before terminating the previous application process.");return NO;}
     if(old>0){
         if(kill(old,SIGKILL)!=0 && errno!=ESRCH){if(error)*error=HDError(71,@"Cannot terminate the previous application process.");return NO;}
         for(int i=0;i<60 && kill(old,0)==0 && !HDInterrupted();i++)HDSleepMS(50);

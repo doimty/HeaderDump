@@ -1,16 +1,20 @@
+#undef kill
 #import <Foundation/Foundation.h>
 #import "HDumpLaunch.h"
 #import "HDumpFiles.h"
 #import "HDumpProcess.h"
 #include <mach/mach.h>
+#include <errno.h>
 #include <stdio.h>
 #include <unistd.h>
 
 // A host-only service supplies the private selectors used by the production
 // launcher. It never starts or terminates a process; getpid() is only an identity.
-typedef enum {Success,ServiceError,SubmissionException,Cancelled,PIDException,CancelledDuringPortCreation} Scenario;
+typedef enum {Success,ServiceError,SubmissionException,Cancelled,PIDException,CancelledDuringPortCreation,CancelledDuringPIDQuery} Scenario;
 typedef enum {ClientPort,NullClientPort,OnlyNoPort,NoFallback} LaunchAPI;
 static BOOL interrupted;
+static NSUInteger killCalls;
+int HDTestKill(pid_t pid,int signal){(void)pid;(void)signal;killCalls++;errno=ESRCH;return -1;}
 BOOL HDInterrupted(void){return interrupted;}
 int HDInterruptionStatus(void){return 143;}
 NSString *HDHostPath(NSString *path){return path;}
@@ -23,6 +27,7 @@ NSError *HDError(NSInteger code,NSString *message){return [NSError errorWithDoma
 @property(nonatomic) BOOL submitted;
 @property(nonatomic) BOOL usedPortless;
 @property(nonatomic) NSUInteger pidQueries;
+@property(nonatomic) NSUInteger portQueries;
 @property(nonatomic) mach_port_t client;
 @property(nonatomic,copy) NSDictionary *options;
 + (instancetype)sharedService;
@@ -40,6 +45,7 @@ static FBSSystemService *service;
     return [super respondsToSelector:selector];
 }
 - (mach_port_t)createClientPort{
+    self.portQueries++;
     if(self.scenario==CancelledDuringPortCreation)interrupted=YES;
     if(self.api==NullClientPort || self.api==NoFallback)return MACH_PORT_NULL;
     mach_port_t port=MACH_PORT_NULL;
@@ -50,6 +56,7 @@ static FBSSystemService *service;
 - (pid_t)pidForApplication:(NSString *)identifier{
     (void)identifier;
     self.pidQueries++;
+    if(self.scenario==CancelledDuringPIDQuery && !self.submitted){interrupted=YES;return getpid();}
     if(!self.submitted)return 0; // No previous process, so production never calls kill().
     if(self.scenario==PIDException)@throw [NSException exceptionWithName:@"HDPIDFixture" reason:@"PID query failed" userInfo:nil];
     return getpid();
@@ -69,7 +76,7 @@ static FBSSystemService *service;
 static NSUInteger failures;
 static void Check(BOOL ok,NSString *message){if(!ok){fprintf(stderr,"FAIL %s\n",message.UTF8String);failures++;}}
 static void Run(Scenario scenario,LaunchAPI api){
-    interrupted=NO;service=[FBSSystemService new];service.scenario=scenario;service.api=api;
+    interrupted=NO;killCalls=0;service=[FBSSystemService new];service.scenario=scenario;service.api=api;
     NSDictionary *environment=@{@"DYLD_INSERT_LIBRARIES":@"/fixture/libhdumpruntime.dylib"};
     pid_t pid=0;NSError *error=nil;BOOL launched=NO,caught=NO;
     @try{launched=HDLaunchAppViaFBS(@"com.example.fixture",environment,&pid,&error);}
@@ -79,10 +86,11 @@ static void Run(Scenario scenario,LaunchAPI api){
     if(!throws){
         BOOL success=scenario==Success && api!=NoFallback;
         Check(launched==success,@"Service reply/cancellation and API availability control success");
-        Check(success?error==nil:error.code==((scenario==Cancelled || scenario==CancelledDuringPortCreation)?143:71),@"Service failure and cancellation retain their code");
+        Check(success?error==nil:error.code==((scenario==Cancelled || scenario==CancelledDuringPortCreation || scenario==CancelledDuringPIDQuery)?143:71),@"Service failure and cancellation retain their code");
     }
-    BOOL expectedSubmission=scenario!=CancelledDuringPortCreation && api!=NoFallback;
-    Check(service.submitted==expectedSubmission,@"Cancellation during port creation and a missing fallback never submit an app launch");
+    BOOL expectedSubmission=scenario!=CancelledDuringPortCreation && scenario!=CancelledDuringPIDQuery && api!=NoFallback;
+    Check(service.submitted==expectedSubmission,@"Cancellation during PID lookup/port creation and a missing fallback never submit an app launch");
+    Check(killCalls==0,@"Cancellation during the initial PID lookup never terminates or probes the existing application process");
     if(!expectedSubmission)Check(service.pidQueries==1,@"An unsubmitted launch performs only the initial PID query, never taking ownership of a later unrelated process");
     Check(service.usedPortless==(expectedSubmission && api!=ClientPort),@"Null/missing client-port APIs use the port-less fallback; a valid port keeps the port API");
     if(expectedSubmission){
@@ -96,8 +104,9 @@ static void Run(Scenario scenario,LaunchAPI api){
         Check(foundEnvironment,@"Both FrontBoard selectors preserve the runtime injection environment");
     }
     Check(pid==(!expectedSubmission || scenario==PIDException?0:getpid()),@"Observed new PID reaches caller cleanup only after submission, including error, cancellation and exception");
+    Check(service.portQueries==(api==OnlyNoPort || scenario==CancelledDuringPIDQuery?0u:1u),@"Cancellation during PID lookup returns before any client-port creation, including the null-port API");
     mach_port_t port=service.client;mach_port_urefs_t references=0;
-    Check((port!=MACH_PORT_NULL)==(api==ClientPort),@"Host fixture creates a client port only for the port API");
+    Check((port!=MACH_PORT_NULL)==(api==ClientPort && scenario!=CancelledDuringPIDQuery),@"Host fixture creates a client port only for the port API after the PID cancellation check");
     if(port!=MACH_PORT_NULL){
         kern_return_t status=mach_port_get_refs(mach_task_self(),port,MACH_PORT_RIGHT_SEND,&references);
         Check(status==KERN_INVALID_RIGHT || (status==KERN_SUCCESS && references==0),@"Launch client send right is released on every exit, including pre-submission cancellation and PID-query exceptions");
@@ -108,9 +117,9 @@ static void Run(Scenario scenario,LaunchAPI api){
 int main(void){
     @autoreleasepool{
         for(LaunchAPI api=ClientPort;api<=OnlyNoPort;api++){
-            Run(Success,api);Run(ServiceError,api);Run(SubmissionException,api);Run(Cancelled,api);Run(PIDException,api);
+            Run(Success,api);Run(ServiceError,api);Run(SubmissionException,api);Run(Cancelled,api);Run(PIDException,api);Run(CancelledDuringPIDQuery,api);
         }
-        Run(Success,NoFallback);Run(CancelledDuringPortCreation,ClientPort);Run(CancelledDuringPortCreation,NullClientPort);Run(CancelledDuringPortCreation,NoFallback);
+        Run(Success,NoFallback);Run(CancelledDuringPIDQuery,NoFallback);Run(CancelledDuringPortCreation,ClientPort);Run(CancelledDuringPortCreation,NullClientPort);Run(CancelledDuringPortCreation,NoFallback);
         fprintf(stderr,"FrontBoard launcher: %s (%lu failures)\n",failures?"FAILED":"passed",(unsigned long)failures);
         return failures?1:0;
     }
