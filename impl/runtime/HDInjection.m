@@ -65,11 +65,19 @@ static void HDRunInjectedDump(NSString *output,id requests,NSString *nonce,BOOL 
         HDFinishInjectedDump(session,nonce,nil,HDError(124,metadataStarted?@"Injected metadata export exceeded 25 seconds; retry with --image.":@"Application did not complete launch within 30 seconds."));
     });
     if(!watchdog){HDFinishInjectedDump(session,nonce,nil,HDError(71,@"Cannot create injected export deadline monitor."));return;}
+    double launchDeadline=HDInjectionClock()+30;
     dispatch_source_set_timer(watchdog,dispatch_time(DISPATCH_TIME_NOW,30*NSEC_PER_SEC),DISPATCH_TIME_FOREVER,NSEC_PER_SEC/10);
     dispatch_resume(watchdog);
     HDAfterInjectionLaunch(^{@autoreleasepool {
         // Serialize timer reconfiguration; no main-thread work is performed.
-        dispatch_sync(timerQueue, ^{metadataStarted=YES;dispatch_source_set_timer(watchdog,dispatch_time(DISPATCH_TIME_NOW,25*NSEC_PER_SEC),DISPATCH_TIME_FOREVER,NSEC_PER_SEC/10);});
+        // A source's leeway/late delivery must not let a launch that already
+        // exceeded its wall-clock budget cancel that expiry and gain 25 s more.
+        __block BOOL launchExpired=NO;
+        dispatch_sync(timerQueue, ^{
+            launchExpired=HDInjectionClock()>=launchDeadline;
+            if(!launchExpired){metadataStarted=YES;dispatch_source_set_timer(watchdog,dispatch_time(DISPATCH_TIME_NOW,25*NSEC_PER_SEC),DISPATCH_TIME_FOREVER,NSEC_PER_SEC/10);}
+        });
+        if(launchExpired){HDFinishInjectedDump(session,nonce,nil,HDError(124,@"Application did not complete launch within 30 seconds."));return;}
         double deadline=HDInjectionClock()+20;
         NSError *failure=nil;NSArray *summaries=nil;
         @try{summaries=HDDumpLoadedImages(plan,^(NSUInteger done,NSUInteger total,NSString *item){
