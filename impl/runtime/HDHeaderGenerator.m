@@ -26,7 +26,7 @@ static NSString *HDProperty(objc_property_t property,HDTypeDecoder *decoder,BOOL
     if([seen containsObject:name]){[decoder warn:[NSString stringWithFormat:@"%@ has duplicate %@ property %@; kept the first runtime entry.",owner,classProperty?@"class":@"instance",name]];return @"";}
     [seen addObject:name];
     unsigned count=0;objc_property_attribute_t *attrs=property_copyAttributeList(property,&count);
-    NSMutableArray *flags=[NSMutableArray array];HDType *type=[HDType new];BOOL dynamic=NO,hasType=NO;
+    NSMutableArray *flags=[NSMutableArray array];HDType *type=[HDType new];BOOL dynamic=NO,hasType=NO,hasGetter=NO,hasSetter=NO;
     if(count>256)[decoder warn:[NSString stringWithFormat:@"Property %@ exceeds the 256-attribute limit; attributes were truncated.",name]];
     if(classProperty)[flags addObject:@"class"];
     for(unsigned i=0;attrs && i<MIN(count,256u);i++){
@@ -37,13 +37,17 @@ static NSString *HDProperty(objc_property_t property,HDTypeDecoder *decoder,BOOL
         else if([key isEqualToString:@"&"])[flags addObject:@"strong"];
         else if([key isEqualToString:@"W"])[flags addObject:@"weak"];
         else if([key isEqualToString:@"N"])[flags addObject:@"nonatomic"];
+        // libobjc preserves repeated keys and looks up the first match. Emit
+        // one accessor per kind; malformed entries may yield to a valid one.
         else if([key isEqualToString:@"G"]){
-            if(HDSelectorIdentifier(value))[flags addObject:[@"getter=" stringByAppendingString:value]];
-            else [decoder warn:[NSString stringWithFormat:@"Property %@ has an invalid getter; used its default accessor.",name]];
+            if(hasGetter)[decoder warn:[NSString stringWithFormat:@"Property %@ has duplicate getter attributes; kept its first valid accessor.",name]];
+            else if(HDSelectorIdentifier(value)){[flags addObject:[@"getter=" stringByAppendingString:value]];hasGetter=YES;}
+            else [decoder warn:[NSString stringWithFormat:@"Property %@ has an invalid getter; ignored that accessor attribute.",name]];
         }
         else if([key isEqualToString:@"S"]){
-            if([value hasSuffix:@":"] && HDSelectorIdentifier([value substringToIndex:value.length-1]))[flags addObject:[@"setter=" stringByAppendingString:value]];
-            else [decoder warn:[NSString stringWithFormat:@"Property %@ has an invalid setter; used its default accessor.",name]];
+            if(hasSetter)[decoder warn:[NSString stringWithFormat:@"Property %@ has duplicate setter attributes; kept its first valid accessor.",name]];
+            else if([value hasSuffix:@":"] && HDSelectorIdentifier([value substringToIndex:value.length-1])){[flags addObject:[@"setter=" stringByAppendingString:value]];hasSetter=YES;}
+            else [decoder warn:[NSString stringWithFormat:@"Property %@ has an invalid setter; ignored that accessor attribute.",name]];
         }
         else if([key isEqualToString:@"D"])dynamic=YES;
     }

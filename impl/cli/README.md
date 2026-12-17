@@ -191,6 +191,11 @@ Available optional getter/setter method descriptions are emitted under @optional
 property attributes cannot be reconstructed from those method signatures alone.
 Missing property type metadata, invalid custom accessors and an exceeded attribute
 limit produce warnings alongside declarable fallbacks, rather than silent omissions.
+Repeated custom getter/setter attributes retain only the first valid accessor of
+each kind and report duplicates. libobjc looks up the first matching key, whereas
+Clang's property parser replaces earlier getter/setter names; emitting each key
+would silently change its meaning. Invalid keys are ignored with a warning so a
+later valid accessor can be recovered; otherwise the default accessor remains.
 Unrepresentable selectors and selectors above the 256-argument limit are omitted
 with a specific warning; legal empty keyword pieces such as combine:: remain.
 Declaration names also exclude C/Objective-C language keywords: invalid property
