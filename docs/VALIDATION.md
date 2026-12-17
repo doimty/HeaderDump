@@ -146,6 +146,11 @@ Mac syntax-only/ARC gate，八类运行回归数量保持，不在host执行cons
 Foundation预导入头检查。全量静态suite与unsafe层级/擦除返回值guard接入核对通过；未调用
 clang或执行原生/设备代码。交付构建需覆盖 `7341231` 及前序修复，尚无对应新deb/报告。
 
+随后 `c9e7eb1` 让注入progress的done/total在转换前拒绝布尔与非整数/越界值，坏快照不污染
+已发布状态。单/双映像真实JSON/socket/状态捕获用例已接入原supervisor fixture，只有静态
+接入/类型检查顺序核对，全量静态suite通过；原生用例尚未编译执行。后继验收构建须覆盖
+该提交，deb/包检查及原机时序结论仍未取得。
+
 本机当前没有 Codemagic/Vault 认证入口，API 只读请求为401，公开 GitHub checks/status未提供
 可用构建链接；本批没有新 build ID 或 deb，也没有重复触发已成功构建。
 
