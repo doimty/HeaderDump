@@ -1,9 +1,10 @@
 # v0.1 验收记录
 
-接续基线为 `feat/v0.1` 的 `15f9885`。以下是合并 main 的证据要求；截至 2026-12-17 CST，
-已收到新账号对 `a9e592f` 的 Codemagic 失败记录：类型解码程序通过，随后生成头文件的
-clang 检查因缺少 NSString 前置声明失败，详情见下方。**尚无成功 deb、package-check.json、
-deb SHA-256、设备结果或 UI 截图；修复提交待复验，功能闭环未证明，不合 main。**
+接续基线为 `feat/v0.1` 的 `15f9885`。以下是合并 main 的证据要求。2026-12-17 CST 已从
+远端 `fix/inspector-host` 快进接入至 `f00a14b`，其中记录了后续 Codemagic 检查与 deb 真机反馈；
+用户也明确要求不要重复触发已成功的构建。下方 `a9e592f` 的 NSString 失败是历史记录，不能再
+代表当前构建终态。**成功构建的完整 ID/提交对应、deb SHA-256、package-check.json、
+host-checks.txt 与最新代码的设备/UI 验收仍需归档；功能闭环未证明，按最新指示不合 main。**
 
 遵守 SPEC 的本机限制：不在此 Linux 环境构建、不运行设备代码。Codemagic 构建由
 supervising agent 触发；将构建日志和产物信息写入本文件及 DEVLOG 后继续修复。
@@ -13,16 +14,16 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 | RootHide 单 deb、app/hdump/runtime/ipsw 路径和包元数据 | `impl/scripts/package-local.sh`、DEBIAN、`check-package.py` | 对应提交 workflow 成功、deb 与 package-check.json | 待 CI |
 | 工具链/arm64e ABI/权限签名 | Apple clang/swiftc、两套 Makefile、逐架构 verifier、build-info.json | 编译日志、各 slice 的 iOS 平台/最低版本/RootHide 链接/entitlements 检查通过，clean commit 与当前 SHA 一致 | 待 CI |
 | ipsw 固定版本 iOS arm64/cgo/签名、上游许可 | `build-ipsw.sh`，tag v3.1.600 + commit e05f48d；checked 精确架构/iOS framework/SDK 隔离三处补丁 | iOS 构建通过、UPSTREAM commit/补丁声明、helper 在设备执行成功 | 三处文本补丁应用通过；待 CI/设备 |
-| 应用发现与 list apps JSON | CLI 含 jbroot 应用目录、Mach-O 加密检查；Mac inspector 临时应用根/缺失根/错误类型/加密三态 fixture | Mac fixture 通过；设备对比安装应用、版本/路径/可执行文件/cryptid；加密/明文分别 true/false，程序缺失或无效为 null/unknown 且 UI 明确未知；读取/条目变化/深度数量错误不报告成功空列表 | 用例已写，待 CI/设备 |
+| 应用发现与 list apps JSON | CLI 含 jbroot 应用目录、Mach-O 加密检查；Mac inspector 临时应用根/缺失根/错误类型/加密三态 fixture | Mac fixture 通过；设备对比安装应用、版本/路径/可执行文件/cryptid；加密/明文分别 true/false，程序缺失或无效为 null/unknown 且 UI 明确未知；坏根/数量超限失败，深层不可读/条目消失/超过深度跳过且其他应用仍可见 | 已接入真机 JSON/遍历修复，最新行为待 CI/设备 |
 | list images 主程序、Framework、PlugIns、dylib | `HDumpModel.m` + Mac production inspector fixture，含扩展根目录库/嵌套扩展最近宿主/4096 映像边界 | Mac fixture 通过，设备样本目录逐项对比并验证注入分组 | 用例已写，待 CI/设备 |
-| 完整共享缓存及嵌套框架发现、名称与路径解析 | `hdump list system --json`、Mac inspector 隔离系统根/错误/深度 fixture | Mac fixture 通过；缓存专属镜像、重名、完整路径、iOS 15/16 Cryptex 样本，读取/条目变化/超限明确失败而非残缺成功 | 用例已写，待 CI/设备 |
+| 完整共享缓存及嵌套框架发现、名称与路径解析 | `hdump list system --json`、Mac inspector 隔离系统根/错误/深度 fixture | Mac fixture 通过；缓存专属镜像、重名、完整路径、iOS 15/16 Cryptex 样本；坏根/数量超限明确失败，过深/不可读子树和消失条目跳过且浅层镜像仍可见 | 已接入真机深目录修复，最新行为待 CI/设备 |
 | runtime 系统镜像、本地动态库 | `HDDumpImages` + dlopen；本地 worker 状态流/普通日志隔离，Mac files/JSON 捕获用例 | Mac 隔离/真实状态/写失败回归通过；UIKitCore、磁盘 dylib 的 .h、Structs.h 与 summary；目标库初始化噪声不伪造 UI 状态或填满 stdout | 用例已写，待 CI/设备 |
 | runtime 加载失败诊断 | 原路径优先，HDHostPath 不同时回退，每次立即捕获 dlerror 并恢复 assertion handler | 成功加载/生成保持可用，两个不同路径都失败时 ERR/69 携带各自原因，无 host 转换时不重复加载；异常退出仍恢复原 handler | 待设备 |
 | runtime 加密应用与扩展 | 挂起启动、注入、FrontBoard 临时 tweak 回退，三个 spawn 入口均回收 rc=202 的已创建子进程 | App Store 样本主程序/框架成功；扩展成功或启动受限 WARN/skipped；计划/IPC/清单错误必须 fatal；反复 rc=202 后无僵尸子进程 | 待设备；历史直接 spawn rc=202 |
 | FrontBoard 请求与输出收集 | `jbroot:/usr/lib/hdump/requests` root:wheel 0755/请求 0644、跨进程锁、mobile collector、Mac production launcher 假服务 fixture | Mac 成功/服务错误/提交异常/取消/PID 查询异常的 PID 交接及 Mach send right 释放回归通过；deb 带请求目录，sandbox 内能读取新路径、并发任务互斥、超时/取消/服务错误后已观察到的新 PID、请求及 tweak 清理，输出归 mobile；复制中 inode/大小变化或提前 EOF/增长报错，不无限跟随新增字节 | 用例/源码已接入；待 CI/设备 |
 | FrontBoard 临时状态文件失败 | HDPrepareFrontBoardJob/HDCleanupFrontBoardJob、请求 JSON 与 filter 编码 | runtime 读取/dylib 与 filter 写入/残留目录读取和文件删除失败为 HeaderDump/74，包含操作/完整路径/底层原因；非法数据为 65，finally 清理不覆盖既有启动错误 | 源码已补，待 CI/设备 |
 | 头文件语义 | Mac CI production generator fixture + 类/协议/category/ivar/property/method/type decoder，含 combine:: 空标签、动态注册异常签名/缺失属性类型/非法 accessor/重复 T/G/S keys、category/协议重复属性与同名类/实例属性、协议重复方法/required 优先与同名 +/- selector、关键字声明名与合法 int:/return selector、对象存储指针 ARC ownership 回退、Class 返回的 init-family none 回退 | Mac 样本生成头文件 clang 检查通过；与设备元数据/参考输出核对 required/optional、setter/getter、struct/block/pointer/bitfield、空参数标签、重复属性保留首项并警告且类/实例分别计名、重复 T 与 runtime 首项查找一致且非法首项保留注释回退、重复 accessor 保留首个合法项/先非法后合法可恢复并准确诊断、协议方法每范围一声明/required 优先/optional-only 保留，非法名称及不可恢复的 ownership/method family 回退携带具体 warnings，重复诊断不耗尽独立 warning 名额 | 用例已写，待 CI/设备样本 |
-| 防御性解析/Swift 跳过/非法编码 | Mac 主机 `impl/tests/check-type-decoder.sh`，含函数指针/双指针/const 数组指针、struct/union/匿名名称碰撞、零宽 b0 位域对齐屏障、t/T 128 位整数、C11 atomic 值/依赖、j 整数复数、非法方法数组返回/void 参数、qualified void 值/属性、真实 callback ivar/方法 | 正常/畸形/深度/超长回归、指针层级/聚合身份与生成 fixture clang 检查通过，设备不崩溃 | a9e592f decoder 程序 passed；生成头 clang 失败，修复待 CI |
+| 防御性解析/Swift 跳过/非法编码 | Mac 主机 `impl/tests/check-type-decoder.sh`，含函数指针/双指针/const 数组指针、struct/union/匿名名称碰撞、零宽 b0 位域对齐屏障、t/T 128 位整数、C11 atomic 值/依赖、j 整数复数、非法方法数组返回/void 参数、qualified void 值/属性、真实 callback ivar/方法 | 正常/畸形/深度/超长回归、指针层级/聚合身份与生成 fixture clang 检查通过，设备不崩溃 | 后续记录已越过 decoder/头检查，完整日志与最新代码对应待归档 |
 | readonly 与 setter 冲突元数据 | 原 Mac generator fixture 动态注册 R/S 两种顺序，包含 @dynamic | 生成头 clang 检查通过；只读属性的冲突 setter 留在注释和具体 warning，属性选项中不保留冲突且 @dynamic 注释不丢失 | 用例已写，待 CI |
 | 异常 dealloc 返回值与属性隐式 getter | 原 Mac generator fixture 动态协议、生成头 clang 入口 | 精确无参数实例 dealloc 的非 void 结果留在原签名注释和具体 warning；默认/自定义 dealloc 实例属性也保留属性及 dynamic 注释，不能隐式发布非法 getter；正常 void、类方法/类属性、__dealloc 和 dealloc: 继续声明，头文件 ARC 检查通过 | 用例已写，待 CI |
 | 对象数组方法参数 ownership | 原 Mac decoder fixture、generator 真实对象数组方法及既有生成头 clang 入口 | 直接/嵌套/Class/命名对象数组参数保留 bounds，带 ownership 注释回退和独立 warning，ARC 声明检查通过；非对象参数和普通对象 ivar 数组不引入无关限定 | 用例已写，待 CI |
@@ -45,7 +46,7 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 | 加密默认拒绝 | supervisor 与 re-exec worker 都解析 `--decrypt` | 不带 flag 得到指定 ERR 且不解密；UI 提示改用运行时 | 待设备 |
 | 实验性 FairPlay staging | `HDumpDecrypt.m` | 运行中拒绝、最近 bundle/SC_Info 缺失/链接拒绝、全新 vnode、清理、mobile 0644/cryptid=0 | 历史 panic；缓解未验证 |
 | 权限、输出真实路径/归属 | mobile worker、root supervisor、host path/jbroot | mobile/root 调用、501:501 输出、不在 jbroot、空目录/ZIP 防覆盖 | 待设备 |
-| ZIP 归档格式和取消清理 | Mac CI production writer fixture + Python zipfile | 中文/嵌套/空/多块输入 CRC/字节、空根及中文多层空目录的条目/Unix+DOS 属性与解压结果、拒绝链接/FIFO、防覆盖、持续增长输入及时失败、不跟随新增字节，取消不发布归档且保留头文件 | 用例已写，未运行 |
+| ZIP 归档格式和取消清理 | Mac CI production writer fixture + Python zipfile | 中文/嵌套/空/多块输入 CRC/字节、空根及中文多层空目录的条目/Unix+DOS 属性与解压结果、拒绝链接/FIFO、防覆盖、持续增长输入及时失败、不跟随新增字节，取消不发布归档且保留头文件 | 已接入真实 CI 的 /private 路径修复，完整日志待归档 |
 | PROGRESS/OK/ERR、超时/信号/取消 | CLI 协议、30s metadata/300s 收尾等待、有界 helper 诊断、Mac supervisor/files fixture、UI socket | host 握手/正常 EOF/报错关闭/断连停滞/截断协议/watchdog/噪声 pipe/长中文 IPC 与 32 KiB helper 截断/emoji 边界/孤立 surrogate/异常后 reap 与 fd 关闭/SIGINT=130/SIGTERM=143/预先取消不启动 helper 回归；设备直接启动/FBS/ipsw 进度、取消后不再 persona 重试或 FrontBoard 回退、stdout 写失败或 dump/help 状态通道关闭后返回 74、FBS 超时且容器不完整仍返回 124、预检与解密的实际信号码、具体错误、超时/停止清理和非零退出 | 用例已写，待 CI/设备 |
 | 原生中文 UI、四个 Tab、浅/深、Dynamic Type、44pt、对比度 | UIKit、Theme、zh-Hans/en，无 SwiftUI/等宽字体，输出子目录名按 UTF-8 字节预算，大目录搜索用可取消后台队列/结果 revision | iPhone14,3 iOS15.1.1 截图/操作、VoiceOver、大字体、按压反馈/对齐、长中文应用名仍能创建独立导出目录；连续输入/清空/刷新期间只应用最新查询，应用/系统页刷新失败保留已有目录且离页后返回仍可见错误 footer，首次失败有重试；详情空映像仅一个加载/重试行，重试立即清除旧错误/展示 spinner，加载中禁用重试和导出，有结果才展示全部映像；含元数据 warning 的成功结果不误报跳过映像 | 待设备；文案键静态一致 |
 | 已导出预览/ZIP 分享/Filza/删除/设置 | UIKit controllers，扫描中刷新合并/部分读取失败 footer、逐项属性读取错误隔离、目录分享新快照/重复请求合并、后台可取消搜索、预览页内读取状态 | .h 比例字体高亮、预览读满初始大小且读取期间截断/增长明确报错、读取失败在切 Tab/其他呈现后返回仍可见、大目录连续查询/清空/扫描刷新仅显示最新过滤结果、分享有效 ZIP、删除子文件后分享父目录不含旧文件、快速连点仅一份归档、归档中切页/弹窗后不展示且临时快照清理、Filza 真路径、活动目录/最终 ZIP/同级 ZIP.UUID.tmp 均不能分享或删除、自定义中文/空格路径有效且内部控制字符被拒绝；扫描时切换输出根/导出完成后新结果可见，总览 footer 在任务持续运行时更新进度且不重扫/替换列表，消失项不丢后续 sibling，历史根错误可见，已浏览目录被外部删除后刷新显示读取错误 | 待设备 |
@@ -57,7 +58,25 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 | runtime 会话目录创建/容器清理 | mobile worker 创建 .hdump-NNN、mobile collector 完成复制并关闭 fd 后删除临时树 | 创建失败为 HeaderDump/73，收集后清理失败为 74，包含完整路径/底层原因；均 fatal，既有启动/超时/取消错误仍优先 | 源码已补，待 CI/设备 |
 | 显式 cache-only framework target | CLI fallback 复用 HDImageNameFromFrameworkPath，原 Mac inspector 只有 plist 且 executable 名不同样本 | 磁盘文件优先；无磁盘文件时依据有效 CFBundleExecutable 形成 install path，runtime/ipsw 接收相同解析结果，不能按目录名误猜镜像 | 用例/源码已补，待 CI/设备 |
 
-## 构建证据（一次失败已记录，修复待复验）
+## 构建证据（历史失败与后续接续记录）
+
+2026-12-17 从远端接入的 DEVLOG 提供了以下后续记录。本机只读审阅提交与记录，未重新运行
+构建或设备程序；短 ID 不是完整 build ID，不能据此拼造构建链接或 deb 校验结果。
+
+| 提交 / 短 build ID | 既有记录中的结果 | 接续修复 |
+| --- | --- | --- |
+| `bc44730` / `6b23a323` | decoder 通过，inspector 8 项失败 | `05ed63a` 规范化映像宿主与 fixture 路径 |
+| `05ed63a` / `6b23a57b` | decoder/inspector 通过，ZIP 3 项失败 | `30516cf` 规范化 ZIP 根路径 |
+| `fcbcd7a` / `6b23a8ab` | 协议 getter 最后一行位置断言越界 | `006cd6d` 接受紧贴 @end 的完整声明 |
+| `ff4a3a6` / `6b23aa64` | 对象属性与丢失类名的 setter 声明冲突 | `bdc19d0` 由对象属性声明 setter |
+| `bdc19d0` / `6b23ab52` | 普通 fixture 头通过，NSString hash 与 NSObject 协议类型冲突 | `f41333b` 不重复声明 SDK 根协议属性 |
+| `f41333b` / `6b23ac1d` | 头文件检查通过，supervisor 编译被 read 宏污染 | `d7b8ab3` 在重定义 read 前导入 libdispatch |
+| `d7b8ab3` / 未记录完整 ID | 已有 deb 真机反馈：系统目录过深导致列表失败，应用 JSON 解码失败 | 后续列表容错、JSON true/false 与兼容解码修复 |
+| `d1d291f` / `6b23b018` | 深度行为已改但旧 inspector 断言仍要求失败 | `ab1c697` 更新浅层保留/超深跳过断言 |
+
+这些记录证明后续工作已越过最早的 NSString gate，并有 deb 真机反馈；不据此推断
+`f00a14b` 或本轮新增代码已通过所有 gate。原完整失败记录继续保留在下方。最新状态以
+supervising agent 提供的对应完整 build ID、终态、日志和产物为准，不重复触发已成功构建。
 
 用户补充的 Codemagic 新账号记录（本机未重新触发）：
 
@@ -75,8 +94,8 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 
 根因位于 fixture 的类型收集/头部快照顺序；生产 `HDGenerateHeaders` 已在全部类型解码后写公共
 Structs 头。本次没有移除 `__unsafe_unretained` 或补 Foundation umbrella 来掩盖缺失前置声明。
-后续只有对应修复提交的日志通过该 gate，才能认定此次编译错误消除；较新的对象数组参数
-用例也尚未被此次 `a9e592f` 构建覆盖。用户要求先静态复核、再排队，本轮不重触发构建。
+单次 `a9e592f` 构建不覆盖后续修复。新接入记录已报告更晚提交越过此 gate，实际日志的
+提交对应仍需归档；本轮遵守用户要求，不重触发构建。
 
 必须记录提交 SHA、workflow `headerdump-roothide`、Codemagic build ID/链接、结论、deb 文件名、
 SHA-256、`package-check.json`、`host-checks.txt`、失败步骤的完整日志。Mac 回归日志携带提交 SHA、

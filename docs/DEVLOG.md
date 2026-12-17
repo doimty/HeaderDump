@@ -1,5 +1,7 @@
 # DEVLOG
 ## 接续检查点（2026-12-17 CST，继续模块静态审计，构建/设备验收待补）
+- 2026-12-17 20:22 CST 换机接续：deploy key fetch 确认 feat/v0.1/远端同为干净的 `bc44730`，main 仍 `9e51db2`；发现远端 `fix/inspector-host` 为它的直接后继，以 ff-only 接入至 `f00a14b`，保留全部 15 笔原始小提交，不重复 cherry-pick。新增分支记录了后续 Codemagic 失败定位、`d7b8ab3` deb 的真机反馈及 FrontBoard 调整；它们优先于下方较早的“尚无新结果”历史记录，不能继续把旧 NSString 失败当作当前构建终态。用户已说明有成功构建，本轮没有重触发；公开 GitHub checks/status/Actions/releases 未给出对应 Codemagic 完整记录，现有短 build ID/反馈的证据边界已同步 VALIDATION，完整产物/报告与最新代码验收仍待补齐，不合 main。
+- `f00a14b` 已通过本机静态复核：4 Python AST、4 shell/postinst、3 Python heredoc、4 plist/entitlements、workflow 6 段 shell/指定 Xcode16.4/mac_mini_m2/两个分支/3 artifacts、81 双语键/格式/69 字面量 lookup、UIKit/字体、8 Markdown UTF-8/README 链接及 `bc44730..HEAD` diff。未编译、执行 Mac fixture 或设备程序；继续审查新增 setter 过滤与 FrontBoard 无端口回退的边界，构建由 supervising agent 管理。
 - 真机反馈：FrontBoard createClientPort 返回空时改用无端口 openApplication:options:withResult:（加密应用运行时导出）；.cxx_destruct/.cxx_construct 静默跳过；list 接 head 的 EPIPE 不再报错；ipsw 空输出提示改为说明伞框架无类。
 - 审查后统一放宽：应用映像列表超过 10 层/子目录不可读/条目消失改为跳过（跳过 *.lproj、_CodeSignature），系统列表条目消失也跳过。顶层目录坏仍报错。
 - 真机 JSON 解码失败根因：@(crypt!=0) 序列化成数字 0/1，Swift 期望 Bool。CLI 改输出 true/false，App 解码兼容 0/1/null。
