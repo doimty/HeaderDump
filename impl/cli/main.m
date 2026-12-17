@@ -246,7 +246,14 @@ static int HDMain(int argc,const char *argv[]) {
         if(!HDSetMobileCredentials(&error))return HDFail(error);
         // A reader that quit early (hdump list ... | head) is not an error.
         if(json){if(!HDPrintJSON(items,&error))return error.code==141?0:HDFail(error?:HDError(74,@"Cannot write JSON."));}
-        else for(NSDictionary *item in items){if(item[@"bundleID"])printf("%s\t%s\t%s\t%s\t%s\t%s\n",[HDProtocolText(item[@"bundleID"]) UTF8String],[HDProtocolText(item[@"name"]) UTF8String],[HDProtocolText(item[@"version"]) UTF8String],[HDProtocolText(item[@"path"]) UTF8String],[HDProtocolText(item[@"executable"]) UTF8String],HDEncryptionLabel(item[@"encrypted"]));else printf("%s\t%s\t%s\t%s\n",[HDProtocolText(item[@"kind"]) UTF8String],[HDProtocolText(item[@"name"]) UTF8String],[HDProtocolText(item[@"path"]) UTF8String],HDEncryptionLabel(item[@"encrypted"]));}
+        else for(NSDictionary *item in items){
+            int written;
+            if(item[@"bundleID"])written=printf("%s\t%s\t%s\t%s\t%s\t%s\n",[HDProtocolText(item[@"bundleID"]) UTF8String],[HDProtocolText(item[@"name"]) UTF8String],[HDProtocolText(item[@"version"]) UTF8String],[HDProtocolText(item[@"path"]) UTF8String],[HDProtocolText(item[@"executable"]) UTF8String],HDEncryptionLabel(item[@"encrypted"]));
+            else written=printf("%s\t%s\t%s\t%s\n",[HDProtocolText(item[@"kind"]) UTF8String],[HDProtocolText(item[@"name"]) UTF8String],[HDProtocolText(item[@"path"]) UTF8String],HDEncryptionLabel(item[@"encrypted"]));
+            // Capture the failed row before formatting another one can replace
+            // errno. In particular, retain EPIPE from an early-closing reader.
+            if(written<0){int saved=errno;return saved==EPIPE?0:HDFail(HDError(74,@"Cannot write list output."));}
+        }
         if(fflush(stdout)!=0 || ferror(stdout))return errno==EPIPE?0:HDFail(HDError(74,@"Cannot write list output."));
         return 0;
     }
