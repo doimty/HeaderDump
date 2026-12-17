@@ -286,7 +286,7 @@ static BOOL HDAddBundleDylibs(NSString *bundle,NSString *host,NSMutableArray<HDu
     for(NSString *entry in entries){
         if(![entry.pathExtension.lowercaseString isEqualToString:@"dylib"])continue;
         NSString *path=[view stringByAppendingPathComponent:entry];struct stat st;
-        if(lstat(path.fileSystemRepresentation,&st)!=0){if(error)*error=HDError(74,[@"Application library changed or is inaccessible: " stringByAppendingString:path]);return NO;}
+        if(lstat(path.fileSystemRepresentation,&st)!=0)continue;
         if(!S_ISREG(st.st_mode))continue;
         NSUInteger before=images.count;
         if(!HDAddImage(images,HDImageBaseName(entry),path,@"dylib",error))return NO;
@@ -296,15 +296,19 @@ static BOOL HDAddBundleDylibs(NSString *bundle,NSString *host,NSMutableArray<HDu
 }
 static BOOL HDWalkImages(NSString *root, NSString *host, NSMutableArray<HDumpImage *> *images, NSUInteger depth, BOOL optional, NSError **error) {
     if(!host.length){if(error)*error=HDError(65,@"Application image has no valid executable host.");return NO;}
-    if(depth>10){if(error)*error=HDError(65,@"Application image directories exceed 10 nested levels; refusing an incomplete image list.");return NO;}
-    NSArray<NSString *> *entries=HDImageDirectoryEntries(root,optional,error);
-    if(!entries)return NO;
+    // Like the first device build: stop at the depth cap and skip unreadable
+    // nested directories; only a broken top-level bundle directory is fatal.
+    if(depth>10)return YES;
+    NSError *listError=nil;
+    NSArray<NSString *> *entries=HDImageDirectoryEntries(root,optional,&listError);
+    if(!entries){if(depth>0)return YES;if(error)*error=listError;return NO;}
     for (NSString *entry in entries) {
         if ([entry hasPrefix:@"."]) continue;
         NSString *path = [root stringByAppendingPathComponent:entry];
         struct stat st;
-        if(lstat(path.fileSystemRepresentation,&st)!=0){if(error)*error=HDError(74,[NSString stringWithFormat:@"Application image entry changed or is inaccessible %@: %s",path,strerror(errno)]);return NO;}
+        if(lstat(path.fileSystemRepresentation,&st)!=0)continue;
         if(S_ISLNK(st.st_mode))continue;
+        if(S_ISDIR(st.st_mode) && ([entry.pathExtension.lowercaseString isEqualToString:@"lproj"] || [entry isEqualToString:@"_CodeSignature"]))continue;
         BOOL isDir=S_ISDIR(st.st_mode);
         NSUInteger before=images.count;
         NSString *ext = entry.pathExtension.lowercaseString;
@@ -426,7 +430,7 @@ static BOOL HDSearchSystemTree(NSString *path, NSMutableDictionary<NSString *,HD
         if ([entry hasPrefix:@"."]) continue;
         NSString *child = [view stringByAppendingPathComponent:entry];
         struct stat st;
-        if(lstat(child.fileSystemRepresentation,&st)!=0){if(error)*error=HDError(74,[NSString stringWithFormat:@"System image entry changed or is inaccessible %@: %s",child,strerror(errno)]);return NO;}
+        if(lstat(child.fileSystemRepresentation,&st)!=0)continue;
         if(S_ISLNK(st.st_mode))continue;
         BOOL childDir=S_ISDIR(st.st_mode);
         NSString *logical=[path stringByAppendingPathComponent:entry];

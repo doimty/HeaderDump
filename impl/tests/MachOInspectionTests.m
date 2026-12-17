@@ -174,7 +174,7 @@ static void CheckAppImages(NSString *root){
     Check([fm removeItemAtPath:frameworks error:nil],@"Remove non-directory fixture");
     NSString *nested=Directory(app.path,@"Frameworks");
     for(int i=0;i<11;i++)nested=Directory(nested,@"Nested");
-    error=nil;Check(HDImagesForApp(app,&error)==nil && error.code==65,@"Depth limit reports an incomplete inventory instead of truncating");
+    error=nil;Check(HDImagesForApp(app,&error)!=nil && error==nil,@"Image depth limit stops descending without failing the image list");
     Check([fm removeItemAtPath:frameworks error:nil],@"Remove nested fixture");
     Check([fm removeItemAtPath:[app.path stringByAppendingPathComponent:@"PlugIns"] error:nil] && [fm removeItemAtPath:[app.path stringByAppendingPathComponent:@"Top.dylib"] error:nil],@"Remove other images before checking the precise inventory limit");
     frameworks=Directory(app.path,@"Frameworks");
