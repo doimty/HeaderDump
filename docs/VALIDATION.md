@@ -87,6 +87,9 @@ Yahel 反馈小红书 discover 9.59.1、iOS15.1.1：HDInjectedEntry 在 dyld ini
 `73f614c`（main 前快照并清除注入环境）。后续 `7176142` 确保 JSON/文件收尾阻塞时也能
 独立硬退出，`d095244` 补齐 FrontBoard 文件请求分支的 DYLD 环境清理，`1a6d355` 隔离四类
 调度回归并验证任务内主队列响应，`67a5b5d` 将20秒协作预算延续到最终头文件/清单发布。
+接续 `ebbd4fe` 复查最终映像进度回调后的预算，`8c00649` 将 dyld查找纳入协作预算且请求路径
+只解析一次，`ee34e44` 检查 custom-RR 类零retain/initialize，`63c114d` 增加最外层 run loop
+idle 门控与嵌套启动 source 回归，避免仅排主队列就提前放行。
 均已非 force 推送 feat/v0.1，未合 main；下一次验收构建须覆盖以上全部提交。
 
 `73f614c` 静态检查通过：5 Python、4 shell/postinst、4 heredoc、4 plist、workflow6段脚本/
@@ -96,6 +99,10 @@ Yahel 反馈小红书 discover 9.59.1、iOS15.1.1：HDInjectedEntry 在 dyld ini
 6段脚本/指定工具链/分支/产物、81双语键/格式/引用、UIKit/字体、Markdown UTF-8、八类 Mac
 回归接入及本批 diff 静态检查。单个生命周期事件、后台任务中的主队列响应、最终真实文件落盘
 后预算失效、reporter 返回/卡住仍124退出等新增原生场景均未编译执行。
+`63c114d` 同范围静态检查再次通过（5Python/4shell/5heredoc/4plist、6workflow段、81双语键、
+UIKit/字体、8Markdown、八类原生入口/五个调度场景及diff）。主机 generator 已链接真实
+HDDumpLoadedImages 入口；其未加载拒绝/零dlopen、dyld预算、最终进度预算，以及 custom-RR
+目标类计数和嵌套 run loop 场景均已接入，但尚未编译执行。
 不得将静态检查写成设备崩溃已修复。还需对应 workflow 成功、deb/SHA-256、package-check.json、
 host-checks.txt，以及原设备小红书全映像/单映像、UI启动可交互、超时/取消/输出清理复验。
 
