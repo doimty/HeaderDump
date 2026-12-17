@@ -80,6 +80,12 @@ Mac 七类回归和设备验收仍未运行；没有新的构建 ID/产物证据
 已加入现有 Mac 入口，已导出搜索改为可取消后台过滤；均未编译/执行或上机。
 只记录源码/静态证据，构建、包检查和交互验收状态保持待补。
 
+截至 `036044b` 同范围全量静态复核再次通过（4 Python/4 shell/3 heredoc/4 plist、6 workflow
+脚本/3 artifacts、79 文案键及格式/引用、UIKit/字体、文档/README 链接和本批 diff）。
+协议方法重复/required 优先、系统目录刷新保留与生成头去除 Foundation umbrella 均已提交；
+真实 NSString/NSProxy 元数据输出和预导入 Foundation 的应用头检查已接入 Mac 入口，尚未执行。
+本机没有编译或运行 Mac/设备程序、没有 package verifier 结果，不据静态复核关闭这些验收项。
+
 ## 设备取证（待录入）
 
 保持目标设备 iPhone14,3、iOS15.1.1、Dopamine RootHide/TrollStore 环境，记录 RootHide 版本。
