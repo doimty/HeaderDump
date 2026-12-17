@@ -420,7 +420,10 @@ static BOOL HDRunFrontBoardJob(NSString *bundleID,NSDictionary *job,NSString *ru
         if(hdSignal){if(error)*error=HDError(128+hdSignal,@"Export interrupted.");return NO;}
         if(!HDPrepareFrontBoardJob(bundleID,job,runtime,json,error))return NO;
         if(hdSignal){if(error)*error=HDError(128+hdSignal,@"Export interrupted.");return NO;}
-        if(!HDLaunchAppViaFBS(bundleID,@{},&pid,error))return NO;
+        // Also ask dyld directly: apps with tweak injection disabled never see TweakInject,
+        // but FrontBoard debug environments can still carry DYLD_INSERT_LIBRARIES.
+        NSString *injected=[HDTweaksDirectory stringByAppendingPathComponent:[HDTweakName stringByAppendingString:@".dylib"]];
+        if(!HDLaunchAppViaFBS(bundleID,@{@"DYLD_INSERT_LIBRARIES":injected},&pid,error))return NO;
         NSString *container=nil,*base=nil;double end=HDClock()+30,exitedAt=0;BOOL finished=NO;
         for(;;){
             if(hdSignal)break;
@@ -436,7 +439,11 @@ static BOOL HDRunFrontBoardJob(NSString *bundleID,NSDictionary *job,NSString *ru
             struct timespec delay={.tv_sec=0,.tv_nsec=50000000};nanosleep(&delay,NULL);
         }
         if(pid>0){kill(pid,SIGKILL);pid=0;}
-        if(hdSignal || !finished){if(error)*error=HDError(hdSignal?128+hdSignal:124,hdSignal?@"Export interrupted.":@"FrontBoard-launched app did not finish");return NO;}
+        if(hdSignal || !finished){
+            BOOL started=base && [NSFileManager.defaultManager fileExistsAtPath:base];
+            NSString *message=hdSignal?@"Export interrupted.":(started?@"FrontBoard-launched app did not finish within 30 seconds.":[NSString stringWithFormat:@"HeaderDump runtime was not loaded into %@. Enable tweak injection for this app in your jailbreak manager, or use --mode ipsw.",bundleID]);
+            if(error)*error=HDError(hdSignal?128+hdSignal:124,message);return NO;
+        }
         // The unprivileged worker collects the container after this reply.
         ok=YES;
     }@finally{
