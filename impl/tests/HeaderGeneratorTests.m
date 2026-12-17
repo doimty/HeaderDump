@@ -82,6 +82,10 @@ typedef struct HDGeneratorObjectStorage { id __unsafe_unretained *items; } HDGen
 @property(nonatomic,assign) id __unsafe_unretained *objectStorage;
 @property(nonatomic,readonly,getter=return) NSInteger keywordValue;
 @property(class,nonatomic,readonly) NSInteger keywordValue;
+@property(nonatomic,readonly) Class initDynamicClass;
+@property(nonatomic,readonly,getter=__initDynamicClass) Class dynamicClass;
+- (Class)initDynamicClass __attribute__((objc_method_family(none)));
+- (Class)__initDynamicClass __attribute__((objc_method_family(none)));
 - (HDGeneratorPoint)move:(HDGeneratorPoint)point context:(void *)context;
 - (void)setCallback:(void (*)(NSInteger))callback;
 - (NSInteger)combine:(NSInteger)first :(NSInteger)second;
@@ -96,6 +100,7 @@ typedef struct HDGeneratorObjectStorage { id __unsafe_unretained *items; } HDGen
 + (void)perform:(void (^)(void))completion;
 @end
 @implementation HDGeneratorFixture
+@dynamic initDynamicClass, dynamicClass;
 - (NSString *)protocolTitle{return self.title;}
 - (NSInteger)requiredValue{return 7;}
 - (NSInteger)return{return 3;}
@@ -179,6 +184,7 @@ int main(int argc,const char *argv[]){
         categoryClassMethod=(const void *)method_getImplementation(class_getClassMethod(HDGeneratorFixture.class,@selector(initCategoryClass)));
         categoryOtherMethod=(const void *)method_getImplementation(class_getInstanceMethod(HDGeneratorFixture.class,@selector(hd_categoryOnlyMethod)));
         Check(categoryDefaultGetter && categoryCustomGetter && categoryClassMethod && categoryOtherMethod,@"Category regression uses real getter and unrelated method implementations");
+        Check(!class_getInstanceMethod(HDGeneratorFixture.class,@selector(initDynamicClass)) && !class_getInstanceMethod(HDGeneratorFixture.class,@selector(__initDynamicClass)),@"Dynamic property getter declarations have no runtime method implementations");
         // Runtime-registered metadata need not obey source language type rules.
         // These implementations are never invoked; inspect their encodings only.
         Check(class_addMethod(HDGeneratorFixture.class,sel_registerName("hd_invalidReturn"),(IMP)HDInvalidReturn,"[3i]@:"),@"Register an invalid array return encoding");
@@ -323,6 +329,12 @@ int main(int argc,const char *argv[]){
         }
         Check([primary containsString:@"// Merged property getter; category HeaderDumpGetterFixture recovered from an exported implementation symbol."],@"Relocated getters preserve category provenance");
         Check([categories containsString:@"@interface HDGeneratorFixture (HeaderDumpGetterFixture)"] && [categories containsString:@"- (long long)hd_categoryOnlyMethod;"] && [categories containsString:@"+ (Class)initCategoryClass;"] && ![primary containsString:@"+ (Class)initCategoryClass;"],@"Unrelated methods and a class method sharing an instance getter's selector remain in their category");
+        Check(PropertyCount(primary,@"initDynamicClass")==1 && PropertyCount(primary,@"dynamicClass")==1 && [primary containsString:@"Class initDynamicClass; // @dynamic"] && [primary containsString:@"getter=__initDynamicClass"],@"Dynamic properties retain both default/custom getter and property metadata");
+        for(NSString *getter in @[@"initDynamicClass",@"__initDynamicClass"]){
+            NSString *declaration=[NSString stringWithFormat:@"- (Class)%@ __attribute__((objc_method_family(none))) /* ARC method family unavailable */;",getter];
+            Check([primary containsString:declaration] && [classHeader componentsSeparatedByString:declaration].count==2,@"Class/init dynamic properties get one declarable annotated getter before the primary @end");
+        }
+        Check([primary containsString:@"// Getter declaration recovered from property metadata; no runtime method entry."],@"Property-only getter declarations explain their metadata source");
         NSString *deallocHeader=read(@"HDGeneratorDeallocMetadata-Protocol.h");
         Check([deallocHeader containsString:@"// Omitted under ARC (dealloc must return void): - (int)dealloc;"] && ![deallocHeader containsString:@"\n- (int)dealloc;"],@"Invalid instance dealloc result remains readable without becoming an illegal ARC declaration");
         Check([deallocHeader containsString:@"// Omitted under ARC (dealloc getter must return void): @property (nonatomic, readonly, assign) int dealloc; // @dynamic"] && [deallocHeader containsString:@"// Omitted under ARC (dealloc getter must return void): @property (nonatomic, readonly, getter=dealloc, assign) id hd_deallocGetter;"],@"Default and custom instance dealloc getters retain their property metadata only in comments, including dynamic metadata");
@@ -350,6 +362,7 @@ int main(int argc,const char *argv[]){
         Check([warnings containsString:@"Object storage pointer encoding omits ARC ownership"],@"Generated headers report unavailable storage ownership instead of implying it was recovered");
         Check([warnings containsString:@"Object array parameter encoding omits ARC ownership"],@"Generated method arrays report unavailable element ownership");
         Check([warnings containsString:@"Method initClass: returns Class with an init-family name"] && [warnings containsString:@"Method __initClass returns Class with an init-family name"],@"Unavailable init-family attributes are reported with their selectors");
+        Check([warnings containsString:@"Property getter initDynamicClass returns Class with an init-family name and has no runtime method entry"] && [warnings containsString:@"Property getter __initDynamicClass returns Class with an init-family name and has no runtime method entry"],@"Property-only ARC fallbacks report each missing runtime getter");
         Check([warnings containsString:@"Method selector 'hd-badSelector' has an unrepresentable identifier"] && [warnings containsString:@"Method selector 'hd_missingColon:tail' cannot be represented"] && [warnings containsString:@"exceeds the 256-argument limit"],@"Skipped invalid or oversized selectors report a concrete reason");
         Check(![classHeader containsString:@"hd-badSelector"] && ![classHeader containsString:@"hd_missingColon:tail"] && ![classHeader containsString:@"x:(id)arg1"],@"Invalid selectors do not become broken declarations");
         Check([warnings containsString:@"Property hd_missingType has no type encoding"] && [warnings containsString:@"Property hd_invalidAccessors has an invalid getter"] && [warnings containsString:@"Property hd_invalidAccessors has an invalid setter"],@"Missing type and invalid accessor metadata are reported instead of silently discarded");

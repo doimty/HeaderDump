@@ -26,6 +26,7 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 | 异常 dealloc 返回值与属性隐式 getter | 原 Mac generator fixture 动态协议、生成头 clang 入口 | 精确无参数实例 dealloc 的非 void 结果留在原签名注释和具体 warning；默认/自定义 dealloc 实例属性也保留属性及 dynamic 注释，不能隐式发布非法 getter；正常 void、类方法/类属性、__dealloc 和 dealloc: 继续声明，头文件 ARC 检查通过 | 用例已写，待 CI |
 | 对象数组方法参数 ownership | 原 Mac decoder fixture、generator 真实对象数组方法及既有生成头 clang 入口 | 直接/嵌套/Class/命名对象数组参数保留 bounds，带 ownership 注释回退和独立 warning，ARC 声明检查通过；非对象参数和普通对象 ivar 数组不引入无关限定 | 用例已写，待 CI |
 | 合并属性与 category getter 声明顺序 | 原 Mac generator fixture 的真实 category，host-only dladdr seam 固定四个真实 IMP 的符号归属，沿原 clang -Werror gate | 默认/自定义 Class/init getter 的 none 标注在主接口 @end 前且仅出现一次，category 来源保留注释；实例 getter 不吸收同名类方法或普通 category 方法；生成头 ARC 检查通过 | 用例已写，待 CI |
+| 只有 @dynamic 属性的 Class/init getter | 原 Mac generator fixture 的真实 @dynamic 属性及声明无实现的默认/自定义 getter，沿原 clang -Werror gate | 确认 runtime 没有方法条目；属性动态信息保留，必要 getter 声明仅补一次、在主接口 @end 前且有 none/来源注释/具体 warning；已有方法与类方法不被代替 | 用例已写，待 CI |
 | 生成头文件写入失败 | 原 Mac generator fixture，在输出空目录检查后分别注入类头/公共类型头的目录碰撞 | 两个生产写入出口均返回 HeaderDump/74，诊断含具体文件名与 Foundation 原因，输出目录及已有文件保留；成功声明仍通过原 clang gate | 用例已写，待 CI |
 | 注入失败标记退出码 | runtime summary 的 errorCode、直接 spawn 失败详情/FBS 完成读取、原 Mac JSON fixture 写盘/读取记录 | token 与双方失败状态验证后保留合法退出码和中文诊断，旧版/布尔/零/小数/非数值/越界回退 70；异常成功标记和清单不能覆盖状态，runtime 失败仍 fatal、不成为扩展启动跳过 | 用例已写，待 CI/设备 |
 | UI 取消通道读取失败 | 原 Mac supervisor fixture 独立进程模式，真实 socket/dispatch read source + Mac 专用 recv 边界注入 | byte/EOF/持续连接错误触发 143；EINTR 重试和暂时 EAGAIN 后仍收到停止请求，永久错误不继续任务或忙等，source 释放 descriptor | 用例已写，待 CI/设备 |

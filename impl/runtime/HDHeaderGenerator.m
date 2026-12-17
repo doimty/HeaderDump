@@ -25,7 +25,12 @@ static BOOL HDWriteGeneratedHeader(NSString *text,NSString *file,NSString *direc
     if(error)*error=HDError(74,[NSString stringWithFormat:@"Cannot write header %@: %@",file,failure.localizedDescription?:@"Write failed."]);
     return NO;
 }
-static NSString *HDProperty(objc_property_t property,HDTypeDecoder *decoder,BOOL classProperty,NSMutableSet<NSString *> *seen,NSString *owner,NSMutableSet<NSString *> *getters) {
+static BOOL HDNeedsInitFamilyFallback(NSString *selector,HDType *result,BOOL instance) {
+    if(!instance || !result.objectType || (![result.base isEqualToString:@"Class"] && ![result.base isEqualToString:@"const Class"]))return NO;
+    const char *name=selector.UTF8String;while(*name=='_')name++;
+    return strncmp(name,"init",4)==0 && !(name[4]>='a' && name[4]<='z');
+}
+static NSString *HDProperty(objc_property_t property,HDTypeDecoder *decoder,BOOL classProperty,NSMutableSet<NSString *> *seen,NSString *owner,NSMutableDictionary<NSString *,NSString *> *getters) {
     NSString *name=HDString(property_getName(property));
     if(!HDDeclarationIdentifier(name)){[decoder warn:[NSString stringWithFormat:@"Property name '%@' is not a declaration identifier; skipped.",HDComment(name)]];return @"";}
     // Categories merge their property tables into the class without removing
@@ -95,7 +100,7 @@ static NSString *HDProperty(objc_property_t property,HDTypeDecoder *decoder,BOOL
         [decoder warn:[NSString stringWithFormat:@"Property %@ uses instance getter dealloc; ARC requires void, so its declaration was retained only in a comment.",name]];
         return [@"// Omitted under ARC (dealloc getter must return void): " stringByAppendingString:line];
     }
-    [getters addObject:getter];
+    if(getters)getters[getter]=HDNeedsInitFamilyFallback(getter,type,!classProperty)?[NSString stringWithFormat:@"- (%@)%@ __attribute__((objc_method_family(none))) /* ARC method family unavailable */;\n",type.abstractType,getter]:@"";
     return line;
 }
 static NSString *HDMethod(SEL sel,const char *encoding,Method method,BOOL instance,HDTypeDecoder *decoder) {
@@ -132,12 +137,9 @@ static NSString *HDMethod(SEL sel,const char *encoding,Method method,BOOL instan
     // lowercase letter. Class is an object pointer, but never a legal init
     // result; source may explicitly use objc_method_family(none), which runtime
     // metadata does not retain. Keep this representable signature declarable.
-    if(instance && result.objectType && ([result.base isEqualToString:@"Class"] || [result.base isEqualToString:@"const Class"])){
-        const char *name=selector.UTF8String;while(*name=='_')name++;
-        if(strncmp(name,"init",4)==0 && !(name[4]>='a' && name[4]<='z')){
-            [line appendString:@" __attribute__((objc_method_family(none))) /* ARC method family unavailable */"];
-            [decoder warn:[NSString stringWithFormat:@"Method %@ returns Class with an init-family name; used objc_method_family(none).",selector]];
-        }
+    if(HDNeedsInitFamilyFallback(selector,result,instance)){
+        [line appendString:@" __attribute__((objc_method_family(none))) /* ARC method family unavailable */"];
+        [decoder warn:[NSString stringWithFormat:@"Method %@ returns Class with an init-family name; used objc_method_family(none).",selector]];
     }
     [line appendString:@";\n"];return line;
 }
@@ -274,7 +276,7 @@ static NSString *HDClassHeader(Class cls,HDTypeDecoder *decoder,NSMutableDiction
         [out appendFormat:@"    %@; // offset %td\n",[type declaration:ivar],ivar_getOffset(ivars[i])];
     }
     if(ivars && count)[out appendString:@"}\n"];free(ivars);
-    NSArray<NSMutableSet<NSString *> *> *propertyGetters=@[[NSMutableSet set],[NSMutableSet set]];
+    NSArray<NSMutableDictionary<NSString *,NSString *> *> *propertyGetters=@[[NSMutableDictionary dictionary],[NSMutableDictionary dictionary]];
     for(unsigned metaclass=0;metaclass<2;metaclass++){
         objc_property_t *properties=class_copyPropertyList(metaclass?object_getClass(cls):cls,&count);
         if(count>65536)[decoder warn:[NSString stringWithFormat:@"Class %@ has more than 65536 properties in a section; remaining properties were omitted.",name]];
@@ -293,11 +295,21 @@ static NSString *HDClassHeader(Class cls,HDTypeDecoder *decoder,NSMutableDiction
             // At the primary @end Clang creates property getters that are not
             // declared in that same container. Keep an existing getter here so
             // its recovered ARC attributes apply before any later categories.
-            if(category && [propertyGetters[metaclass] containsObject:selector])
+            if(category && propertyGetters[metaclass][selector]!=nil)
                 [out appendFormat:@"// Merged property getter; category %@ recovered from an exported implementation symbol.\n%@",category,line];
             else if(category){if(!categories[category])categories[category]=[NSMutableArray array];[categories[category] addObject:line];}
             else [out appendString:line];
         }free(methods);
+        // A @dynamic property can have an explicit source getter declaration
+        // with no runtime implementation. Do not let ARC invent an init-family
+        // Class result when the attribute that made the source legal is absent.
+        for(NSString *getter in [propertyGetters[metaclass].allKeys sortedArrayUsingSelector:@selector(compare:)]){
+            NSString *fallback=propertyGetters[metaclass][getter];
+            if(fallback.length && ![seen containsObject:getter]){
+                [out appendFormat:@"// Getter declaration recovered from property metadata; no runtime method entry.\n%@",fallback];
+                [decoder warn:[NSString stringWithFormat:@"Property getter %@ returns Class with an init-family name and has no runtime method entry; used objc_method_family(none).",getter]];
+            }
+        }
     }
     [out appendString:@"@end\n"];
     for(NSString *category in [categories.allKeys sortedArrayUsingSelector:@selector(compare:)]){
