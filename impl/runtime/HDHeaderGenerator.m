@@ -331,7 +331,19 @@ static NSString *HDClassHeader(Class cls,HDTypeDecoder *decoder,NSMutableDiction
         objc_property_t *properties=class_copyPropertyList(metaclass?object_getClass(cls):cls,&count);
         if(count>65536)[decoder warn:[NSString stringWithFormat:@"Class %@ has more than 65536 properties in a section; remaining properties were omitted.",name]];
         NSMutableSet *seen=[NSMutableSet set];NSString *owner=[@"Class " stringByAppendingString:name];
-        for(unsigned i=0;properties && i<MIN(count,65536u);i++)[out appendString:HDProperty(properties[i],decoder,metaclass,seen,owner,propertyGetters[metaclass])];free(properties);
+        Protocol *rootProtocol=objc_getProtocol("NSObject");
+        BOOL adoptsRoot=NO;
+        for(Class walk=cls;rootProtocol && walk && !adoptsRoot;walk=class_getSuperclass(walk))adoptsRoot=class_conformsToProtocol(walk,rootProtocol);
+        for(unsigned i=0;properties && i<MIN(count,65536u);i++){
+            // Runtime encodings cannot tell NSUInteger (unsigned long) from unsigned
+            // long long. Redeclaring <NSObject>'s hash/description/... from metadata
+            // can contradict the SDK's protocol type under -Werror, and adds nothing.
+            const char *propertyName=property_getName(properties[i]);
+            if(!metaclass && adoptsRoot && propertyName && protocol_getProperty(rootProtocol,propertyName,YES,YES)){
+                [out appendFormat:@"// Property %@ is declared by <NSObject>; runtime redeclaration omitted.\n",HDComment(@(propertyName))];continue;
+            }
+            [out appendString:HDProperty(properties[i],decoder,metaclass,seen,owner,propertyGetters[metaclass])];
+        }free(properties);
     }
     NSMutableDictionary<NSString *,NSMutableArray<NSString *> *> *categories=[NSMutableDictionary dictionary];
     for(unsigned metaclass=0;metaclass<2;metaclass++){

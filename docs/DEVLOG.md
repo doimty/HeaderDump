@@ -1,5 +1,6 @@
 # DEVLOG
 ## 接续检查点（2026-12-17 CST，继续模块静态审计，构建/设备验收待补）
+- Codemagic `6b23ab52`（bdc19d0）：HDGeneratorFixture.h 已能通过 -Werror；真 Foundation NSString 生成头报 hash 属性 unsigned long long 与 <NSObject> 的 NSUInteger 不兼容（运行时编码 Q 区分不了 long/long long）。修复：遵循 <NSObject> 的类不再重声明该协议已有的属性（hash/description/debugDescription/superclass），留注释。
 - Codemagic `6b23aa64`（ff4a3a6）：生成头 clang -Werror 报 title/delegate 属性类型与 setter 不符——运行时 setter 编码 v@:@ 丢了类名，生成 `- (void)renameTitle:(id)` 与 `@property NSString *title` 冲突。修复：类与协议头里，可写对象属性的 setter 由 @property 声明，不再单独输出方法行。检查脚本失败时会打印生成的 HDGeneratorFixture.h。
 - Codemagic `6b23a8ab`（fcbcd7a）：打印生成头确认生成器输出正确；Header generator 唯一失败是测试越界判断——最后一个补出的 getter 紧贴 `\n@end`，`NSMaxRange<initEnd` 应为 `<=`。已修测试，失败时仍打印协议头。
 - Codemagic `6b23a57b`（05ed63a）：decoder、inspector 通过；ZIP writer 3 项失败。原因同上：NSDirectoryEnumerator 返回 /private/var 规范路径，根目录前缀未规范化，任何含文件的目录都报“unexpected path”（iOS 的 /var/mobile 同样会中）。修复：HDWriteZipForDirectory 在拒绝末级符号链接之后对根目录 realpath。待复验。
