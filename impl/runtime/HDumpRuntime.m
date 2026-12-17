@@ -70,6 +70,9 @@ static NSArray<NSDictionary *> *HDDumpRequestedImages(NSArray<NSDictionary *> *r
             [results addObject:summary];if(progress)progress(results.count,requests.count,path.lastPathComponent);
         }
     }
+    // The final progress callback can write to disk after the generator's last
+    // checkpoint. Keep that I/O inside the same cooperative session budget.
+    if(shouldContinue && !shouldContinue()){if(error)*error=HDError(124,@"Injected metadata export exceeded its time budget; retry with --image.");return nil;}
     return results;
 }
 NSArray<NSDictionary *> *HDDumpImages(NSArray<NSDictionary *> *requests,HDProgress progress,NSError **error) {

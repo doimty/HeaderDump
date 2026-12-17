@@ -26,7 +26,7 @@ env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
   -include "$impl/tests/host/GeneratorOverrides.h" \
   -I"$impl/cli" -I"$impl/runtime" \
   "$impl/tests/HeaderGeneratorTests.m" "$impl/runtime/HDHeaderGenerator.m" \
-  "$impl/runtime/HDTypeDecoder.m" -framework Foundation -o "$work/check-generator"
+  "$impl/runtime/HDTypeDecoder.m" "$impl/runtime/HDumpRuntime.m" -framework Foundation -o "$work/check-generator"
 "$work/check-generator" "$work/header-fixtures"
 env -u SDKROOT "$compiler" -isysroot "$sdk" -x objective-c-header -fobjc-arc -fblocks \
   -fsyntax-only -Werror "$work/header-fixtures/HDGeneratorFixture.h" \

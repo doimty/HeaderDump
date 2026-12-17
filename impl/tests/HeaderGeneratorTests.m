@@ -1,7 +1,9 @@
 #undef objc_copyClassNamesForImage
 #undef dladdr
+#undef dlopen
 #import <Foundation/Foundation.h>
 #import "HDHeaderGenerator.h"
+#import "HDumpRuntime.h"
 #import "HDumpFiles.h"
 #import <objc/runtime.h>
 #include <mach-o/dyld.h>
@@ -16,6 +18,8 @@ uid_t HDTestGetUID(void){return HD_MOBILE_UID;}
 uid_t HDTestGetEUID(void){return HD_MOBILE_UID;}
 gid_t HDTestGetGID(void){return HD_MOBILE_GID;}
 gid_t HDTestGetEGID(void){return HD_MOBILE_GID;}
+static NSUInteger runtimeLoadAttempts;
+void *HDTestDlopen(const char *path,int mode){runtimeLoadAttempts++;return dlopen(path,mode);}
 // Filter only the image inventory for two focused SDK export fixtures. The
 // production generator still reads all class/method/property/protocol metadata
 // from the real SDK runtime; its normal executable inventory remains unchanged.
@@ -33,6 +37,8 @@ const char **HDTestCopyClassNamesForImage(const char *image,unsigned int *count)
 // metadata decoding and all emitted declarations use the production code.
 NSError *HDError(NSInteger code,NSString *message){return [NSError errorWithDomain:@"HeaderDump" code:code userInfo:@{NSLocalizedDescriptionKey:message}];}
 NSString *HDSafeName(NSString *name){return name;}
+NSString *HDHostPath(NSString *path){return path;}
+NSString *HDRealPath(NSString *path){char *resolved=realpath(path.fileSystemRepresentation,NULL);NSString *result=resolved?@(resolved):path;free(resolved);return result;}
 static NSString *writeFailureLeaf;
 BOOL HDPrepareOutputDirectory(NSString *path,NSError **error){
     if(![NSFileManager.defaultManager createDirectoryAtPath:path withIntermediateDirectories:NO attributes:nil error:error])return NO;
@@ -514,6 +520,17 @@ int main(int argc,const char *argv[]){
         },&error);
         Check(!lateExpired && error.code==124 && finalWriteObserved && [NSData dataWithContentsOfFile:finalHeader].length>0,@"Budget expiration during the final write cannot return a successful manifest; emitted headers remain available");
         Check([NSFileManager.defaultManager contentsOfDirectoryAtPath:cancelledRoot error:nil].count==0,@"An early metadata timeout does not publish a partial header set");
+        NSString *missingRoot=[root stringByAppendingString:@"-UnloadedImage"];error=nil;
+        NSArray *unloaded=HDDumpLoadedImages(@[@{@"path":@"/fixture/HeaderDumpNotLoaded.dylib",@"output":missingRoot}],nil,^BOOL{return YES;},&error);
+        Check(!unloaded && error.code==69 && [error.localizedDescription containsString:@"not loaded"] && [error.localizedDescription containsString:@"ipsw"] && runtimeLoadAttempts==0 && ![NSFileManager.defaultManager fileExistsAtPath:missingRoot],@"An injected image that is not loaded fails clearly without dlopen, target initializers or an output directory");
+        NSString *progressRoot=[root stringByAppendingString:@"-ProgressExpired"];error=nil;
+        __block BOOL progressExpired=NO;
+        __block NSUInteger progressCalls=0;
+        NSArray *progressResult=HDDumpLoadedImages(@[@{@"path":image,@"output":progressRoot}],^(NSUInteger done,NSUInteger total,NSString *item){
+            (void)item;progressCalls++;if(done==total)progressExpired=YES;
+        },^BOOL{return !progressExpired;},&error);
+        NSString *progressHeader=[progressRoot stringByAppendingPathComponent:[image.lastPathComponent stringByAppendingString:@"-Structs.h"]];
+        Check(!progressResult && error.code==124 && progressCalls==2 && [NSData dataWithContentsOfFile:progressHeader].length>0 && runtimeLoadAttempts==0,@"The loaded-image path uses real generation without dlopen and rejects an expired final progress callback instead of publishing success");
         for(NSString *suffix in @[@"String",@"Proxy"]){
             NSString *sdkImage=[@"/fixture/Foundation" stringByAppendingString:suffix];
             NSString *destination=[root stringByAppendingString:[@"-Foundation" stringByAppendingString:suffix]];error=nil;
