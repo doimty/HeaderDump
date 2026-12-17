@@ -85,7 +85,10 @@ typedef union HDGeneratorObjectUnion {
 @end
 // Never message this class. Merely discovering and exporting its metadata must
 // not send retain/class/description or cause its application-defined initializer.
-static NSUInteger metadataInitializations;
+static NSUInteger metadataInitializations,metadataRetains;
+// Install through the runtime below: ARC source cannot implement +retain. The
+// raw C signature deliberately avoids ARC retaining its immortal Class argument.
+static void *HDMetadataRetain(void *object,SEL selector){(void)selector;metadataRetains++;return object;}
 @interface HDGeneratorUninitialized : NSObject
 - (int)uninitializedValue;
 @end
@@ -240,6 +243,8 @@ int main(int argc,const char *argv[]){
         NSString *root=@(argv[1]);NSError *error=nil;
         // Keep class/protocol metadata live before asking for the executable's image.
         Check([HDGeneratorFixture totalCount]==1 && @protocol(HDGeneratorChild)!=nil,@"Register fixture metadata");
+        Class __unsafe_unretained metadataClass=objc_lookUpClass("HDGeneratorUninitialized");
+        Check(metadataClass && class_addMethod(object_getClass(metadataClass),sel_registerName("retain"),(IMP)HDMetadataRetain,"@@:"),@"Register a custom-RR target without messaging or initializing it");
         categoryDefaultGetter=(const void *)method_getImplementation(class_getInstanceMethod(HDGeneratorFixture.class,@selector(initCategoryClass)));
         categoryCustomGetter=(const void *)method_getImplementation(class_getInstanceMethod(HDGeneratorFixture.class,@selector(__initCategoryClass)));
         categoryClassMethod=(const void *)method_getImplementation(class_getClassMethod(HDGeneratorFixture.class,@selector(initCategoryClass)));
@@ -366,7 +371,7 @@ int main(int argc,const char *argv[]){
         NSString *image=@(_dyld_get_image_name(0));
         Check(metadataInitializations==0,@"The metadata-only class has not been initialized before generation");
         NSDictionary *summary=HDGenerateHeaders(image,root,&error);
-        Check(metadataInitializations==0,@"Exporting class inventory and declarations never triggers the target's +initialize");
+        Check(metadataInitializations==0 && metadataRetains==0,@"Exporting class inventory and declarations never triggers the target's +initialize or custom +retain");
         Check(summary!=nil,error.localizedDescription?:@"Generate fixture headers");
         if(!summary)return 1;
         NSArray *files=summary[@"files"];
@@ -553,6 +558,7 @@ int main(int argc,const char *argv[]){
             Check(!failed && [error.domain isEqualToString:@"HeaderDump"] && error.code==74 && [error.localizedDescription hasPrefix:prefix] && error.localizedDescription.length>prefix.length,@"Class and shared-type header write failures use I/O exit code 74 with their filename and filesystem diagnostic");
             Check([NSData dataWithContentsOfFile:[destination stringByAppendingPathComponent:@"HDGeneratorBase.h"]].length>0,@"Header write failure retains previously generated headers for inspection");
         }
+        Check(metadataInitializations==0 && metadataRetains==0,@"Repeated, loaded-image, external-category and failed exports never message the custom-RR target");
         fprintf(stderr,"Header generator: %s (%lu failures)\n",failures?"FAILED":"passed",(unsigned long)failures);
         return failures?1:0;
     }
