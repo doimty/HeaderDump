@@ -77,6 +77,11 @@ only overview roots that have not been created yet are treated as absent normall
 Deleting the currently opened directory returns to its parent only while that page
 is still visible and at the top of its navigation stack. A removal finishing after
 opening a child or switching tabs never pops a later page; file lists still refresh.
+Deletion failures retain the filename and filesystem explanation in that page's
+empty state/footer, including after navigation, another presentation or a later
+successful scan. A new confirmed deletion clears the earlier operation error.
+A failed recursive deletion triggers a new scan to show any partial removal;
+only a visible top page without another presentation also shows an alert.
 Export-folder searches use the same cancellable background filtering and revision
 checks as app/system catalogs. A large header directory is not compared on the UI
 thread; clearing a query restores the current scan immediately, and results from

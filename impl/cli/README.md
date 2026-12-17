@@ -126,6 +126,9 @@ the supervisor kills its process group and reports code 71 instead of waiting in
 An interrupted poll retries. Other poll errors terminate and reap the worker,
 close IPC and report code 71 with the system explanation; a worker that ignores
 SIGTERM cannot leave an export spinning without an active metadata deadline.
+Worker-side injection and finalization reply waits also retry EINTR. A permanent
+poll failure returns 71 with its system cause, while the injection response
+deadline retains 124 and cancellation keeps its signal-based status.
 If a Foundation/private-service exception escapes a job, the supervisor terminates
 and reaps its output worker, closes IPC and returns 70. FrontBoard's inner finally
 still removes its injection state before that outer cleanup.

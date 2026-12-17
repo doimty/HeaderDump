@@ -141,6 +141,12 @@ README 链接与本批 diff）。新增生成头 I/O、文件分享类型检查�
 supervisor/JSON fixture 未编译执行，UI/加载/注入未上机；CI NSString 修复仍待对应新提交
 的实际 clang 日志。没有将这些静态检查写成构建、deb/包检查或设备验收通过。
 
+截至 `a3a5a9c` 同范围全量静态检查通过，双语键增至 80 个；新增 category getter
+主接口顺序、缺少 runtime 方法的 Class/init 属性 getter、worker 回复 poll 错误与后台
+删除失败状态均已逐模块提交/推送。Mac generator/supervisor 回归沿原 clang/执行入口，
+本机未编译运行；删除状态未上机。此次只取得源码/静态证据，没有新的 Codemagic
+build ID、deb、package-check 或设备结果，不据此关闭原 CI 失败和待验收项。
+
 ## 设备取证（待录入）
 
 保持目标设备 iPhone14,3、iOS15.1.1、Dopamine RootHide/TrollStore 环境，记录 RootHide 版本。
