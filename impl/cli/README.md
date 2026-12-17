@@ -176,6 +176,10 @@ Bounded `WARN` lines surface metadata limitations to the UI. Each image retains
 the first 256 distinct warnings and a suppression marker in summary.json; repeated
 limitations do not consume slots that could hold a later different error.
 Class/protocol headers import their adopted protocol files.
+Failed writes of class/protocol/category headers or the shared decoded-type header
+return HeaderDump I/O code 74 with the filename and Foundation explanation. Already
+generated headers remain available; Cocoa filesystem error numbers are not CLI
+exit codes.
 The shared decoded-type header imports objc/objc.h and forward-declares NSZone's
 known opaque typedef, without importing the entire Foundation umbrella. A dumped
 Foundation class such as NSString or NSProxy must not be predefined by that

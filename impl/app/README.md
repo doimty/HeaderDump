@@ -51,7 +51,11 @@ the exact declared filename as a candidate, including its original extension.
 Every export gets a unique directory and requests `--zip`. Sharing a directory creates
 a fresh Foundation coordinated `.forUploading` archive so later edits/deletions are
 reflected; a sibling ZIP is never assumed to still match the directory. A ZIP row
-shares that saved snapshot directly. The
+shares that saved snapshot directly. Every file-share entry checks the current
+final component with lstat before presenting the system sheet. A missing file
+reports its filesystem error; links, directories and special files are rejected,
+including when a preview failed or an item changed after scanning. This check does
+not freeze a file while the system later reads it. The
 Exported tab remembers earlier output locations. Active output cannot be deleted or
 shared until its job finishes, including the CLI's sibling `ZIP.UUID.tmp` while the
 archive is being written. A failed export leaves its files available for inspection.
