@@ -31,7 +31,10 @@ static NSString *HDProperty(objc_property_t property,HDTypeDecoder *decoder,BOOL
     if(classProperty)[flags addObject:@"class"];
     for(unsigned i=0;attrs && i<MIN(count,256u);i++){
         NSString *key=HDString(attrs[i].name),*value=HDString(attrs[i].value);
-        if([key isEqualToString:@"T"]){type=[decoder decode:attrs[i].value];hasType=YES;}
+        if([key isEqualToString:@"T"]){
+            if(hasType)[decoder warn:[NSString stringWithFormat:@"Property %@ has duplicate type attributes; kept its first encoding.",name]];
+            else{type=[decoder decode:attrs[i].value];hasType=YES;}
+        }
         else if([key isEqualToString:@"R"])[flags addObject:@"readonly"];
         else if([key isEqualToString:@"C"])[flags addObject:@"copy"];
         else if([key isEqualToString:@"&"])[flags addObject:@"strong"];

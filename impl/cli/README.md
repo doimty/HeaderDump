@@ -191,6 +191,9 @@ Available optional getter/setter method descriptions are emitted under @optional
 property attributes cannot be reconstructed from those method signatures alone.
 Missing property type metadata, invalid custom accessors and an exceeded attribute
 limit produce warnings alongside declarable fallbacks, rather than silent omissions.
+Repeated type attributes keep the first encoding, matching libobjc's attribute
+lookup, with a property-specific warning. An invalid first type retains its
+annotated fallback instead of silently adopting a later conflicting type.
 Repeated custom getter/setter attributes retain only the first valid accessor of
 each kind and report duplicates. libobjc looks up the first matching key, whereas
 Clang's property parser replaces earlier getter/setter names; emitting each key

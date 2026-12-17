@@ -153,6 +153,12 @@ int main(int argc,const char *argv[]){
         Check(class_addProperty(HDGeneratorFixture.class,"hd_invalidVoidProperty",invalidProperty,2),@"Register an invalid qualified void property encoding");
         objc_property_attribute_t missingType[]={{"N",""}};
         Check(class_addProperty(HDGeneratorFixture.class,"hd_missingType",missingType,1),@"Register a property without type metadata");
+        objc_property_attribute_t duplicateTypes[]={{"T","i"},{"T","d"},{"N",""}};
+        Check(class_addProperty(HDGeneratorFixture.class,"hd_duplicateTypes",duplicateTypes,3),@"Register conflicting property type attributes");
+        char *firstType=property_copyAttributeValue(class_getProperty(HDGeneratorFixture.class,"hd_duplicateTypes"),"T");
+        Check(firstType && strcmp(firstType,"i")==0,@"Runtime type lookup retains the first encoding");free(firstType);
+        objc_property_attribute_t invalidFirstType[]={{"T","rv"},{"T","i"},{"N",""}};
+        Check(class_addProperty(HDGeneratorFixture.class,"hd_invalidFirstType",invalidFirstType,3),@"Register an invalid first type before a conflicting valid type");
         objc_property_attribute_t invalidAccessors[]={{"T","i"},{"N",""},{"G","bad:getter"},{"S","bad:setter:"}};
         Check(class_addProperty(HDGeneratorFixture.class,"hd_invalidAccessors",invalidAccessors,4),@"Register invalid custom property accessors");
         objc_property_attribute_t keywordProperty[]={{"T","i"},{"N",""}};
@@ -238,10 +244,12 @@ int main(int argc,const char *argv[]){
         Check([classHeader containsString:@"- (Class)initClass:(long long)arg1 __attribute__((objc_method_family(none))) /* ARC method family unavailable */;"] && [classHeader containsString:@"- (Class)__initClass __attribute__((objc_method_family(none))) /* ARC method family unavailable */;"],@"Class-returning init names retain a declarable ARC family fallback even after leading underscores");
         Check([classHeader containsString:@"- (Class)initializeFixture;"] && [classHeader containsString:@"+ (Class)initClass;"],@"Lowercase init continuations and class methods do not acquire an instance-init fallback");
         Check([classHeader containsString:@"void * /* unknown */ hd_invalidVoidProperty;"],@"Qualified void property uses a declarable pointer fallback");
+        Check([classHeader containsString:@"int hd_duplicateTypes;"] && ![classHeader containsString:@"double hd_duplicateTypes;"] && [classHeader containsString:@"void * /* unknown */ hd_invalidFirstType;"],@"Duplicate type attributes match the first runtime encoding and preserve its annotated fallback when invalid");
         Check([classHeader containsString:@"void * /* unknown */ hd_missingType;"] && [classHeader containsString:@"int hd_invalidAccessors;"] && ![classHeader containsString:@"getter=bad"] && ![classHeader containsString:@"setter=bad"],@"Invalid property metadata keeps a declarable type and default accessor fallback");
         Check([classHeader containsString:@"getter=hd_firstGetter"] && [classHeader containsString:@"setter=hd_firstSetter:"] && ![classHeader containsString:@"hd_secondGetter"] && ![classHeader containsString:@"hd_secondSetter"],@"Repeated accessor attributes cannot create multiple conflicting getter or setter declarations");
         Check([classHeader containsString:@"getter=hd_recoveredGetter"] && [classHeader containsString:@"setter=hd_recoveredSetter:"],@"Malformed accessor metadata does not hide a later valid accessor");
         NSString *warnings=[summary[@"warnings"] componentsJoinedByString:@"\n"];
+        Check([warnings containsString:@"Property hd_duplicateTypes has duplicate type attributes"] && [warnings containsString:@"Property hd_invalidFirstType has duplicate type attributes"],@"Conflicting type metadata reports the affected properties");
         Check([warnings containsString:@"Class HDGeneratorFixture has duplicate instance property title"] && [warnings containsString:@"Class HDGeneratorFixture has duplicate class property totalCount"],@"Category property deduplication reports the affected class and scope");
         Check([warnings containsString:@"Protocol HDGeneratorDuplicateProperties has duplicate instance property duplicateValue"] && [warnings containsString:@"Protocol HDGeneratorDuplicateProperties has duplicate class property duplicateValue"],@"Protocol property deduplication reports the affected protocol and scope");
         Check([warnings containsString:@"Protocol HDGeneratorDuplicateMethods has duplicate instance method hd_duplicateMethod"] && [warnings containsString:@"Protocol HDGeneratorDuplicateMethods has duplicate class method hd_duplicateMethod"] && [warnings containsString:@"duplicate instance method hd_optionalMethod"] && [warnings containsString:@"duplicate class method hd_optionalMethod"],@"Duplicate protocol method diagnostics identify each selector and scope");
