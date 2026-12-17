@@ -152,6 +152,13 @@ supervisor/JSON fixture 未编译执行，UI/加载/注入未上机；CI NSStrin
 本机未编译运行；删除状态未上机。此次只取得源码/静态证据，没有新的 Codemagic
 build ID、deb、package-check 或设备结果，不据此关闭原 CI 失败和待验收项。
 
+截至 `b3fa5bb` 同范围全量静态检查再次通过（4 Python/4 shell/3 heredoc/4 plist、workflow
+6 段脚本/指定工具链/两个分支/3 artifacts、80 双语键/格式/68 字面量引用、UIKit/字体、
+8 Markdown/README 链接和本批 diff）。输出目录/静态准备/FrontBoard 临时文件错误分类、
+union ownership 与聚合对象/字段引号边界已逐模块推送。新增真实 struct/union 元数据
+及 decoder 边界用例沿原 clang gates，均未编译执行；没有新构建或设备证据，原 CI
+NSString fixture 修复与这些增量继续待实际 Mac 日志，不据静态通过关闭验收项。
+
 ## 设备取证（待录入）
 
 保持目标设备 iPhone14,3、iOS15.1.1、Dopamine RootHide/TrollStore 环境，记录 RootHide 版本。
