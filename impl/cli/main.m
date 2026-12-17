@@ -172,7 +172,9 @@ static int HDDumpWorker(NSString *mode,NSString *target,NSString *output,NSMutab
     }else if(jobs.count){
         for(NSUInteger i=0;i<jobs.count;i++){
             NSDictionary *job=jobs[i];
-            if(![NSFileManager.defaultManager createDirectoryAtPath:HDHostPath(job[@"session"]) withIntermediateDirectories:NO attributes:@{NSFilePosixPermissions:@0700} error:&error])return HDFail(error);
+            NSString *session=HDHostPath(job[@"session"]);NSError *failure=nil;
+            if(![NSFileManager.defaultManager createDirectoryAtPath:session withIntermediateDirectories:NO attributes:@{NSFilePosixPermissions:@0700} error:&failure])
+                return HDFail(HDError(73,[NSString stringWithFormat:@"Cannot create runtime session directory %@: %@",session,failure.localizedDescription?:@"Creation failed."]));
             HDSetProgress([job[@"base"] unsignedIntegerValue],requests.count,[job[@"executable"] lastPathComponent]);
             BOOL launched=HDRequestInjectedJob(channel,i,job,&error);
             NSError *collectionError=nil;

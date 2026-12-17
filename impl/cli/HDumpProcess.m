@@ -309,7 +309,10 @@ BOOL HDCollectContainerOutput(NSDictionary *job,NSError **error){
     }
     if(sourceSession>=0)close(sourceSession);if(targetSession>=0)close(targetSession);
     if(destination>=0)close(destination);close(source);
-    if(ok)ok=[NSFileManager.defaultManager removeItemAtPath:base error:error];
+    if(ok){
+        NSError *failure=nil;ok=[NSFileManager.defaultManager removeItemAtPath:base error:&failure];
+        if(!ok && error)*error=HDError(74,[NSString stringWithFormat:@"Cannot remove collected runtime container directory %@: %@",base,failure.localizedDescription?:@"Removal failed."]);
+    }
     return ok;
 }
 // The supervisor sees the real root filesystem; tweak and request paths live under jbroot.

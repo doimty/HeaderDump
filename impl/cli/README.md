@@ -104,6 +104,10 @@ existing archives are never overwritten. Partial output is retained on failure.
 Creating an output directory fails with 73, and reading that directory fails with
 74; both diagnostics retain the path and Foundation explanation. Cocoa filesystem
 error numbers are not reused as CLI exit statuses.
+The worker's runtime session-directory creation also uses 73. Failure to remove
+the temporary container tree after successful collection uses 74. Both retain
+the full path and filesystem explanation; these errors remain fatal, and an
+earlier fatal launch/timeout/cancellation still takes precedence in the caller.
 Signal-based cancellation preserves 130 for SIGINT and 143 for SIGTERM in preflight,
 decryption, FrontBoard, collection and ZIP result handling as well as supervisor waits.
 FrontBoard launch waits check cancellation every 100 ms, including the previous-process
