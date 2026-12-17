@@ -4,7 +4,7 @@
 
 **非官方声明：** HeaderDump 是 Doimty 维护的独立开源项目，与 Apple、Dopamine、RootHide、TrollStore、blacktop/ipsw 及被分析应用的作者没有隶属或官方合作关系，也不代表上述项目。第三方名称仅用于说明兼容性。HeaderDump 自有代码使用 [MIT 许可证](LICENSE)，第三方组件保留各自许可；导出的内容不属于本项目源码授权范围。
 
-目前在 `feat/v0.1` 完善。该分支的完整 deb 与真机验收尚待完成；不要将“源码已有实现”视为所有设备均已验证。验收状态见 [docs/VALIDATION.md](docs/VALIDATION.md)，变更与设备历史见 [docs/DEVLOG.md](docs/DEVLOG.md)。
+目前在 `feat/v0.1` 完善，已有 Codemagic deb 和真机问题反馈；当前提交的完整构建报告、产物对应及功能/UI 验收仍需补齐。验收状态见 [docs/VALIDATION.md](docs/VALIDATION.md)，变更与设备历史见 [docs/DEVLOG.md](docs/DEVLOG.md)。
 
 ## 安装与界面
 
@@ -34,6 +34,8 @@ dpkg -i /path/to/com.doimty.headerdump_0.1.0_iphoneos-arm64e.deb
 
 category 属性被 runtime 合并进主类时，其已有 getter 声明与属性一起保留在主接口，category 来源写入注释。返回 `Class` 的实例 `init…` 方法需要 ARC method family 回退；导出声明附带 `objc_method_family(none)`、原因注释和警告。这类属性只有 `@dynamic` 元数据、没有 getter 方法条目时，会依据属性补出必要的 getter 声明。协议仅有属性、缺少 getter 方法描述时也作同样回退，并保留 required/optional 范围；原始 method family 属性无法从 runtime 恢复。
 
+对象属性的 setter 方法编码通常只剩 `id`，属性本身仍可能保留 `NSString *` 等类型。有效的可写对象属性会声明自己的 setter，导出头不再重复输出类型冲突的独立方法；被省略或只读的属性不影响独立方法保留。
+
 生成的公共类型头只导入 Objective-C 基础类型，按需导入外部 `NSObject`／`NSProxy` 父类头，避免导出 Foundation 自身时由 umbrella 头提前定义同名类。阅读 SDK 类的导出声明时，请单独导入该组生成文件；与 SDK 中已经定义的同名类一起导入仍会造成接口重定义。
 
 `id *`、`NSObject **` 等指向对象存储的指针，其 ARC ownership 不在 runtime 编码中。导出为显式 `__unsafe_unretained` 并附注释与警告，便于 ARC 下声明和阅读；该限定是回退值，不能据此认定原始源码采用相同的内存管理语义。
@@ -55,6 +57,8 @@ hdump version
 `target` 可为 bundle ID、`.app` 路径、Mach-O 路径、framework 路径或共享缓存镜像名称。`--image` 接受唯一镜像名或完整路径；重名请使用 `list` 返回的完整路径。
 
 列表无法读取或验证某个磁盘可执行文件时，加密状态显示为“加密状态未知”（文本列为 `unknown`，JSON 的 `encrypted` 及映像 `cryptid` 为 `null`），不会标成未加密；只有 install name 的系统框架和缓存映像仍保留在目录中，此时未知指磁盘文件的 cryptid 无法取得。实际导出仍重新检查输入，未知状态不会启用实验性解密。
+
+列表扫描会跳过深层不可读、已消失或超过递归深度的子树，并跳过映像目录中的本地化与签名资源；列表中的磁盘部分可能因此省略这些子树。顶层目录损坏、映像数量超限和无效主程序仍会明确报错。实际导出会重新解析并验证所选输入。
 
 ```sh
 # 列出安装应用、系统镜像与应用内映像
@@ -89,11 +93,13 @@ OK /var/mobile/Documents/HeaderDump/Example-runtime
 
 失败返回 `ERR 信息` 和非零退出码；常见码为 64（参数）、65（输入/元数据）、69（助手或加载失败）、73/74（目录/I/O）、77（权限）、124（超时）、128+信号（中断）。系统错误也可能保留其具体退出码。
 
+文本或 JSON 列表接入 `head` 等提前关闭的管道时，`EPIPE` 安静退出 0；其他写入失败仍报错。版本、帮助和导出完成状态的写入失败保持非零退出。
+
 CLI 安装为 root:wheel、4755，仅允许 root/mobile 调用。root supervisor 管理启动和必要的实验性解密；输出 worker 永久降到 mobile:mobile 后生成文件、运行 ipsw 和收集容器结果，避免以 root 写任意导出路径。本地运行时元数据和每个注入任务的完成窗口为 30 秒；FrontBoard 另有启动等待，ipsw 每镜像最多 300 秒。元数据完成后的 summary/ZIP 收尾另有 300 秒限制。
 
 ## 运行时回退与实验性解密
 
-默认 `--launcher auto` 先尝试挂起启动；直接启动失败时对 App 使用 FrontBoard 回退。排查时可指定 `--launcher spawn` 或 `--launcher fbs`。FrontBoard 路径使用 bundle 专属、120 秒过期的临时请求和 tweak-loader 过滤器；目标在自身容器 tmp 中导出，由 mobile worker 收集。supervisor 在成功、失败、超时或中断后清理请求与临时 tweak。设备注入行为仍须按当前版本验收。
+默认 `--launcher auto` 先尝试挂起启动；直接启动失败时对 App 使用 FrontBoard 回退。排查时可指定 `--launcher spawn` 或 `--launcher fbs`。FrontBoard 路径使用 bundle 专属、120 秒过期的临时请求和 tweak-loader 过滤器，同时尝试经调试环境传入 `DYLD_INSERT_LIBRARIES`；服务不提供有效 client port 时使用无端口启动 API。目标在自身容器 tmp 中导出，由 mobile worker 收集。supervisor 在成功、失败、超时或中断后清理请求与临时 tweak。环境是否被服务保留及越狱注入开关的影响仍需设备验证；未发现运行时输出时，错误会指出运行时可能未加载，并提示检查注入或改用 ipsw。
 
 **`--decrypt` 是 CLI 的显式实验选项，界面默认不启用。** 此前直接映射原主程序曾在 iOS 15.1.1 RootHide/PPL 上触发 PMAP_CS 内核 panic；当前缓解尚待真机验证。优先使用运行时模式。若自行测试静态解密，先退出目标应用及扩展：
 

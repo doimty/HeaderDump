@@ -41,13 +41,18 @@ success and failure, including exception unwinding; partial output copies are
 removed on failure.
 
 `--launcher auto|spawn|fbs` defaults to auto; a failed direct spawn falls back to
-FrontBoard for application executables. FrontBoard uses no debug environment:
-the supervisor writes a root-owned 0644 request under jbroot's
+FrontBoard for application executables. The supervisor writes a root-owned 0644 request under jbroot's
 `/usr/lib/hdump/requests/<bundleID>.json` (directory 0755),
 copies the runtime to `/Library/MobileSubstrate/DynamicLibraries/zzzHeaderDumpRuntime.dylib`
 and writes a bundle-only XML filter beside it (both 0644). The runtime uses
 `CFBundleGetIdentifier` and `jbroot()` to read its request, accepts it for less
 than 120 seconds, and writes into `tmp/hdump-<token>` in the app's data container.
+The launch also requests `DYLD_INSERT_LIBRARIES` through FrontBoard's debug environment,
+pointing to the same temporary runtime copy. This is an additional injection attempt;
+the service may discard debug options, so it does not prove that a disabled jailbreak
+injection setting is bypassed. A null or unavailable client-port API uses the port-less
+openApplication selector when available. If no runtime session appears, the timeout
+diagnostic identifies the missing runtime and suggests checking injection or using ipsw.
 The mobile worker copies only precomputed image directories and session JSON files
 using pinned directory descriptors, rejecting symlinks and special files. It
 checks each file's inode/size after opening, copies only that observed byte count,
@@ -81,7 +86,9 @@ app bridge and CLI worker re-exec reap that PID, as the injected-launch path doe
 stdout contains list data or version text. stderr contains PROGRESS d/t item,
 OK directory, ERR message and optionally ARCHIVE path.
 List/version output checks both flush failures and a previously recorded stream
-error; failed stdout writes return 74 with ERR rather than reporting success.
+error. Text lists also stop at the first failed printf, before another row can
+replace errno. Text/JSON list EPIPE from an early-closing reader exits quietly
+with 0; other stdout failures return 74 with ERR. Version output failures remain 74.
 The help command checks its stderr output as well and returns 74 if it cannot be written.
 Dump completion also checks the stderr protocol stream. Failed status writes return
 74 while retaining generated files; an ERR cannot be delivered through a broken stream.
@@ -111,7 +118,8 @@ earlier fatal launch/timeout/cancellation still takes precedence in the caller.
 Signal-based cancellation preserves 130 for SIGINT and 143 for SIGTERM in preflight,
 decryption, FrontBoard, collection and ZIP result handling as well as supervisor waits.
 FrontBoard launch waits check cancellation every 100 ms, including the previous-process
-and PID waits. Every return/exception after submission captures an observed new PID
+and PID waits. Cancellation is checked again after client-port creation and before
+submitting either launch selector. Every return/exception after submission captures an observed new PID
 for cleanup, including a service error reply, and releases the launch client Mach port.
 The supervisor terminates the new PID observed before cancellation and
 removes its request/tweak through the normal finally cleanup. A late callback has no
@@ -119,7 +127,9 @@ process side effects after the cross-process lock is released; FrontBoard has no
 verified API here to withdraw a launch already submitted to the service.
 A separate Mac fixture drives this production launcher with a fake FBSSystemService:
 success, NSError, submission/PID exceptions and cancellation check PID handoff and
-Mach send-right release. It starts no application and cannot verify device service behavior.
+Mach send-right release through both selectors. Valid/null/missing port APIs and
+no fallback, injection environment forwarding, and cancellation during port creation
+are included. It starts no application and cannot verify device service behavior.
 Experimental decryption checks cancellation during process enumeration, executable/
 SC_Info copy and page writes, and before executable mapping/decryption. It cannot
 interrupt a kernel call already in progress; normal cancellation unwinds the private
@@ -184,8 +194,11 @@ compares it with its original plan before launching; changed/reordered app image
 fail explicitly. Image enumeration is sorted and bounded across recursive levels.
 Fixed-size supervisor error replies truncate at a UTF-8 boundary, preserving the
 available prefix of long Chinese paths instead of discarding the whole diagnostic.
-Application image enumeration reports unreadable/changed directories and depth/image
-limits as errors, so an incomplete inventory cannot become a successful export plan.
+Application image enumeration rejects broken top-level directories and more than
+4096 images. Nested unreadable/changed directories, vanished entries and subtrees
+past depth 10 are skipped; localization and signature-resource trees are excluded.
+This keeps other images available on device while leaving the skipped disk subtrees
+outside the resulting plan. The selected input is validated again before export.
 Absent optional Frameworks/PlugIns directories are allowed; a missing/invalid main
 executable is rejected before collecting dependent images.
 Extension bundles include their root-level dylibs and nested Frameworks/PlugIns;
@@ -219,6 +232,12 @@ duplicate names. Each instance/class scope keeps the first runtime entry (matchi
 class_getProperty lookup order) and reports omitted duplicates, so they cannot
 become repeated declarations in one interface. Class and instance properties may
 still share the same name.
+Accepted writable object properties declare their own setters: runtime methods
+erase the named class to id, which can conflict with the implicit property setter.
+Setter suppression uses the emitted property's validated type and first valid accessor,
+including the default accessor fallback; skipped/readonly/duplicate properties cannot
+hide an independent method. NSObject protocol properties already provided by the SDK
+are not redeclared from lossy class metadata (notably hash's NSUInteger encoding).
 Protocol method descriptions are deduplicated separately for class and instance
 selectors across all sections. The first representable required declaration wins
 over optional metadata for the same selector; optional-only methods stay optional.
@@ -299,9 +318,11 @@ including nested frameworks. Name resolution uses this same inventory and requir
 install path when several images match. An explicit `.framework` path first tries
 its on-disk executable, then uses its validated `CFBundleExecutable` name for a
 cache-only install path. A missing plist falls back to the bundle's basename.
-System directory/read/change and depth/count
-errors fail explicitly instead of returning a successful partial inventory; short-name
+Broken system roots and inventory counts above 100000 fail explicitly; short-name
 resolution preserves those errors, while an explicit system install path can still resolve.
+Unreadable or changing subtrees and entries are skipped, disk recursion stops past
+depth 8, and localization/signature-resource trees are excluded. The disk inventory
+therefore covers the readable bounded portion of those trees.
 Missing optional roots and unavailable optional cache APIs retain the disk-inventory fallback.
 Encryption inspection failure is distinct from a clear executable: list JSON uses
 `encrypted: null` (and `cryptid: null` for image entries), text uses `unknown`, and
@@ -309,8 +330,10 @@ UIKit shows an unknown badge/detail. Framework install names remain discoverable
 without standalone files, including cache images whose on-disk cryptid is unavailable.
 Export preflight still validates actual input and never infers a decrypt opt-in.
 App discovery includes jbroot's `/Applications`.
-Missing optional app roots are allowed; directory/read/change and discovery-limit
-errors return a failure instead of a successful empty or truncated installed-app list.
+Missing optional app roots are allowed. Broken roots and more than 10000 discovered
+entries fail; nested unreadable/changed directories and entries are skipped, including
+a directory that vanishes or becomes a file between parent enumeration and recursion.
+Discovery stops descending past depth 5, so deeper bundles may be absent from the list.
 If discovery fails, an explicitly supplied `.app` path can still resolve independently;
 an unresolved bundle identifier retains the discovery diagnostic.
 Runtime loading can invoke target initializers. Loader errors retain the

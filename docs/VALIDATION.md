@@ -202,6 +202,13 @@ cache-only framework executable 名解析已逐模块推送，原 inspector fixt
 
 ## 设备取证（待录入）
 
+截至 `eda5c1d` 与随后用法文档增量，本机再次通过静态 suite：4 Python AST、4 shell/postinst、
+3 Python heredoc、4 plist/entitlements、6 workflow 脚本/工具链/两个分支/3 artifacts、81 双语键/
+格式/69 字面量引用、UIKit/字体、8 Markdown UTF-8/README 链接、7 类原生 fixture 接入及本批 diff。
+已接入的 `fix/inspector-host` 历史 CI/真机记录见上方构建证据表；本批 setter、FrontBoard 取消、
+递归变化新增 Mac 用例尚未编译执行，CLI 输出与 UIKit 解码未在设备验证。没有重新触发构建，
+本机静态结果不替代对应提交的 host-checks、package-check 与设备验收。
+
 保持目标设备 iPhone14,3、iOS15.1.1、Dopamine RootHide/TrollStore 环境，记录 RootHide 版本。
 不要求更新 iOS。至少覆盖系统框架、未加密应用、加密 App Store 应用、带 Framework/appex 的应用。
 记录每次完整命令、退出码、stderr、输出 summary、代表性 .h 和实际权限。
