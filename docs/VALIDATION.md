@@ -14,6 +14,7 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 | RootHide 单 deb、app/hdump/runtime/ipsw 路径和包元数据 | `impl/scripts/package-local.sh`、DEBIAN、`check-package.py` | 对应提交 workflow 成功、deb 与 package-check.json | 待 CI |
 | 工具链/arm64e ABI/权限签名 | Apple clang/swiftc、两套 Makefile、逐架构 verifier、build-info.json | 编译日志、各 slice 的 iOS 平台/最低版本/RootHide 链接/entitlements 检查通过，clean commit 与当前 SHA 一致 | 待 CI |
 | ipsw 固定版本 iOS arm64/cgo/签名、上游许可 | `build-ipsw.sh`，tag v3.1.600 + commit e05f48d；checked 精确架构/iOS framework/SDK 隔离/头写入错误传播四项补丁 | iOS 构建通过、UPSTREAM commit/补丁声明、helper 在设备执行成功 | 四项文本补丁已在固定源码应用核验；当前版本待 CI/设备 |
+| ipsw 缓存与构建输入一致性 | build-inputs.py，UPSTREAM 的 Inputs-SHA256；package-local 复用前核验及 Check package 当前源码核验 | 改动构建脚本/补丁/entitlements/指纹算法后旧 helper 缓存不能被接受；干净同输入可复用，包内记录与当前源码匹配 | Python 临时文件检查通过（四项各自变更/缺失/重复/损坏/空格路径）；实际构建/包检查待 CI |
 | 应用发现与 list apps JSON | CLI 含 jbroot 应用目录、Mach-O 加密检查；Mac inspector 临时应用根/缺失根/错误类型/加密三态 fixture | Mac fixture 通过；设备对比安装应用、版本/路径/可执行文件/cryptid；加密/明文分别 true/false，程序缺失或无效为 null/unknown 且 UI 明确未知；坏根/数量超限失败，深层不可读/条目消失/超过深度跳过且其他应用仍可见 | 已接入真机 JSON/遍历修复，最新行为待 CI/设备 |
 | App 加密字段兼容解码 | InstalledApp/DumpImage 共用 decodeLenientBool，兼容 Bool 与旧 CLI 数值 0/1 | true/false 与 0/1 得到相同状态；缺失/null/其他整数/畸形值保持 unknown，只有已知 true 才触发 UI 加密静态预检，实际 CLI 仍重新检查 | 源码已补，静态复核通过，待设备 |
 | list images 主程序、Framework、PlugIns、dylib | `HDumpModel.m` + Mac production inspector fixture，含扩展根目录库/嵌套扩展最近宿主/4096 映像边界 | Mac fixture 通过，设备样本目录逐项对比并验证注入分组 | 用例已写，待 CI/设备 |

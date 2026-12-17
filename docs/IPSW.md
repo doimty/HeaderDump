@@ -77,6 +77,11 @@ ipsw 的关键构建参数：
 执行交叉编译产物。完整 deb 输出到仓库根目录 `out/`；脚本 stdout 只有 deb
 的绝对路径，构建日志发往 stderr。
 
+`build-inputs.py` 为本地 helper 构建脚本、补丁、签名权限及指纹算法自身生成
+`Inputs-SHA256`，构建时写入 `UPSTREAM` 并随包保存。打包复用 `build/ipsw` 前检查这个
+指纹；记录缺失或输入已变时重新构建，避免同名补丁更新后继续打包旧 helper。
+`Check package` 也与当前源码核对相同指纹，补丁名称相同不能替代内容一致性。
+
 ## 调用协议
 
 磁盘 Mach-O：

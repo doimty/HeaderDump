@@ -38,8 +38,10 @@ for arch in "${arch_list[@]}"; do
 done
 export CC SDK SWIFTC LIPO LDID ARCHS ROOTHIDE_INC ROOTHIDE_LIB SCHEME
 
-if [ "$BUNDLE_IPSW" = 1 ] && [ ! -x third_party/ipsw/build/ipsw ]; then
-  ./third_party/ipsw/build-ipsw.sh >&2
+if [ "$BUNDLE_IPSW" = 1 ]; then
+  if [ ! -x third_party/ipsw/build/ipsw ] || ! python3 third_party/ipsw/build-inputs.py --check third_party/ipsw/build/UPSTREAM; then
+    ./third_party/ipsw/build-ipsw.sh >&2
+  fi
 fi
 work="$(mktemp -d "${TMPDIR:-/tmp}/headerdump-package.XXXXXX")"
 trap 'rm -rf "$work"' EXIT

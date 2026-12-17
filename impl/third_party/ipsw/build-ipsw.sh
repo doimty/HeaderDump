@@ -70,5 +70,6 @@ install -m 0644 "$work/src/LICENSE" "$here/build/LICENSE"
   printf 'Repository: %s\nTag: %s\nCommit: ' "$IPSW_REPO" "$IPSW_TAG"
   git -C "$work/src" rev-parse HEAD
   printf 'Patches: exact-class-dump-arch, ios-flat-applepushservice, ios-sdk-dyld-split, objc-header-write-errors\n'
+  python3 "$here/build-inputs.py"
 } > "$here/build/UPSTREAM"
 printf '%s\n' "$here/build/ipsw"

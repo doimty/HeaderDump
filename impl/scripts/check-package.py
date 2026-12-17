@@ -11,6 +11,7 @@ import plistlib
 import re
 import stat
 import subprocess
+import sys
 import tempfile
 
 
@@ -151,6 +152,10 @@ def main() -> None:
         require("Commit: e05f48de3c182ac51c37c738d63c195f949aafaf\n" in upstream, "Wrong ipsw source commit")
         require("Patches: exact-class-dump-arch, ios-flat-applepushservice, ios-sdk-dyld-split, objc-header-write-errors\n" in upstream,
                 "Missing ipsw compatibility patch provenance")
+        inputs = Path(__file__).resolve().parents[1] / "third_party/ipsw/build-inputs.py"
+        expected_inputs = run(sys.executable, str(inputs)).decode().strip()
+        recorded_inputs = [line for line in upstream.splitlines() if line.startswith("Inputs-SHA256:")]
+        require(recorded_inputs == [expected_inputs], "ipsw was built with different helper build inputs")
         report["ipswUpstream"] = upstream
         postinst = control / "postinst"
         require(bool(postinst.stat().st_mode & stat.S_IXUSR), "postinst is not executable")
