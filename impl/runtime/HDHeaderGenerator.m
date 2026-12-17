@@ -468,22 +468,32 @@ static NSDictionary *HDGenerateHeadersBody(NSString *image,NSString *directory,H
         }
     }
     for(NSString *file in bodies){
-        for(NSString *line in [bodies[file] componentsSeparatedByString:@"\n"]){
-            [decoder checkpoint];
-            if(![line hasPrefix:@"#import \""] || ![line hasSuffix:@"\""])continue;
-            NSString *dependency=[line substringWithRange:NSMakeRange(9,line.length-10)];
-            if(!bodies[dependency]){
-                if(error)*error=HDError(65,[NSString stringWithFormat:@"Cannot resolve generated header dependency %@ of %@.",dependency,file]);return nil;
+        NSString *missing=nil;
+        @autoreleasepool {
+            // Drain auxiliary line/substrings per file. The output bodies
+            // themselves must stay alive until dependency checks finish.
+            for(NSString *line in [bodies[file] componentsSeparatedByString:@"\n"]){
+                [decoder checkpoint];
+                if(![line hasPrefix:@"#import \""] || ![line hasSuffix:@"\""])continue;
+                NSString *dependency=[line substringWithRange:NSMakeRange(9,line.length-10)];
+                if(!bodies[dependency]){missing=dependency;break;}
             }
         }
+        if(missing){if(error)*error=HDError(65,[NSString stringWithFormat:@"Cannot resolve generated header dependency %@ of %@.",missing,file]);return nil;}
     }
     NSString *structs=[HDSafeName(image.lastPathComponent) stringByAppendingString:@"-Structs.h"];
     NSMutableString *preamble=[NSMutableString stringWithFormat:@"// HeaderDump %s — %@\n// Runtime metadata: category properties may be merged; private superclasses need their headers.\n#pragma once\n#import \"%@\"\n",HD_VERSION,HDComment(image),structs];
     for(NSString *name in [protocols.allKeys sortedArrayUsingSelector:@selector(compare:)]){[decoder checkpoint];[preamble appendFormat:@"@protocol %@;\n",name];}
     for(NSString *file in [bodies.allKeys sortedArrayUsingSelector:@selector(compare:)]){
         [decoder checkpoint];
-        NSString *text=[preamble stringByAppendingString:bodies[file]];
-        if(!HDWriteGeneratedHeader(text,file,directory,error))return nil;
+        NSError *failure=nil;BOOL wrote=NO;
+        @autoreleasepool {
+            NSString *text=[preamble stringByAppendingString:bodies[file]];
+            wrote=HDWriteGeneratedHeader(text,file,directory,&failure);
+        }
+        // Complete autoreleasing NSError writeback into a strong local before
+        // draining the pool, then publish the error to the caller outside it.
+        if(!wrote){if(error)*error=failure;return nil;}
     }
     if(!HDWriteGeneratedHeader(decoder.structureHeader,structs,directory,error))return nil;
     NSMutableArray *files=[[bodies.allKeys sortedArrayUsingSelector:@selector(compare:)] mutableCopy];[files addObject:structs];
