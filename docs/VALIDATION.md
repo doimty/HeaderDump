@@ -15,6 +15,7 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 | 工具链/arm64e ABI/权限签名 | Apple clang/swiftc、两套 Makefile、逐架构 verifier、build-info.json | 编译日志、各 slice 的 iOS 平台/最低版本/RootHide 链接/entitlements 检查通过，clean commit 与当前 SHA 一致 | 待 CI |
 | ipsw 固定版本 iOS arm64/cgo/签名、上游许可 | `build-ipsw.sh`，tag v3.1.600 + commit e05f48d；checked 精确架构/iOS framework/SDK 隔离三处补丁 | iOS 构建通过、UPSTREAM commit/补丁声明、helper 在设备执行成功 | 三处文本补丁应用通过；待 CI/设备 |
 | 应用发现与 list apps JSON | CLI 含 jbroot 应用目录、Mach-O 加密检查；Mac inspector 临时应用根/缺失根/错误类型/加密三态 fixture | Mac fixture 通过；设备对比安装应用、版本/路径/可执行文件/cryptid；加密/明文分别 true/false，程序缺失或无效为 null/unknown 且 UI 明确未知；坏根/数量超限失败，深层不可读/条目消失/超过深度跳过且其他应用仍可见 | 已接入真机 JSON/遍历修复，最新行为待 CI/设备 |
+| App 加密字段兼容解码 | InstalledApp/DumpImage 共用 decodeLenientBool，兼容 Bool 与旧 CLI 数值 0/1 | true/false 与 0/1 得到相同状态；缺失/null/其他整数/畸形值保持 unknown，只有已知 true 才触发 UI 加密静态预检，实际 CLI 仍重新检查 | 源码已补，静态复核通过，待设备 |
 | list images 主程序、Framework、PlugIns、dylib | `HDumpModel.m` + Mac production inspector fixture，含扩展根目录库/嵌套扩展最近宿主/4096 映像边界 | Mac fixture 通过，设备样本目录逐项对比并验证注入分组 | 用例已写，待 CI/设备 |
 | 完整共享缓存及嵌套框架发现、名称与路径解析 | `hdump list system --json`、Mac inspector 隔离系统根/错误/深度 fixture | Mac fixture 通过；缓存专属镜像、重名、完整路径、iOS 15/16 Cryptex 样本；坏根/数量超限明确失败，过深/不可读子树和消失条目跳过且浅层镜像仍可见 | 已接入真机深目录修复，最新行为待 CI/设备 |
 | 目录递归前消失或替换 | HDWalkApps/HDSearchSystemTree 在 depth>0 的入口 stat 容错，原 Mac inspector 的 HDHostPath seam 指向真实缺失/普通文件 | 父层观察目录后、递归前消失或变普通文件不会抹去应用/系统 sibling，坏顶层根仍 74，数量上限仍失败 | 源码/用例已补，静态复核通过，待 CI/设备 |

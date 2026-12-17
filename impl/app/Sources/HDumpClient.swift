@@ -41,7 +41,7 @@ extension KeyedDecodingContainer {
     // Older hdump builds wrote encrypted as 0/1; accept both forms, and null as unknown.
     func decodeLenientBool(forKey key: Key) -> Bool? {
         if let value = try? decodeIfPresent(Bool.self, forKey: key) { return value }
-        if let value = try? decodeIfPresent(Int.self, forKey: key) { return value != 0 }
+        if let value = try? decodeIfPresent(Int.self, forKey: key), value == 0 || value == 1 { return value == 1 }
         return nil
     }
 }

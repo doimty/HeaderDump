@@ -27,6 +27,9 @@ The bridge translates host filesystem views through `/rootfs` when RootHide expo
 and uses `F_GETPATH` to return real paths to Filza. App and image lists decode the CLI's
 JSON. `hdump list system --json` discovers system images from read-only dyld shared-cache
 metadata and filesystem framework/library enumeration; the app consumes that same inventory.
+Encryption decoding accepts JSON booleans and the older CLI's numeric 0/1 form.
+Missing, null or malformed values (including other integers) remain unknown;
+they never become a known encrypted/clear badge or a false static-mode rejection.
 When the optional cache API is unavailable, the UI says so.
 Nonempty catalog searches run on a cancellable serial background queue, and only
 the latest query/inventory revision can update rows. Clearing search restores the
