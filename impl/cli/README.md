@@ -243,6 +243,11 @@ Pointers to object storage (`^@`, including nested/array pointees) use an explic
 encodings erase ARC ownership; this fallback makes ivars/fields/results declarable
 without claiming to recover the original ownership or inferring autoreleasing in
 method parameters. `Class *` keeps ARC's existing implicit unsafe ownership.
+Constant object-array method parameters also lose element ownership in their
+encoding, while keeping their bounds. They use the same annotated unsafe fallback
+and a separate warning, including nested arrays and Class elements; ARC checks
+the array declaration before it adjusts the parameter to a pointer. Ordinary
+object ivar arrays and non-object parameters keep their existing declarations.
 Explicit method-family attributes are also absent from runtime encodings. An
 instance method with an init-family selector returning `Class` gets an annotated
 `objc_method_family(none)` fallback and a warning, because ARC rejects `Class` as

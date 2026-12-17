@@ -301,6 +301,17 @@ NSString *HDDemangle(NSString *name) {
     for(NSUInteger i=0;i<types.count;i++){
         HDType *type=types[i];BOOL arrayReturn=i==0 && [type.kind isEqualToString:@"array"];
         BOOL voidArgument=i>=3 && type.isVoid;
+        if(i>=3 && [type.kind isEqualToString:@"array"]){
+            // Clang preserves constant array parameter bounds in the encoding,
+            // but not element ownership. ARC rejects unqualified object arrays
+            // in parameter declarations before their usual pointer adjustment.
+            HDType *element=type.child;
+            while([element.kind isEqualToString:@"array"])element=element.child;
+            if(element.objectType){
+                element.base=[element.base stringByAppendingString:@" __unsafe_unretained /* ARC ownership unavailable */"];
+                [self warn:@"Object array parameter encoding omits ARC ownership; used __unsafe_unretained."];
+            }
+        }
         // Prototypes may name an incomplete aggregate, but constructing an
         // atomic or array type still requires a complete underlying layout.
         NSString *dependency=[self valueDependency:type requireComplete:NO];

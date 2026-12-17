@@ -75,6 +75,19 @@ int main(int argc,const char *argv[]) {
         }
         NSArray<HDType *> *registers=[decoder decodeMethod:"i24@0:8i+16"];
         HDCheck(registers.count==4,@"Signed register offsets");
+        NSDictionary<NSString *,NSString *> *arrayParameters=@{
+            @"v@:[3@]":@"id __unsafe_unretained /* ARC ownership unavailable */ values[3]",
+            @"v@:[2[3@]]":@"id __unsafe_unretained /* ARC ownership unavailable */ values[2][3]",
+            @"v@:[3#]":@"Class __unsafe_unretained /* ARC ownership unavailable */ values[3]",
+            @"v@:[3@\"NSObject\"]":@"NSObject * __unsafe_unretained /* ARC ownership unavailable */ values[3]"
+        };
+        for(NSString *encoding in arrayParameters){
+            HDTypeDecoder *arrays=[HDTypeDecoder new];NSArray<HDType *> *types=[arrays decodeMethod:encoding.UTF8String];
+            HDCheck(types.count==4 && [[types[3] declaration:@"values"] isEqualToString:arrayParameters[encoding]],@"Object array parameters preserve their bounds with explicit ARC ownership");
+            HDCheck(arrays.warnings.count==1 && [arrays.warnings[0] containsString:@"Object array parameter"],@"Array parameter ownership fallback reports its erased metadata");
+        }
+        HDTypeDecoder *scalarArrayDecoder=[HDTypeDecoder new];NSArray<HDType *> *scalarArray=[scalarArrayDecoder decodeMethod:"v@:[3i]"];
+        HDCheck(scalarArray.count==4 && [[scalarArray[3] declaration:@"values"] isEqualToString:@"int values[3]"] && scalarArrayDecoder.warnings.count==0,@"Non-object array parameters do not acquire ownership qualifiers");
         HDTypeDecoder *invalidMethod=[HDTypeDecoder new];
         NSArray<HDType *> *invalidReturn=[invalidMethod decodeMethod:"[3i]@:"];
         HDCheck(invalidReturn.count==3 && [invalidReturn[0].abstractType isEqualToString:@"void * /* invalid array return type */"],@"Array method return is replaced with a declarable type");
@@ -217,7 +230,15 @@ int main(int argc,const char *argv[]) {
         }
         if(argc==2){
             NSString *output=@(argv[1]);
+            NSMutableString *arrayProtocol=[NSMutableString stringWithString:@"\n@protocol HDDecoderObjectArrayParameters\n"];
+            NSUInteger arrayIndex=0;
+            for(NSString *encoding in [arrayParameters.allKeys sortedArrayUsingSelector:@selector(compare:)]){
+                NSArray<HDType *> *types=[decoder decodeMethod:encoding.UTF8String];
+                if(types.count==4)[arrayProtocol appendFormat:@"- (void)array%lu:(%@)values;\n",(unsigned long)arrayIndex++,types[3].abstractType];
+            }
+            [arrayProtocol appendString:@"@end\n"];
             NSString *source=[decoder.structureHeader stringByAppendingFormat:@"\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n",[pair declaration:@"pair"],[[decoder decode:"^[3i]"] declaration:@"arrayPointer"],[bitfieldPointer declaration:@"bitfieldPointer"],[pointerArray declaration:@"pointerArray"],[opaque declaration:@"opaqueValue"],[opaqueArray declaration:@"opaqueArray"],[opaquePointer declaration:@"opaquePointer"],[[decoder decode:"^?"] declaration:@"callback"],[[decoder decode:"^^?"] declaration:@"callbackPointer"],[[decoder decode:"[2^?]"] declaration:@"callbacks"]];
+            source=[source stringByAppendingString:arrayProtocol];
             source=[source stringByAppendingFormat:@"\n%@;\n%@;\n",[opaqueAtomicPointer declaration:@"opaqueAtomicPointer"],[atomicOpaquePointer declaration:@"atomicOpaquePointer"]];
             source=[source stringByAppendingFormat:@"\n%@;\n",[keywordObject declaration:@"keywordObject"]];
             source=[source stringByAppendingFormat:@"\n%@;\n%@;\n",[partialProtocols declaration:@"partialProtocols"],[noisyProtocols declaration:@"noisyProtocols"]];

@@ -83,6 +83,7 @@ typedef struct HDGeneratorObjectStorage { id __unsafe_unretained *items; } HDGen
 - (void)int:(NSInteger)value;
 - (unsigned __int128)wideValue:(__int128)value;
 - (void)readObject:(id __autoreleasing *)object;
+- (void)consumeObjects:(id __unsafe_unretained [3])objects;
 - (Class)initClass:(NSInteger)value __attribute__((objc_method_family(none)));
 - (Class)__initClass __attribute__((objc_method_family(none)));
 - (Class)initializeFixture;
@@ -102,6 +103,7 @@ typedef struct HDGeneratorObjectStorage { id __unsafe_unretained *items; } HDGen
 - (NSInteger)combine:(NSInteger)first :(NSInteger)second{return first+second;}
 - (unsigned __int128)wideValue:(__int128)value{return (unsigned __int128)value;}
 - (void)readObject:(id __autoreleasing *)object{(void)object;}
+- (void)consumeObjects:(id __unsafe_unretained [3])objects{(void)objects;}
 - (Class)initClass:(NSInteger)value{(void)value;return NSObject.class;}
 - (Class)__initClass{return NSObject.class;}
 - (Class)initializeFixture{return NSObject.class;}
@@ -269,6 +271,7 @@ int main(int argc,const char *argv[]){
         Check([classHeader containsString:@"id __unsafe_unretained /* ARC ownership unavailable */ *_objectStorage;"] && [classHeader containsString:@"id __unsafe_unretained /* ARC ownership unavailable */ *_namedObjectStorage;"] && [classHeader containsString:@"id __unsafe_unretained /* ARC ownership unavailable */ (*_objectRows)[3];"],@"Compiler-emitted object storage pointers have declarable ARC ownership in ivars and array pointees");
         Check([classHeader containsString:@"id __unsafe_unretained /* ARC ownership unavailable */ *objectStorage;"] && [classHeader containsString:@"- (id __unsafe_unretained /* ARC ownership unavailable */ *)objectStorage;"] && [classHeader containsString:@"- (void)readObject:(id __unsafe_unretained /* ARC ownership unavailable */ *)arg1;"] && [structs containsString:@"id __unsafe_unretained /* ARC ownership unavailable */ *items_0;"],@"The same ownership fallback covers properties, method parameters/results and aggregate fields");
         Check([classHeader containsString:@"- (void * /* invalid array return type */)hd_invalidReturn;"] && [classHeader containsString:@"- (void)hd_invalidArgument:(void * /* invalid void argument type */)arg1;"],@"Invalid runtime method types produce annotated declarable signatures");
+        Check([classHeader containsString:@"- (void)consumeObjects:(id __unsafe_unretained /* ARC ownership unavailable */ [3])arg1;"],@"Compiler-emitted object array parameters retain bounds and declarable ARC ownership");
         Check([classHeader containsString:@"- (Class)initClass:(long long)arg1 __attribute__((objc_method_family(none))) /* ARC method family unavailable */;"] && [classHeader containsString:@"- (Class)__initClass __attribute__((objc_method_family(none))) /* ARC method family unavailable */;"],@"Class-returning init names retain a declarable ARC family fallback even after leading underscores");
         Check([classHeader containsString:@"- (Class)initializeFixture;"] && [classHeader containsString:@"+ (Class)initClass;"],@"Lowercase init continuations and class methods do not acquire an instance-init fallback");
         NSString *deallocHeader=read(@"HDGeneratorDeallocMetadata-Protocol.h");
@@ -296,6 +299,7 @@ int main(int argc,const char *argv[]){
         Check([warnings containsString:@"Property hd_readonlySetter is readonly but names setter=hd_ignoredSetter:"] && [warnings containsString:@"Property hd_dynamicReadonly is readonly but names setter=hd_dynamicSetter:"],@"Readonly/setter conflicts report the property and original accessor");
         Check([warnings containsString:@"Method selector '_Atomic:' has an unrepresentable identifier"] && [warnings containsString:@"Method selector '__attribute__' has an unrepresentable identifier"] && [warnings containsString:@"Property hd_keywordAccessors has an invalid getter"] && [warnings containsString:@"Property hd_keywordAccessors has an invalid setter"],@"Invalid keyword selectors and accessors report concrete diagnostics");
         Check([warnings containsString:@"Object storage pointer encoding omits ARC ownership"],@"Generated headers report unavailable storage ownership instead of implying it was recovered");
+        Check([warnings containsString:@"Object array parameter encoding omits ARC ownership"],@"Generated method arrays report unavailable element ownership");
         Check([warnings containsString:@"Method initClass: returns Class with an init-family name"] && [warnings containsString:@"Method __initClass returns Class with an init-family name"],@"Unavailable init-family attributes are reported with their selectors");
         Check([warnings containsString:@"Method selector 'hd-badSelector' has an unrepresentable identifier"] && [warnings containsString:@"Method selector 'hd_missingColon:tail' cannot be represented"] && [warnings containsString:@"exceeds the 256-argument limit"],@"Skipped invalid or oversized selectors report a concrete reason");
         Check(![classHeader containsString:@"hd-badSelector"] && ![classHeader containsString:@"hd_missingColon:tail"] && ![classHeader containsString:@"x:(id)arg1"],@"Invalid selectors do not become broken declarations");
