@@ -17,7 +17,7 @@ root 在 `.hdump-decrypted/.stage-<随机值>/<原 BundleDirName>/` 中创建新
 `mmap(PROT_READ|PROT_EXEC)` 与 `mremap_encrypted`，绝不映射原文件。成功或失败（含异常）后
 均删除整个暂存目录。最终副本保存到 `.hdump-decrypted/`（mobile:mobile、0644、
 `cryptid=0`），再交给 mobile worker 调用 ipsw。iOS 15.1.1 Dopamine RootHide/PPL 曾因直接映射
-原主程序触发 PMAP_CS 内核 panic，详情见 `DEVLOG.md`；本缓解尚未构建或上机验证。
+原主程序触发 PMAP_CS 内核 panic，详情见 `DEVLOG.md`；当前 staging 缓解的设备安全性仍未验证。
 
 ## 固定版本与编译
 

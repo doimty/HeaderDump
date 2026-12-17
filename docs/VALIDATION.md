@@ -203,6 +203,13 @@ cache-only framework executable 名解析已逐模块推送，原 inspector fixt
 
 ## 设备取证（待录入）
 
+截至 `95214cd`，已补固定 ipsw 第四项写错误传播补丁、短文件名路径过长边界与 FrontBoard
+未提交取消/PID 交接边界。再次通过同范围全量静态 suite（4 Python/4 shell/3 heredoc/4 plist、
+6 workflow 脚本/工具链/分支/3 artifacts、81 双语键/69 字面量 lookup、UIKit/字体、8 Markdown/
+README 链接、7 类原生入口、四项补丁来源与 diff）；固定上游四份源码补丁实际应用仅改预期位置。
+没有 Go 或原生编译/执行、没有新构建请求，新增边界继续待实际 CI/设备日志。给定 panel 色值上的
+文字/语法色对比度计算达到 4.5:1；透明合成、动态 UI 与真机截图仍未由本机验收。
+
 截至 `eda5c1d` 与随后用法文档增量，本机再次通过静态 suite：4 Python AST、4 shell/postinst、
 3 Python heredoc、4 plist/entitlements、6 workflow 脚本/工具链/两个分支/3 artifacts、81 双语键/
 格式/69 字面量引用、UIKit/字体、8 Markdown UTF-8/README 链接、7 类原生 fixture 接入及本批 diff。
