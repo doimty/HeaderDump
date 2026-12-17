@@ -15,7 +15,7 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 | 工具链/arm64e ABI/权限签名 | Apple clang/swiftc、两套 Makefile、逐架构 verifier、build-info.json | 编译日志、各 slice 的 iOS 平台/最低版本/RootHide 链接/entitlements 检查通过，clean commit 与当前 SHA 一致 | 待 CI |
 | package 中 app 来源一致性 | package-local.sh 在 app make 前独立等待 make clean，独立 app 开发仍支持增量 | 正式打包按本次 ARCHS/SDK/RootHide 参数生成 app，旧 .signed 不遮盖环境变化，删除资源不残留；对应源码/架构/签名/资源检查通过 | shell/顺序/路径静态复核通过，未构建，待 CI |
 | ipsw 固定版本 iOS arm64/cgo/签名、上游许可 | `build-ipsw.sh`，tag v3.1.600 + commit e05f48d；checked 精确架构/iOS framework/SDK 隔离/头写入错误传播四项补丁 | iOS 构建通过、UPSTREAM commit/补丁声明、helper 在设备执行成功 | 四项文本补丁已在固定源码应用核验；当前版本待 CI/设备 |
-| ipsw 缓存与构建输入一致性 | build-inputs.py，UPSTREAM 的 Inputs-SHA256；package-local 复用前核验及 Check package 当前源码核验 | 改动构建脚本/补丁/entitlements/指纹算法后旧 helper 缓存不能被接受；干净同输入可复用，包内记录与当前源码匹配 | Python 临时文件检查通过（四项各自变更/缺失/重复/损坏/空格路径）；实际构建/包检查待 CI |
+| ipsw 缓存与构建输入一致性 | build-inputs.py，UPSTREAM 的 Inputs-SHA256；package-local 复用前核验及 Check package 当前源码核验 | 改动构建脚本/补丁/头文件名主机回归/entitlements/指纹算法后旧 helper 缓存不能被接受；干净同输入可复用，包内记录与当前源码匹配 | 原四项 Python 临时文件检查通过，新增 Go 回归输入变更/空格路径检查通过；实际构建/包检查待 CI |
 | 应用发现与 list apps JSON | CLI 含 jbroot 应用目录、Mach-O 加密检查；Mac inspector 临时应用根/缺失根/错误类型/加密三态 fixture | Mac fixture 通过；设备对比安装应用、版本/路径/可执行文件/cryptid；加密/明文分别 true/false，程序缺失或无效为 null/unknown 且 UI 明确未知；坏根/数量超限失败，深层不可读/条目消失/超过深度跳过且其他应用仍可见 | 已接入真机 JSON/遍历修复，最新行为待 CI/设备 |
 | App 加密字段兼容解码 | InstalledApp/DumpImage 共用 decodeLenientBool，兼容 Bool 与旧 CLI 数值 0/1 | true/false 与 0/1 得到相同状态；缺失/null/其他整数/畸形值保持 unknown，只有已知 true 才触发 UI 加密静态预检，实际 CLI 仍重新检查 | 源码已补，静态复核通过，待设备 |
 | list images 主程序、Framework、PlugIns、dylib | `HDumpModel.m` + Mac production inspector fixture，含扩展根目录库/嵌套扩展最近宿主/4096 映像边界 | Mac fixture 通过，设备样本目录逐项对比并验证注入分组 | 用例已写，待 CI/设备 |
@@ -55,7 +55,8 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 | 静态准备工作目录错误 | HDPrepareStaticRequests 自身的 .hdump-decrypted 创建与 worker 起始目录读取 | 失败分别为 HeaderDump/73、74，保留路径/底层原因；创建失败后恢复 supervisor 凭据，默认加密拒绝仍发生在创建前 | 源码已补，待 CI/设备 |
 | 静态 Mach-O、共享缓存 | `HDumpStatic.m` + 固定 ipsw flags | 未加密文件、fat slice、缓存镜像生成有效 .h | 待设备 |
 | ipsw 产物中的 .h 目录 | HDStaticHeadersExist 先验证条目类型，目录继续递归、仅普通 .h 校验计数 | 镜像名以 .h 结尾仍可接受目录内有效头；空 .h 目录不能算成功，链接/特殊/错误归属保持拒绝，非空普通头继续 inode/owner 检查 | 源码静态复核通过，未执行，待设备 |
-| ipsw 头文件写入失败 | 固定上游 writeHeader 精确补丁 objc-header-write-errors，UPSTREAM 与 Check package 要求四项补丁来源 | 普通写失败携带路径并返回非零，部分 .h 不能变成 OK；文件名过长重试仍可成功、重试失败仍传播，短文件名遇完整路径过长不越界，helper stderr 保留具体原因 | 固定源码补丁应用/分支静态核验通过，未 Go 编译/执行，待 CI/设备 |
+| ipsw 头文件写入失败 | 固定上游 writeHeader 精确补丁 objc-header-write-errors，UPSTREAM 与 Check package 要求四项补丁来源 | 普通写失败携带路径并返回非零，部分 .h 不能变成 OK；长叶名在发布前统一映射，完整父路径过长仍传播错误，helper stderr 保留具体原因 | 固定源码补丁应用/分支静态核验通过，新增标准库主机用例未 Go 编译/执行，待 CI/设备 |
+| ipsw 长头文件名与引用 | 同一补丁的 headerFileName 共用于 writer/两类 include/三处 umbrella 清单，build-ipsw 抽取真实函数的标准库主机回归，测试源码纳入缓存指纹 | 普通名及 255 字节保留；超长中文/emoji/同前缀类名缩为最多 227 字节、保持 UTF-8 与稳定全名 SHA-256，文件及引用一致、不覆盖前 50 字节同名短文件；写失败仍含路径并非零 | 固定源码补丁/fixture 抽取与接入静态复核通过，Go 回归未编译执行，待 CI/设备 |
 | 加密默认拒绝 | supervisor 与 re-exec worker 都解析 `--decrypt` | 不带 flag 得到指定 ERR 且不解密；UI 提示改用运行时 | 待设备 |
 | 实验性 FairPlay staging | `HDumpDecrypt.m` | 运行中拒绝、最近 bundle/SC_Info 缺失/链接拒绝、全新 vnode、清理、mobile 0644/cryptid=0 | 历史 panic；缓解未验证 |
 | 权限、输出真实路径/归属 | mobile worker、root supervisor、host path/jbroot | mobile/root 调用、501:501 输出、不在 jbroot、空目录/ZIP 防覆盖 | 待设备 |

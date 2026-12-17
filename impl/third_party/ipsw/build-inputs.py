@@ -8,7 +8,7 @@ import sys
 
 def fingerprint(directory: Path) -> str:
     digest = hashlib.sha256()
-    for name in ("build-inputs.py", "build-ipsw.sh", "patch-source.py", "ipsw.entitlements"):
+    for name in ("build-inputs.py", "build-ipsw.sh", "patch-source.py", "header-names_test.go", "ipsw.entitlements"):
         digest.update(name.encode() + b"\0")
         digest.update(hashlib.sha256((directory / name).read_bytes()).digest())
     return "Inputs-SHA256: " + digest.hexdigest()

@@ -42,6 +42,35 @@ CHECK_FLAGS
 # Header file write errors must reach the CLI instead of accepting partial output.
 python3 "$here/patch-source.py" "$work/src"
 
+# Compile only the patched header writer with the host Go stdlib. No upstream
+# dependencies or iOS executable are needed for naming/reference regressions.
+mkdir -p "$work/header-tests"
+python3 - "$work/src/internal/commands/macho/objc.go" "$work/header-tests/header.go" <<'HEADER_FIXTURE'
+from pathlib import Path
+import sys
+source = Path(sys.argv[1]).read_text()
+def structure(name):
+    start = source.index('type ' + name + ' struct {\n')
+    end = source.index('\n}', start) + 2
+    return source[start:end] + '\n'
+start = source.index('// headerFileName keeps generated leaf names')
+end = source.index('\nfunc (o *ObjC) processForwardDeclarations', start)
+# Each umbrella-list addition must use the same production mapping as imports.
+assert source.count('headers = append(headers, headerFileName(filepath.Base(fname)))') == 3
+fixture = '''package macho
+import ("crypto/sha256"; "fmt"; "os"; "path/filepath"; "strings"; "unicode/utf8")
+var log = struct { Infof func(string, ...any) }{Infof: func(string, ...any) {}}
+'''
+fixture += structure('Imports') + structure('headerInfo') + source[start:end]
+Path(sys.argv[2]).write_text(fixture)
+HEADER_FIXTURE
+cp "$here/header-names_test.go" "$work/header-tests/header_test.go"
+(
+  cd "$work/header-tests"
+  GOOS="$(go env GOHOSTOS)" GOARCH="$(go env GOHOSTARCH)" CGO_ENABLED=0 GOWORK=off GO111MODULE=off \
+    go test -count=1 -v .
+) >&2
+
 # A wrapper keeps SDK paths with spaces intact and also covers Go's external linker.
 cat > "$work/ios-clang" <<'CLANG'
 #!/bin/bash

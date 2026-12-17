@@ -31,8 +31,16 @@ root 在 `.hdump-decrypted/.stage-<随机值>/<原 BundleDirName>/` 中创建新
 精确匹配，防止 `arm64` 子串先命中 `arm64e`；ApplePushService 的 load path 改为
 iOS 平坦 framework；dyld split 的 cgo CFLAGS 移除硬编码 macOS SDK include，统一使用
 wrapper 指定的 iPhoneOS sysroot；ObjC 头文件写入的普通 I/O 错误从上游的静默成功改为
-返回错误，避免部分文件已生成时仍接受残缺导出。文件名过长仍可重试；若完整路径过长但
-文件名不足以缩短，则保留错误，避免上游固定截取 50 字节越界。上下文不匹配则构建失败，不能静默漏补丁。
+返回错误，避免部分文件已生成时仍接受残缺导出。超过 255 UTF-8 字节的头文件名，在写入、
+umbrella 和本地 import 中统一映射为完整字符前缀（最多 160 字节）加原始叶名的完整 SHA-256
+及 `.h`，最长 227 字节；普通名称保留。这样长名称不会只取相同前 50 字节而互相覆盖，引用也
+不会继续指向不存在的原名。完整父路径过长等写失败仍返回具体错误。上下文不匹配则构建失败，不能静默漏补丁。
+
+应用补丁后，CI 从真实上游源码抽取 `headerFileName`、`writeHeader` 和它们的结构定义，仅替换
+日志入口，用 Go 标准库运行 `header-names_test.go`：检查普通/边界/长中文和 emoji 名称、同前缀
+长名、映射幂等性、真实文件与 local/import 引用一致、既有短文件保留及写失败；另断言三处
+umbrella 清单添加都经过同一映射。测试使用主机 GOOS/GOARCH、关闭 cgo，不运行 iOS 程序。
+本机只复核文本补丁、抽取、Python 与 shell 语法；该 Go 回归尚未编译或执行。
 
 在带 iPhoneOS SDK 的 macOS/Xcode 环境中执行（CI 使用 Xcode 16.4）：
 
@@ -78,7 +86,7 @@ ipsw 的关键构建参数：
 执行交叉编译产物。完整 deb 输出到仓库根目录 `out/`；脚本 stdout 只有 deb
 的绝对路径，构建日志发往 stderr。
 
-`build-inputs.py` 为本地 helper 构建脚本、补丁、签名权限及指纹算法自身生成
+`build-inputs.py` 为本地 helper 构建脚本、补丁、头文件名主机回归、签名权限及指纹算法自身生成
 `Inputs-SHA256`，构建时写入 `UPSTREAM` 并随包保存。打包复用 `build/ipsw` 前检查这个
 指纹；记录缺失或输入已变时重新构建，避免同名补丁更新后继续打包旧 helper。
 `Check package` 也与当前源码核对相同指纹，补丁名称相同不能替代内容一致性。
