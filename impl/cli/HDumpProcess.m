@@ -89,32 +89,44 @@ static BOOL HDSocketTransfer(int fd,void *buffer,size_t size,BOOL writing,NSTime
     return YES;
 }
 static void HDKill(pid_t pid){kill(-pid,SIGKILL);kill(pid,SIGKILL);}
-static void HDDrainDiagnostics(int fd,NSMutableData *diagnostics){
+static int HDDrainDiagnostics(int fd,NSMutableData *diagnostics){
     // Continue draining after the retained prefix is full, without letting a noisy
     // child prevent the supervisor from checking its deadline or cancellation.
-    if(fd<0)return;
+    if(fd<0)return 0;
     char bytes[4096];size_t drained=0;
     while(drained<256u*1024u){
         ssize_t count=read(fd,bytes,sizeof(bytes));
-        if(count<0 && errno==EINTR && !hdSignal)continue;
-        if(count<=0)break;
+        if(count<0){
+            int saved=errno;
+            if(saved==EINTR){if(!hdSignal)continue;return 0;}
+            return saved==EAGAIN || saved==EWOULDBLOCK?0:saved;
+        }
+        if(!count)return 0;
         drained+=(size_t)count;
         NSUInteger remaining=32u*1024u-diagnostics.length;
         if(remaining)[diagnostics appendBytes:bytes length:MIN((NSUInteger)count,remaining)];
     }
+    return 0;
 }
 static int HDWait(pid_t pid,NSTimeInterval timeout,int diagnosticFD,NSMutableData *diagnostics,NSError **error){
-    double end=HDClock()+timeout;int status=0;
+    double end=HDClock()+timeout;int status=0,diagnosticError=0;
     for(;;){
-        HDDrainDiagnostics(diagnosticFD,diagnostics);
+        diagnosticError=HDDrainDiagnostics(diagnosticFD,diagnostics);
+        if(diagnosticError){
+            // A failed pipe cannot be drained and may strand a chatty helper.
+            // Preserve its already captured prefix, but never accept success
+            // or leave that process running until the ordinary deadline.
+            HDKill(pid);while(waitpid(pid,&status,0)<0 && errno==EINTR){}break;
+        }
         pid_t rc=waitpid(pid,&status,WNOHANG);
         if(rc==pid)break;
         if(rc<0&&errno!=EINTR){if(error)*error=HDError(71,@(strerror(errno)));return 71;}
         if(hdSignal || HDClock()>=end){HDKill(pid);while(waitpid(pid,&status,0)<0&&errno==EINTR){}if(error)*error=HDError(hdSignal?128+hdSignal:124,hdSignal?@"Export interrupted.":@"Child timed out; its process group was killed.");return hdSignal?128+hdSignal:124;}
         struct timespec delay={.tv_sec=0,.tv_nsec=50000000};nanosleep(&delay,NULL);
     }
-    HDDrainDiagnostics(diagnosticFD,diagnostics);
+    if(!diagnosticError)diagnosticError=HDDrainDiagnostics(diagnosticFD,diagnostics);
     if(hdSignal){if(error)*error=HDError(HDInterruptionStatus(),@"Export interrupted.");return HDInterruptionStatus();}
+    if(diagnosticError){if(error)*error=HDError(74,[NSString stringWithFormat:@"Cannot read child diagnostics: %s",strerror(diagnosticError)]);return 74;}
     if(WIFSIGNALED(status)){int code=128+WTERMSIG(status);if(error)*error=HDError(code,[NSString stringWithFormat:@"Child terminated by signal %d.",WTERMSIG(status)]);return code;}
     int code=WIFEXITED(status)?WEXITSTATUS(status):70;
     if(code&&error)*error=HDError(code,[NSString stringWithFormat:@"Child exited with status %d.",code]);return code;

@@ -1,5 +1,6 @@
 #undef recv
 #undef poll
+#undef read
 #import <Foundation/Foundation.h>
 #import "HDumpProcess.h"
 #import "HDumpFiles.h"
@@ -50,6 +51,33 @@ int HDTestPoll(struct pollfd *descriptors,nfds_t count,int timeout){
         if(pollFault){int code=pollFault;if(code==EINTR)pollFault=0;errno=code;return -1;}
     }
     return poll(descriptors,count,timeout);
+}
+static BOOL trackDiagnosticReads,diagnosticReadStarted;
+static int diagnosticReadFault,diagnosticReadCalls,diagnosticReadDescriptor=-1;
+static pid_t diagnosticReadPID;
+static char diagnosticReadPrefix[128];static size_t diagnosticReadPrefixLength;
+ssize_t HDTestRead(int fd,void *bytes,size_t length){
+    // Only HDDrainDiagnostics requests 4096-byte reads during these serial
+    // helper scenarios. All other production reads pass through unchanged.
+    if(!trackDiagnosticReads || length!=4096)return read(fd,bytes,length);
+    diagnosticReadCalls++;diagnosticReadDescriptor=fd;
+    int fault=diagnosticReadFault;
+    if(fault==EINTR || fault==EAGAIN || (fault==EIO && diagnosticReadStarted)){
+        if(fault!=EIO)diagnosticReadFault=0;
+        errno=fault;return -1;
+    }
+    ssize_t count=read(fd,bytes,length);
+    if(count>0 && fault==EIO){
+        size_t size=MIN((size_t)count,sizeof(diagnosticReadPrefix)-1-diagnosticReadPrefixLength);
+        memcpy(diagnosticReadPrefix+diagnosticReadPrefixLength,bytes,size);diagnosticReadPrefixLength+=size;diagnosticReadPrefix[diagnosticReadPrefixLength]=0;
+        // A pipe may split the PID line. Wait for its newline before injecting
+        // the permanent fault so child-reaping assertions use the complete PID.
+        if(strchr(diagnosticReadPrefix,'\n')){
+            diagnosticReadStarted=YES;
+            int pid=0;if(sscanf(diagnosticReadPrefix,"HDREAD %d",&pid)==1 && pid>0)diagnosticReadPID=(pid_t)pid;
+        }
+    }
+    return count;
 }
 static BOOL Transfer(int fd,void *bytes,size_t length,BOOL writing){
     uint8_t *cursor=bytes;
@@ -214,6 +242,18 @@ static void ExceptionCleanup(void){
     Check(waited<0 && errno==ECHILD,@"Exception cleanup reaps the output worker");
     Check(fcntl(channel[0],F_GETFD)<0 && errno==EBADF,@"Exception cleanup closes the IPC descriptor");
 }
+static void DiagnosticReadFailure(int fault){
+    diagnosticReadFault=fault;diagnosticReadCalls=0;diagnosticReadDescriptor=-1;diagnosticReadPID=0;diagnosticReadPrefixLength=0;diagnosticReadStarted=NO;trackDiagnosticReads=YES;
+    NSString *script=fault==EIO?@"trap '' TERM; printf 'HDREAD %s\\n' \"$$\" >&2; while :; do :; done":@"printf 'diagnostic fixture\\n' >&2; exit 0";
+    NSError *error=nil;int code=HDRunTool(@"/bin/sh",@[@"-c",script],@[@"PATH=/usr/bin:/bin"],2,&error);
+    trackDiagnosticReads=NO;diagnosticReadFault=0;
+    if(fault==EIO){
+        Check(diagnosticReadStarted && diagnosticReadCalls>=2 && code==74 && [error.domain isEqualToString:@"HeaderDump"] && error.code==74 && [error.localizedDescription containsString:@"Cannot read child diagnostics:"] && [error.localizedDescription containsString:@(strerror(EIO))] && [error.localizedDescription containsString:@"HDREAD "],@"Permanent diagnostic read failure terminates the helper and retains its errno and captured prefix");
+        int status=0;errno=0;
+        Check(diagnosticReadPID>0 && waitpid(diagnosticReadPID,&status,WNOHANG)<0 && errno==ECHILD,@"Diagnostic failure reaps the real helper before returning");
+    }else Check(code==0 && !error && diagnosticReadCalls>=2,@"Interrupted or temporarily unavailable diagnostics remain retryable and permit a real successful helper");
+    errno=0;Check(diagnosticReadDescriptor>=0 && fcntl(diagnosticReadDescriptor,F_GETFD)<0 && errno==EBADF,@"Helper diagnostic channel is closed after success or read failure");
+}
 int main(int argc,const char *argv[]){
     @autoreleasepool {
         if(argc==2 && (strcmp(argv[1],"--cancel-byte")==0 || strcmp(argv[1],"--cancel-eof")==0 || strcmp(argv[1],"--cancel-eintr")==0 || strcmp(argv[1],"--cancel-eagain")==0 || strcmp(argv[1],"--cancel-reset")==0))return CancellationChannel(argv[1]);
@@ -237,6 +277,7 @@ int main(int argc,const char *argv[]){
         }
         LongErrorReply();
         ExceptionCleanup();
+        DiagnosticReadFailure(EINTR);DiagnosticReadFailure(EAGAIN);DiagnosticReadFailure(EIO);
         NSError *error=nil;
         NSArray *environment=@[@"PATH=/usr/bin:/bin",@"LC_ALL=C"];
         int code=HDRunTool(@"/bin/sh",@[@"-c",@"printf '\\033[31mparse failed\\033[0m\\nERR forged\\n' >&2; exit 65"],environment,5,&error);

@@ -90,6 +90,10 @@ Child stdout and injected targets' stderr are suppressed. Runtime jobs are kille
 timeout returns 124. ipsw stderr is drained through a private pipe with a 32 KiB retained prefix. On
 failure, a bounded, single-line diagnostic (without ANSI colour escapes) is included
 inside hdump's ERR message; helper output never becomes independent protocol records.
+Interrupted reads retry, temporary EAGAIN waits for more data, and permanent
+diagnostic-pipe read errors terminate/reap the helper and fail with 74 plus the
+system cause and captured prefix. They cannot turn into a successful export;
+cancellation still takes precedence with its signal status.
 A retained prefix ending inside a UTF-8 character discards that incomplete tail before
 decoding, so earlier Chinese diagnostics remain readable within the same bound.
 A supervisor watchdog also limits local system-image runtime
