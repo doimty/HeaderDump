@@ -235,9 +235,12 @@ The done marker and summary must have matching job tokens and the same exact
 boolean state (legacy numeric 0/1 is accepted); other numeric values are invalid.
 After checking the token and both failure states, direct-spawn and FrontBoard
 collection preserve that status (for example, 74 for header output I/O). Legacy,
-boolean, zero, fractional or out-of-range codes fall back to 70. The injected process still
-exits 70 to request detailed marker collection; the final CLI status comes from the
-validated record, and a runtime failure never becomes a skippable launch refusal.
+boolean, zero, fractional or out-of-range codes fall back to 70. Ordinary injected
+failures exit 70 to request detailed marker collection. An explicit runtime timeout
+exits 124 even if its diagnostic cannot be encoded or written; a valid timeout
+record can refine the CLI's message, while a different failure record cannot
+override an existing timeout status. A runtime failure never becomes a skippable
+launch refusal.
 Bounded `WARN` lines surface metadata limitations to the UI. Each image retains
 the first 256 distinct warnings and a suppression marker in summary.json; repeated
 limitations do not consume slots that could hold a later different error.

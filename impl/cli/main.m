@@ -193,9 +193,13 @@ static int HDDumpWorker(NSString *mode,NSString *target,NSString *output,NSMutab
                 return HDFail(collectionError?:HDError(74,@"Cannot collect injected output."));
             }
             if(!launched){
-                // A constructor can atomically write a detailed failure before exit(70).
-                // Read it as mobile so direct spawn retains the same diagnostics as FBS.
-                if(error.code==70)error=HDInjectedFailureDetails(job)?:error;
+                // Read a finished runtime's failure as mobile. Timeout exits
+                // directly with 124 even when publishing its diagnostic fails;
+                // only a matching timeout record may refine that status.
+                if(error.code==70 || error.code==124){
+                    NSError *details=HDInjectedFailureDetails(job);
+                    if(details && (error.code==70 || details.code==124))error=details;
+                }
                 // Only explicit platform launch refusal is partial success. Plan/IPC,
                 // filesystem, runtime and manifest failures must remain fatal.
                 if(!HDInjectionFailureMaySkipExtension(error) || [job[@"executable"] rangeOfString:@".appex/"].location==NSNotFound)return HDFail(error);

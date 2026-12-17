@@ -24,6 +24,10 @@ static double HDInjectionClock(void){struct timespec t;clock_gettime(CLOCK_MONOT
 static void HDFinishInjectedDump(NSString *directory,NSString *nonce,NSArray *results,NSError *error) {
     if(atomic_exchange(&hdFinished,true))return;
     NSInteger failureCode=[error.domain isEqualToString:@"HeaderDump"] && error.code>0 && error.code<256?error.code:70;
+    // A timeout remains 124 even if its diagnostic cannot be serialized or
+    // written. The watchdog reporter calls this finalizer, which exits rather
+    // than returning to the watchdog's own _exit(124).
+    BOOL timedOut=!results && failureCode==124;
     NSDictionary *summary=@{@"ok":@(results!=nil),@"token":nonce,@"images":results?:@[],@"error":error.localizedDescription?:@"",@"errorCode":results?@0:@(failureCode)};
     NSData *encoded=[NSJSONSerialization dataWithJSONObject:summary options:NSJSONWritingPrettyPrinted|NSJSONWritingSortedKeys error:&error];
     if(!encoded || encoded.length>HD_JSON_SUMMARY_LIMIT){
@@ -34,7 +38,7 @@ static void HDFinishInjectedDump(NSString *directory,NSString *nonce,NSArray *re
     }
     BOOL wrote=encoded && [encoded writeToFile:[directory stringByAppendingPathComponent:@"summary.json"] options:NSDataWritingAtomic error:nil];
     if(wrote)wrote=HDWriteJSON(@{@"token":nonce,@"ok":@(results!=nil)},[directory stringByAppendingPathComponent:@"done.json"],NULL);
-    _exit(wrote && results?0:70);
+    _exit(timedOut?124:(wrote && results?0:70));
 }
 
 static void HDRunInjectedDump(NSString *output,id requests,NSString *nonce,BOOL containerOut) {
