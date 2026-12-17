@@ -103,6 +103,28 @@ static NSString *HDProperty(objc_property_t property,HDTypeDecoder *decoder,BOOL
     if(getters)getters[getter]=HDNeedsInitFamilyFallback(getter,type,!classProperty)?[NSString stringWithFormat:@"- (%@)%@ __attribute__((objc_method_family(none))) /* ARC method family unavailable */;\n",type.abstractType,getter]:@"";
     return line;
 }
+// Runtime setter encodings erase the object class (v@:@), while the property
+// keeps it (T@"NSString"). Clang -Werror rejects "- (void)setX:(id)" beside
+// "@property NSString *x", and the property already declares that setter.
+static NSSet<NSString *> *HDObjectPropertySetters(objc_property_t *properties,unsigned count) {
+    NSMutableSet<NSString *> *setters=[NSMutableSet set];
+    for(unsigned i=0;properties && i<MIN(count,65536u);i++){
+        const char *rawName=property_getName(properties[i]);if(!rawName || !rawName[0])continue;
+        unsigned attributeCount=0;objc_property_attribute_t *attributes=property_copyAttributeList(properties[i],&attributeCount);
+        BOOL object=NO,readonly=NO,typed=NO;NSString *setter=nil;
+        for(unsigned j=0;attributes && j<attributeCount;j++){
+            const char *n=attributes[j].name,*v=attributes[j].value?:"";
+            if(!strcmp(n,"T") && !typed){typed=YES;object=v[0]=='@';}
+            else if(!strcmp(n,"R"))readonly=YES;
+            else if(!strcmp(n,"S") && !setter && v[0])setter=@(v);
+        }
+        free(attributes);
+        if(!object || readonly)continue;
+        if(!setter){NSString *name=@(rawName);setter=[NSString stringWithFormat:@"set%@%@:",[name substringToIndex:1].uppercaseString,[name substringFromIndex:1]];}
+        [setters addObject:setter];
+    }
+    return setters;
+}
 static NSString *HDMethod(SEL sel,const char *encoding,Method method,BOOL instance,HDTypeDecoder *decoder) {
     NSString *selector=HDString(sel_getName(sel));
     NSArray *labels=[selector componentsSeparatedByString:@":"];
@@ -227,6 +249,11 @@ static NSString *HDProtocolHeader(Protocol *p,HDTypeDecoder *decoder) {
         @[[NSMutableDictionary dictionary],[NSMutableDictionary dictionary]]
     ];
     NSString *owner=[@"Protocol " stringByAppendingString:HDString(protocol_getName(p))];
+    NSArray<NSMutableSet<NSString *> *> *propertySetters=@[[NSMutableSet set],[NSMutableSet set]];
+    for(int required=1;required>=0;required--)for(unsigned instance=0;instance<2;instance++){
+        unsigned propertyCount=0;objc_property_t *setterProperties=protocol_copyPropertyList2(p,&propertyCount,required,instance);
+        [propertySetters[instance] unionSet:HDObjectPropertySetters(setterProperties,propertyCount)];free(setterProperties);
+    }
     for(int required=1;required>=0;required--){
         [out appendString:required?@"@required\n":@"@optional\n"];
         for(unsigned instance=0;instance<2;instance++){
@@ -241,6 +268,7 @@ static NSString *HDProtocolHeader(Protocol *p,HDTypeDecoder *decoder) {
                 // Runtime additions can repeat a selector, even across the
                 // required/optional lists. One declaration per +/- scope keeps
                 // the generated protocol valid; required is visited first.
+                if([propertySetters[instance] containsObject:selector]){[seenMethods[instance] addObject:selector];continue;}
                 if([seenMethods[instance] containsObject:selector]){[decoder warn:[NSString stringWithFormat:@"%@ has duplicate %@ method %@; kept the first declaration (required before optional).",owner,instance?@"instance":@"class",HDComment(selector)]];continue;}
                 NSString *line=HDMethod(methods[i].name,methods[i].types,NULL,instance,decoder);
                 if(line.length){[seenMethods[instance] addObject:selector];[out appendString:line];}
@@ -307,11 +335,14 @@ static NSString *HDClassHeader(Class cls,HDTypeDecoder *decoder,NSMutableDiction
     }
     NSMutableDictionary<NSString *,NSMutableArray<NSString *> *> *categories=[NSMutableDictionary dictionary];
     for(unsigned metaclass=0;metaclass<2;metaclass++){
+        unsigned propertyCount=0;objc_property_t *setterProperties=class_copyPropertyList(metaclass?object_getClass(cls):cls,&propertyCount);
+        NSSet<NSString *> *propertySetters=HDObjectPropertySetters(setterProperties,propertyCount);free(setterProperties);
         Method *methods=class_copyMethodList(metaclass?object_getClass(cls):cls,&count);
         if(count>65536)[decoder warn:[NSString stringWithFormat:@"Class %@ has more than 65536 methods in a section; remaining methods were omitted.",name]];
         NSMutableSet *seen=[NSMutableSet set];
         for(unsigned i=0;methods && i<MIN(count,65536u);i++){
             NSString *selector=HDString(sel_getName(method_getName(methods[i])));if([seen containsObject:selector])continue;[seen addObject:selector];
+            if([propertySetters containsObject:selector])continue;
             NSString *line=HDMethod(method_getName(methods[i]),NULL,methods[i],!metaclass,decoder);
             NSString *category=HDCategory(methods[i],name);
             // At the primary @end Clang creates property getters that are not
