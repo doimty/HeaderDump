@@ -207,6 +207,13 @@ cache-only framework executable 名解析已逐模块推送，原 inspector fixt
 
 ## 设备取证（待录入）
 
+截至 `037eec9` 再次通过同范围全量静态检查：5 Python AST、4 shell/postinst、3 heredoc、
+4 plist/entitlements、6 workflow 脚本/工具链/分支/3 artifacts、81 双语键/格式/69 个直接引用键
+（92 次调用）、UIKit/字体、8 Markdown/README 链接、7 类原生入口、三份 host-only Overrides、
+四项 ipsw 补丁/指纹接入、app clean/build 先后顺序及本批 diff。新增 FrontBoard 旧 PID 查询期间
+取消用例已接入原 Mac launcher gate，未编译执行；app 缓存清理与 ipsw `.h` 目录行为也未构建或
+上机。这些结果不证明 Apple 编译、deb 资源/签名或设备行为通过，验收表保留待验证状态。
+
 截至 `fe991ae` 再次通过全量静态 suite，新增指纹脚本后为 5 Python AST；其余保持
 4 shell/3 heredoc/4 plist、6 workflow 脚本/工具链/分支/3 artifacts、81 双语键/69 字面量 lookup、
 UIKit/字体、8 Markdown/README 链接、7 类原生入口及四项 ipsw 补丁/指纹接入与 diff。
