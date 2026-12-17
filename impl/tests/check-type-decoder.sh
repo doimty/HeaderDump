@@ -36,7 +36,8 @@ env -u SDKROOT "$compiler" -isysroot "$sdk" -x objective-c-header -fobjc-arc -fb
   "$work/header-fixtures/HDGeneratorDeallocMetadata-Protocol.h" \
   "$work/header-fixtures/HDGeneratorValidDealloc-Protocol.h" \
   "$work/header-fixtures/HDGeneratorInitProperties-Protocol.h" \
-  "$work/header-fixtures/NSObject+Categories.h"
+  "$work/header-fixtures/NSObject+Categories.h" \
+  || { echo "--- HDGeneratorFixture.h ---"; cat -n "$work/header-fixtures/HDGeneratorFixture.h"; exit 1; }
 # Clients may already have imported Foundation before an ordinary app header.
 env -u SDKROOT "$compiler" -isysroot "$sdk" -x objective-c-header -fobjc-arc -fblocks \
   -fsyntax-only -Werror -include Foundation/Foundation.h "$work/header-fixtures/HDGeneratorFixture.h"
