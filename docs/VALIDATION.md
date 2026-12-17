@@ -78,6 +78,22 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 | 元数据扫描不初始化目标类 | 类清单仅存 NSValue 裸指针，Class 局部/参数显式 unsafe，原 Mac generator 的真实未初始化类计数与生成文件检查 | 导出前后目标 +initialize 计数均零且声明仍产出；小红书/UIScreen 样本不再因 retain 类触发主线程初始化等待 | 已接入真机 watchdog 原因修复，源码静态复核，Mac 用例未执行，待 CI/设备 |
 | 注入启动完成后后台导出 | HDInjectionScheduler 的通知/主队列返回/扩展 idle 门控，HDInjection 异步准备、loaded-only 导出、分片预算/独立 watchdog；Mac scheduler 三场景与 generator 预算用例 | constructor/启动通知栈不 dump，后台恰一次且主线程继续响应；不主动初始化 UIKit 或加载新 target 镜像，20s 协作/25s 独立/启动30s/CLI60s/IPC100s 超时状态正确，discover 9.59.1 原场景不再 0x8BADF00D；对应 deb/检查报告与设备复验 | 真实崩溃已记录并接入修复/回归；仅静态复核，新原生用例未执行，待 CI/设备 |
 
+## 当前启动 watchdog 修复验收
+
+Yahel 反馈小红书 discover 9.59.1、iOS15.1.1：HDInjectedEntry 在 dyld initializer 内同步
+进入生成器，UIScreen initialize 等待主线程超过20秒，watchdog0x8BADF00D。修复功能提交
+依次为 `b0351e3`（不 retain 目标类）、`9a4eb7f`（启动完成后后台执行与分片/超时）、
+`73f614c`（main 前快照并清除注入环境）。已非 force 推送 feat/v0.1，未合 main。
+
+`73f614c` 静态检查通过：5 Python、4 shell/postinst、4 heredoc、4 plist、workflow6段脚本/
+指定工具链、81双语键与格式、UIKit/字体、Markdown UTF-8、八类 Mac fixture 接入和本批 diff。
+新增未初始化类计数、真实生成预算到期、启动通知/晚请求/扩展调度用例均未编译执行。
+不得将静态检查写成设备崩溃已修复。还需对应 workflow 成功、deb/SHA-256、package-check.json、
+host-checks.txt，以及原设备小红书全映像/单映像、UI启动可交互、超时/取消/输出清理复验。
+
+本机当前没有 Codemagic/Vault 认证入口，API 只读请求为401，公开 GitHub checks/status未提供
+可用构建链接；本批没有新 build ID 或 deb，也没有重复触发已成功构建。
+
 ## 构建证据（历史失败与后续接续记录）
 
 2026-12-17 从远端接入的 DEVLOG 提供了以下后续记录。本机只读审阅提交与记录，未重新运行
