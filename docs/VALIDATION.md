@@ -205,6 +205,12 @@ cache-only framework executable 名解析已逐模块推送，原 inspector fixt
 
 ## 设备取证（待录入）
 
+截至 `fe991ae` 再次通过全量静态 suite，新增指纹脚本后为 5 Python AST；其余保持
+4 shell/3 heredoc/4 plist、6 workflow 脚本/工具链/分支/3 artifacts、81 双语键/69 字面量 lookup、
+UIKit/字体、8 Markdown/README 链接、7 类原生入口及四项 ipsw 补丁/指纹接入与 diff。
+指纹临时文件检查已在本机通过，不涉及构建或 helper 执行。匿名聚合引号边界的新 decoder
+用例尚未编译执行；helper 缓存与包检查的实际构建产物对应仍待 CI，不据静态结果关闭验收项。
+
 截至 `95214cd`，已补固定 ipsw 第四项写错误传播补丁、短文件名路径过长边界与 FrontBoard
 未提交取消/PID 交接边界。再次通过同范围全量静态 suite（4 Python/4 shell/3 heredoc/4 plist、
 6 workflow 脚本/工具链/分支/3 artifacts、81 双语键/69 字面量 lookup、UIKit/字体、8 Markdown/
