@@ -1,4 +1,10 @@
 # DEVLOG
+## 最新接续检查点（2026-12-17 CST，feat/v0.1）
+- 本轮从干净同步 `475793b` 接续，已逐模块deploy key非force推送 `6206701`（done真实写盘后检查同一25秒期限，撤旧标记再改写失败；两个新边界，总21个host子进程场景）、`70b17b8`（CLI同级ZIP及.UUID.tmp完整组件预算；九个长名样本和独立CRC/解包校验接入）。两个模块各有DEVLOG/VALIDATION和用法说明，原存量实现/提交均保留。
+- 全量本地静态检查通过5Python AST、4shell/postinst、7Python heredoc、4plist/entitlements、workflow6脚本/机型/Xcode16.4/feature与main触发/3产物、81双语键/92lookup、UIKit/字体、8Markdown/README链接、九类native入口/五启动/两watchdog/取消与syntax gates、Objective-C括号和diff。额外实际执行CI文本抽取并比对生产finalizer+runner逐字一致、核对21场景及marker撤下顺序；计算九个ZIP样本字节长度/Unicode边界/临时文件≤255/目的唯一，并确认app自动名称≤192仍沿原ZIP保护路径。本机没有调用clang/swiftc/Go构建、未执行原生fixture/实包解压/UI或设备代码。
+- 继续通读CLI启动/监督/收集/静态/解密、runtime/decoder/generator、UIKit四页和打包链；另只读LLVM llvmorg-19.1.7 DeclObjC.cpp/SemaDeclObjC.cpp，确认非对象结果不推断init family，没有为该假设增加无依据回退或提交。/tmp辅助脚本可在换机后重建，不是产品/构建输入。
+- 仍须覆盖 `70b17b8` 及全部前序启动修复的headerdump-roothide终态、deb/SHA256、host-checks.txt/package-check.json，以及discover9.59.1/iOS15.1.1原机启动交互/单全映像/超时取消/清理归属证据。done撤下与FrontBoard读取、成功finalizer与watchdog退出仍不是原子协议，不把新增时钟边界用例视为解决并发竞争。无新live build handle，不重触发已有成功构建，不将旧失败当当前终态，不合main；goal active。后继优先处理真实CI/设备结果，否则继续找明确错误出口，小步一模块提交推送，不重复同一构建阻塞记录。
+
 ## 模块：CLI 同级 ZIP 及临时文件的长目录名（2026-12-17 CST）
 - `6206701` 已deploy key非force推送。接续审计确认CLI的dest=directory+.zip、temp=dest+.UUID.tmp让211–255字节的合法目录叶名因45字节完整后缀超出255而失败；此前app分享临时ZIP修复不覆盖这个CLI writer。
 - 生产writer从canonical root构造同级ZIP；≤210字节名称保留原名，超出时取不拆Unicode scalar的≤140字节前缀、`-`和原UTF-8叶名完整SHA256（最终ZIP≤209字节、临时≤250）。保留原exclusive link发布/不覆盖/失败unlink语义与ZIP内部完整根目录名，不更改UI分享实现。App自动输出叶名最大192字节，仍保留原同级名和运行中ZIP.UUID.tmp保护规则。

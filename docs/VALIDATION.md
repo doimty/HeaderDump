@@ -179,6 +179,12 @@ Python文本抽取并核对源码相等，未编译或运行原生用例。全�
 本机完成全量静态检查和生产文本抽取一致性核对，没有编译/运行这些Mac用例或UI/设备代码。
 下一份验收构建须覆盖 `53d5190`，done写入本身与watchdog的并发发布仍需另行取证。
 
+`475793b` 保留timeout首次JSON失败后备用记录的124和原原因；`6206701` 再检查done真实写盘后
+的同一期限，两个新边界使注入收尾fixture总计21个独立场景。`70b17b8` 覆盖CLI长目录的同级
+ZIP与.UUID.tmp名称预算，九个样本接入原writer及独立Python CRC/解包检查。三项均仅本地
+静态核验，未编译运行Mac用例、writer或实包解压。下一份验收构建须覆盖 `70b17b8` 及其
+全部前序修复；done撤下与FrontBoard读取、成功退出与watchdog的并发仍待验证，未合main。
+
 本机当前没有 Codemagic/Vault 认证入口，API 只读请求为401，公开 GitHub checks/status未提供
 可用构建链接；本批没有新 build ID 或 deb，也没有重复触发已成功构建。
 
