@@ -80,6 +80,7 @@ final class ExportsController: HouseTableController, UISearchResultsUpdating {
     private let search = UISearchController(searchResultsController: nil)
     private var items: [ExportItem] = []; private var filtered: [ExportItem] = []
     private var loading = false; private var reloadPending = false; private var errorMessage: String?
+    private var deletionError: String?
     private var lastRunning: Bool?
     private var archiving = false
     private var filterRevision = 0
@@ -188,15 +189,16 @@ final class ExportsController: HouseTableController, UISearchResultsUpdating {
         filterQueue.addOperation(operation)
     }
     private func displayResults() {
-        tableView.reloadData(); showEmpty(filtered.isEmpty ? (errorMessage ?? L(items.isEmpty ? "no_exports" : "no_results")) : nil)
+        tableView.reloadData(); showEmpty(filtered.isEmpty ? (deletionError ?? errorMessage ?? L(items.isEmpty ? "no_exports" : "no_results")) : nil)
     }
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { filtered.count }
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         let job = ExportJob.shared
         let location = directory.map { Paths.real($0.path) }
             ?? ((job.running ? "\(job.title) · \(job.message)\n" : "") + Preferences.outputRoot)
-        // A failed historical root must stay visible even if another root has files.
-        return [errorMessage, location].compactMap { $0 }.joined(separator: "\n\n")
+        // Scan results must not erase a deletion failure that arrived offscreen.
+        // Historical root errors also remain visible alongside available files.
+        return [deletionError, errorMessage, location].compactMap { $0 }.joined(separator: "\n\n")
     }
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let item = filtered[indexPath.row]
@@ -269,6 +271,7 @@ final class ExportsController: HouseTableController, UISearchResultsUpdating {
         alert.addAction(UIAlertAction(title: L("cancel"), style: .cancel))
         alert.addAction(UIAlertAction(title: L("delete"), style: .destructive) { [weak self] _ in
             guard ExportFiles.canDelete(url) else { return }
+            self?.deletionError = nil; self?.displayResults()
             DispatchQueue.global(qos: .userInitiated).async {
                 do {
                     try FileManager.default.removeItem(at: url)
@@ -284,7 +287,19 @@ final class ExportsController: HouseTableController, UISearchResultsUpdating {
                             self.navigationController?.popViewController(animated: true)
                         } else { self.reload() }
                     }
-                } catch { DispatchQueue.main.async { self?.showError(error) } }
+                } catch {
+                    let message = LF("delete_failed", url.lastPathComponent, error.localizedDescription)
+                    DispatchQueue.main.async {
+                        guard let self = self else { return }
+                        self.deletionError = message; self.displayResults(); self.reload()
+                        // A recursive removal may have made partial progress.
+                        // Refresh that state, while retaining the error for a
+                        // later visit when an alert cannot be presented now.
+                        if self.isViewLoaded, self.view.window != nil,
+                           self.navigationController?.topViewController === self,
+                           self.presentedViewController == nil { self.showError(HDError(message)) }
+                    }
+                }
             }
         })
         present(alert, animated: true)
