@@ -237,14 +237,19 @@ int main(int argc,const char *argv[]) {
                 if(types.count==4)[arrayProtocol appendFormat:@"- (void)array%lu:(%@)values;\n",(unsigned long)arrayIndex++,types[3].abstractType];
             }
             [arrayProtocol appendString:@"@end\n"];
-            NSString *source=[decoder.structureHeader stringByAppendingFormat:@"\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n",[pair declaration:@"pair"],[[decoder decode:"^[3i]"] declaration:@"arrayPointer"],[bitfieldPointer declaration:@"bitfieldPointer"],[pointerArray declaration:@"pointerArray"],[opaque declaration:@"opaqueValue"],[opaqueArray declaration:@"opaqueArray"],[opaquePointer declaration:@"opaquePointer"],[[decoder decode:"^?"] declaration:@"callback"],[[decoder decode:"^^?"] declaration:@"callbackPointer"],[[decoder decode:"[2^?]"] declaration:@"callbacks"]];
-            source=[source stringByAppendingString:arrayProtocol];
-            source=[source stringByAppendingFormat:@"\n%@;\n%@;\n",[opaqueAtomicPointer declaration:@"opaqueAtomicPointer"],[atomicOpaquePointer declaration:@"atomicOpaquePointer"]];
-            source=[source stringByAppendingFormat:@"\n%@;\n",[keywordObject declaration:@"keywordObject"]];
-            source=[source stringByAppendingFormat:@"\n%@;\n%@;\n",[partialProtocols declaration:@"partialProtocols"],[noisyProtocols declaration:@"noisyProtocols"]];
+            NSMutableString *declarations=[NSMutableString stringWithFormat:@"\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n",[pair declaration:@"pair"],[[decoder decode:"^[3i]"] declaration:@"arrayPointer"],[bitfieldPointer declaration:@"bitfieldPointer"],[pointerArray declaration:@"pointerArray"],[opaque declaration:@"opaqueValue"],[opaqueArray declaration:@"opaqueArray"],[opaquePointer declaration:@"opaquePointer"],[[decoder decode:"^?"] declaration:@"callback"],[[decoder decode:"^^?"] declaration:@"callbackPointer"],[[decoder decode:"[2^?]"] declaration:@"callbacks"]];
+            [declarations appendString:arrayProtocol];
+            [declarations appendFormat:@"\n%@;\n%@;\n",[opaqueAtomicPointer declaration:@"opaqueAtomicPointer"],[atomicOpaquePointer declaration:@"atomicOpaquePointer"]];
+            [declarations appendFormat:@"\n%@;\n",[keywordObject declaration:@"keywordObject"]];
+            [declarations appendFormat:@"\n%@;\n%@;\n",[partialProtocols declaration:@"partialProtocols"],[noisyProtocols declaration:@"noisyProtocols"]];
             NSUInteger index=0;
             for(NSString *encoding in [objectStorage.allKeys sortedArrayUsingSelector:@selector(compare:)])
-                source=[source stringByAppendingFormat:@"\nstruct HDStorageCase%lu { %@; };\n",(unsigned long)index++,[[decoder decode:encoding.UTF8String] declaration:@"storage"]];
+                [declarations appendFormat:@"\nstruct HDStorageCase%lu { %@; };\n",(unsigned long)index++,[[decoder decode:encoding.UTF8String] declaration:@"storage"]];
+            // Match the production generator: decode every declaration first,
+            // then snapshot the shared types and their collected forward names.
+            NSString *source=[decoder.structureHeader stringByAppendingString:declarations];
+            NSRange stringForward=[source rangeOfString:@"@class NSString;"],stringStorage=[source rangeOfString:@"NSString * __unsafe_unretained /* ARC ownership unavailable */ *storage;"];
+            HDCheck(stringForward.location!=NSNotFound && stringStorage.location!=NSNotFound && NSMaxRange(stringForward)<stringStorage.location,@"The standalone header declares NSString before its ownership-qualified storage pointer");
             NSError *error=nil;
             HDCheck([source writeToFile:output atomically:YES encoding:NSUTF8StringEncoding error:&error],error.localizedDescription?:@"Write generated fixture");
         }

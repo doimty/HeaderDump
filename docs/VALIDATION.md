@@ -1,8 +1,9 @@
 # v0.1 验收记录
 
 接续基线为 `feat/v0.1` 的 `15f9885`。以下是合并 main 的证据要求；截至 2026-12-17 CST，
-本次工作仅做源码审查及不涉及构建/设备执行的静态检查。**还没有本次提交对应的 Codemagic
-build ID、deb SHA-256、设备结果或 UI 截图，功能闭环未证明，不合 main。**
+已收到新账号对 `a9e592f` 的 Codemagic 失败记录：类型解码程序通过，随后生成头文件的
+clang 检查因缺少 NSString 前置声明失败，详情见下方。**尚无成功 deb、package-check.json、
+deb SHA-256、设备结果或 UI 截图；修复提交待复验，功能闭环未证明，不合 main。**
 
 遵守 SPEC 的本机限制：不在此 Linux 环境构建、不运行设备代码。Codemagic 构建由
 supervising agent 触发；将构建日志和产物信息写入本文件及 DEVLOG 后继续修复。
@@ -19,7 +20,7 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 | runtime 加密应用与扩展 | 挂起启动、注入、FrontBoard 临时 tweak 回退，三个 spawn 入口均回收 rc=202 的已创建子进程 | App Store 样本主程序/框架成功；扩展成功或启动受限 WARN/skipped；计划/IPC/清单错误必须 fatal；反复 rc=202 后无僵尸子进程 | 待设备；历史直接 spawn rc=202 |
 | FrontBoard 请求与输出收集 | `jbroot:/usr/lib/hdump/requests` root:wheel 0755/请求 0644、跨进程锁、mobile collector、Mac production launcher 假服务 fixture | Mac 成功/服务错误/提交异常/取消/PID 查询异常的 PID 交接及 Mach send right 释放回归通过；deb 带请求目录，sandbox 内能读取新路径、并发任务互斥、超时/取消/服务错误后已观察到的新 PID、请求及 tweak 清理，输出归 mobile；复制中 inode/大小变化或提前 EOF/增长报错，不无限跟随新增字节 | 用例/源码已接入；待 CI/设备 |
 | 头文件语义 | Mac CI production generator fixture + 类/协议/category/ivar/property/method/type decoder，含 combine:: 空标签、动态注册异常签名/缺失属性类型/非法 accessor/重复 T/G/S keys、category/协议重复属性与同名类/实例属性、协议重复方法/required 优先与同名 +/- selector、关键字声明名与合法 int:/return selector、对象存储指针 ARC ownership 回退、Class 返回的 init-family none 回退 | Mac 样本生成头文件 clang 检查通过；与设备元数据/参考输出核对 required/optional、setter/getter、struct/block/pointer/bitfield、空参数标签、重复属性保留首项并警告且类/实例分别计名、重复 T 与 runtime 首项查找一致且非法首项保留注释回退、重复 accessor 保留首个合法项/先非法后合法可恢复并准确诊断、协议方法每范围一声明/required 优先/optional-only 保留，非法名称及不可恢复的 ownership/method family 回退携带具体 warnings，重复诊断不耗尽独立 warning 名额 | 用例已写，待 CI/设备样本 |
-| 防御性解析/Swift 跳过/非法编码 | Mac 主机 `impl/tests/check-type-decoder.sh`，含函数指针/双指针/const 数组指针、struct/union/匿名名称碰撞、零宽 b0 位域对齐屏障、t/T 128 位整数、C11 atomic 值/依赖、j 整数复数、非法方法数组返回/void 参数、qualified void 值/属性、真实 callback ivar/方法 | 正常/畸形/深度/超长回归、指针层级/聚合身份与生成 fixture clang 检查通过，设备不崩溃 | 用例已写，未运行 |
+| 防御性解析/Swift 跳过/非法编码 | Mac 主机 `impl/tests/check-type-decoder.sh`，含函数指针/双指针/const 数组指针、struct/union/匿名名称碰撞、零宽 b0 位域对齐屏障、t/T 128 位整数、C11 atomic 值/依赖、j 整数复数、非法方法数组返回/void 参数、qualified void 值/属性、真实 callback ivar/方法 | 正常/畸形/深度/超长回归、指针层级/聚合身份与生成 fixture clang 检查通过，设备不崩溃 | a9e592f decoder 程序 passed；生成头 clang 失败，修复待 CI |
 | readonly 与 setter 冲突元数据 | 原 Mac generator fixture 动态注册 R/S 两种顺序，包含 @dynamic | 生成头 clang 检查通过；只读属性的冲突 setter 留在注释和具体 warning，属性选项中不保留冲突且 @dynamic 注释不丢失 | 用例已写，待 CI |
 | 异常 dealloc 返回值与属性隐式 getter | 原 Mac generator fixture 动态协议、生成头 clang 入口 | 精确无参数实例 dealloc 的非 void 结果留在原签名注释和具体 warning；默认/自定义 dealloc 实例属性也保留属性及 dynamic 注释，不能隐式发布非法 getter；正常 void、类方法/类属性、__dealloc 和 dealloc: 继续声明，头文件 ARC 检查通过 | 用例已写，待 CI |
 | 对象数组方法参数 ownership | 原 Mac decoder fixture、generator 真实对象数组方法及既有生成头 clang 入口 | 直接/嵌套/Class/命名对象数组参数保留 bounds，带 ownership 注释回退和独立 warning，ARC 声明检查通过；非对象参数和普通对象 ivar 数组不引入无关限定 | 用例已写，待 CI |
@@ -36,7 +37,26 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 | 已导出预览/ZIP 分享/Filza/删除/设置 | UIKit controllers，扫描中刷新合并/部分读取失败 footer、逐项属性读取错误隔离、目录分享新快照/重复请求合并、后台可取消搜索、预览页内读取状态 | .h 比例字体高亮、预览读满初始大小且读取期间截断/增长明确报错、读取失败在切 Tab/其他呈现后返回仍可见、大目录连续查询/清空/扫描刷新仅显示最新过滤结果、分享有效 ZIP、删除子文件后分享父目录不含旧文件、快速连点仅一份归档、归档中切页/弹窗后不展示且临时快照清理、Filza 真路径、活动目录/最终 ZIP/同级 ZIP.UUID.tmp 均不能分享或删除、自定义中文/空格路径有效且内部控制字符被拒绝；扫描时切换输出根/导出完成后新结果可见，总览 footer 在任务持续运行时更新进度且不重扫/替换列表，消失项不丢后续 sibling，历史根错误可见，已浏览目录被外部删除后刷新显示读取错误 | 待设备 |
 | 中文开源说明与非官方声明 | README、MIT LICENSE、模块文档 | 文档与实际行为一致、上游许可随包 | 源码已补；随包证据待 CI |
 
-## 构建证据（待录入）
+## 构建证据（一次失败已记录，修复待复验）
+
+用户补充的 Codemagic 新账号记录（本机未重新触发）：
+
+| 字段 | 证据 |
+| --- | --- |
+| App ID | `6b23422182d7103daae30285` |
+| Build ID / 链接 | [`6b2342252c1fce39de9bb3d3`](https://codemagic.io/app/6b23422182d7103daae30285/build/6b2342252c1fce39de9bb3d3) |
+| 分支 / workflow | `feat/v0.1` / `headerdump-roothide` |
+| 提交 | `a9e592fc9e00b48e76459edd6fbcbc081671f37c` |
+| 结果 | `Native regressions (Mac host only)` 失败 |
+| 已观察到的通过项 | 日志 `Type decoder: passed`，只覆盖该提交的 decoder 程序断言 |
+| 首个失败 | `generated.h:146` 的 `struct HDStorageCase2` 使用 NSString 时没有前置声明；`unknown type name 'NSString'`，随后 ownership 被视为非对象 `int *`，共 2 errors |
+| 未执行 | 其余 Mac fixture 尚未到达；`Build ipsw`、`Build deb`、`Check package` 均 skipped，无成功 deb/检查报告 |
+| 本次修复与复验 | `TypeDecoderTests.m` 先解码/组装全部声明，再取得 `structureHeader`，检查 `@class NSString;` 先于带 ownership 的存储指针。保留原无 Foundation 预导入的 clang `-Werror` gate；本机仅静态核验，下一次构建待排队 |
+
+根因位于 fixture 的类型收集/头部快照顺序；生产 `HDGenerateHeaders` 已在全部类型解码后写公共
+Structs 头。本次没有移除 `__unsafe_unretained` 或补 Foundation umbrella 来掩盖缺失前置声明。
+后续只有对应修复提交的日志通过该 gate，才能认定此次编译错误消除；较新的对象数组参数
+用例也尚未被此次 `a9e592f` 构建覆盖。用户要求先静态复核、再排队，本轮不重触发构建。
 
 必须记录提交 SHA、workflow `headerdump-roothide`、Codemagic build ID/链接、结论、deb 文件名、
 SHA-256、`package-check.json`、`host-checks.txt`、失败步骤的完整日志。Mac 回归日志携带提交 SHA、
@@ -44,13 +64,13 @@ clang 版本和七类 production fixture 的输出，workflow 用 pipefail 保�
 检查通过的 commit 必须覆盖拟合并代码。
 仅有 `codemagic.yaml`、GitHub 没有 check run、或 shell/YAML 语法通过都不构成 deb 产出证据。
 
-本次只读查看 GitHub：在 `d066174`、`8bceb35` 时 check-runs 返回 0，早期 commit status 接口遇到 API 限流；
+此前只读查看 GitHub（新账号构建前的历史）：在 `d066174`、`8bceb35` 时 check-runs 返回 0，早期 commit status 接口遇到 API 限流；
 `1318115` 的 check-runs 仍为 0，status 返回 pending 但 statuses 为空，分支 GitHub Actions runs 也为 0。
 `1542a1b` 的 check-runs 为 0、status pending/statuses 为空，公开 releases 为空。
 `2cd2aa5` 的相同三个只读查询仍分别为 0、pending/空 statuses、空 releases。
 `6029141` 的复查也为 check-runs=0、status pending/statuses=[]、releases=[]。
 这些结果无法说明 Codemagic 是否已经运行，也无法替代该服务的 build 状态。
-连续三轮无法取得 Codemagic/Vault 入口及构建证据，当前没有可轮询的 build handle。
+当时连续三轮无法取得 Codemagic/Vault 入口及构建证据，没有可轮询的 build handle。
 由 MATERIALS 指定的 supervising agent 对 feature 最新干净提交触发 workflow 后，
 以 build ID、日志和实际产物继续本表验收；不能将重复公开查询视为构建等待或成功。
 
