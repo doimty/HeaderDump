@@ -121,6 +121,13 @@ pending且statuses空，未取得可验证的构建终态。
 不得将静态检查写成设备崩溃已修复。还需对应 workflow 成功、deb/SHA-256、package-check.json、
 host-checks.txt，以及原设备小红书全映像/单映像、UI启动可交互、超时/取消/输出清理复验。
 
+随后 `cc518d4` 补齐 runtime 超长头文件名、父类/协议导入与 manifest 一致性，`dbfe34f` 修正
+worker只按done去重而漏发同数量新映像名。两项分别新增到原 Mac generator/supervisor 入口，
+未编译执行；下一份源码验收须覆盖这两笔，仍包含此前全部启动watchdog修复。
+`dbfe34f` 本机全量静态检查通过（5Python/4shell/5heredoc/4plist、6workflow段、81双语键、
+UIKit/字体、8Markdown、八类回归入口与本批diff），新增真实动态元数据/长名头clang入口和
+真实socket/JSON/PROGRESS输出捕获均仅检查接入，不能当作原生用例、deb或设备通过。
+
 本机当前没有 Codemagic/Vault 认证入口，API 只读请求为401，公开 GitHub checks/status未提供
 可用构建链接；本批没有新 build ID 或 deb，也没有重复触发已成功构建。
 
