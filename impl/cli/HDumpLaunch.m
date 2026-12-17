@@ -86,6 +86,9 @@ BOOL HDLaunchAppViaFBS(NSString *bundleID,NSDictionary<NSString *,NSString *> *e
         dispatch_semaphore_signal(done);
     };
     @try{
+        // Creating a client port (or selecting the port-less fallback) may take
+        // time. A stop request received there must not start a fresh app.
+        if(HDInterrupted()){if(error)*error=HDError(HDInterruptionStatus(),@"Export interrupted before submitting the FrontBoard launch request.");return NO;}
         if(client!=MACH_PORT_NULL)((void(*)(id,SEL,id,id,mach_port_t,id))objc_msgSend)(service,open,bundleID,options,client,result);
         else ((void(*)(id,SEL,id,id,id))objc_msgSend)(service,openNoPort,bundleID,options,result);
         BOOL answered=NO;double deadline=HDFBSClock()+20;

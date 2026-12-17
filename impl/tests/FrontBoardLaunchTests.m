@@ -8,7 +8,8 @@
 
 // A host-only service supplies the private selectors used by the production
 // launcher. It never starts or terminates a process; getpid() is only an identity.
-typedef enum {Success,ServiceError,SubmissionException,Cancelled,PIDException} Scenario;
+typedef enum {Success,ServiceError,SubmissionException,Cancelled,PIDException,CancelledDuringPortCreation} Scenario;
+typedef enum {ClientPort,NullClientPort,OnlyNoPort,NoFallback} LaunchAPI;
 static BOOL interrupted;
 BOOL HDInterrupted(void){return interrupted;}
 int HDInterruptionStatus(void){return 143;}
@@ -18,17 +19,28 @@ NSError *HDError(NSInteger code,NSString *message){return [NSError errorWithDoma
 
 @interface FBSSystemService : NSObject
 @property(nonatomic) Scenario scenario;
+@property(nonatomic) LaunchAPI api;
 @property(nonatomic) BOOL submitted;
+@property(nonatomic) BOOL usedPortless;
 @property(nonatomic) mach_port_t client;
+@property(nonatomic,copy) NSDictionary *options;
 + (instancetype)sharedService;
 - (mach_port_t)createClientPort;
 - (pid_t)pidForApplication:(NSString *)identifier;
 - (void)openApplication:(NSString *)identifier options:(NSDictionary *)options clientPort:(mach_port_t)port withResult:(void (^)(NSError *))result;
+- (void)openApplication:(NSString *)identifier options:(NSDictionary *)options withResult:(void (^)(NSError *))result;
 @end
 static FBSSystemService *service;
 @implementation FBSSystemService
 + (instancetype)sharedService{return service;}
+- (BOOL)respondsToSelector:(SEL)selector{
+    if(self.api==OnlyNoPort && (selector==@selector(createClientPort) || selector==@selector(openApplication:options:clientPort:withResult:)))return NO;
+    if(self.api==NoFallback && selector==@selector(openApplication:options:withResult:))return NO;
+    return [super respondsToSelector:selector];
+}
 - (mach_port_t)createClientPort{
+    if(self.scenario==CancelledDuringPortCreation)interrupted=YES;
+    if(self.api==NullClientPort || self.api==NoFallback)return MACH_PORT_NULL;
     mach_port_t port=MACH_PORT_NULL;
     if(mach_port_allocate(mach_task_self(),MACH_PORT_RIGHT_RECEIVE,&port)!=KERN_SUCCESS)return MACH_PORT_NULL;
     if(mach_port_insert_right(mach_task_self(),port,port,MACH_MSG_TYPE_MAKE_SEND)!=KERN_SUCCESS){mach_port_destroy(mach_task_self(),port);return MACH_PORT_NULL;}
@@ -41,37 +53,61 @@ static FBSSystemService *service;
     return getpid();
 }
 - (void)openApplication:(NSString *)identifier options:(NSDictionary *)options clientPort:(mach_port_t)port withResult:(void (^)(NSError *))result{
-    (void)identifier;(void)options;(void)port;self.submitted=YES;
+    (void)identifier;(void)port;self.submitted=YES;self.options=options;
     if(self.scenario==SubmissionException)@throw [NSException exceptionWithName:@"HDSubmitFixture" reason:@"Submission failed" userInfo:nil];
     if(self.scenario==Cancelled)interrupted=YES;
     result(self.scenario==ServiceError?HDError(71,@"Service rejected launch"):nil);
+}
+- (void)openApplication:(NSString *)identifier options:(NSDictionary *)options withResult:(void (^)(NSError *))result{
+    self.usedPortless=YES;
+    [self openApplication:identifier options:options clientPort:MACH_PORT_NULL withResult:result];
 }
 @end
 
 static NSUInteger failures;
 static void Check(BOOL ok,NSString *message){if(!ok){fprintf(stderr,"FAIL %s\n",message.UTF8String);failures++;}}
-static void Run(Scenario scenario){
-    interrupted=NO;service=[FBSSystemService new];service.scenario=scenario;
+static void Run(Scenario scenario,LaunchAPI api){
+    interrupted=NO;service=[FBSSystemService new];service.scenario=scenario;service.api=api;
+    NSDictionary *environment=@{@"DYLD_INSERT_LIBRARIES":@"/fixture/libhdumpruntime.dylib"};
     pid_t pid=0;NSError *error=nil;BOOL launched=NO,caught=NO;
-    @try{launched=HDLaunchAppViaFBS(@"com.example.fixture",@{},&pid,&error);}
+    @try{launched=HDLaunchAppViaFBS(@"com.example.fixture",environment,&pid,&error);}
     @catch(NSException *exception){caught=YES;Check([exception.name hasPrefix:@"HD"],@"Expected fixture exception");}
     BOOL throws=scenario==SubmissionException || scenario==PIDException;
     Check(caught==throws,@"Launch exceptions unwind to the caller");
     if(!throws){
-        Check(launched==(scenario==Success),@"Service reply/cancellation controls success");
-        Check(scenario==Success?error==nil:error.code==(scenario==Cancelled?143:71),@"Service failure and cancellation retain their code");
+        BOOL success=scenario==Success && api!=NoFallback;
+        Check(launched==success,@"Service reply/cancellation and API availability control success");
+        Check(success?error==nil:error.code==((scenario==Cancelled || scenario==CancelledDuringPortCreation)?143:71),@"Service failure and cancellation retain their code");
     }
-    Check(pid==(scenario==PIDException?0:getpid()),@"Observed new PID reaches caller cleanup on success, error, cancellation and submission exception");
+    BOOL expectedSubmission=scenario!=CancelledDuringPortCreation && api!=NoFallback;
+    Check(service.submitted==expectedSubmission,@"Cancellation during port creation and a missing fallback never submit an app launch");
+    Check(service.usedPortless==(expectedSubmission && api!=ClientPort),@"Null/missing client-port APIs use the port-less fallback; a valid port keeps the port API");
+    if(expectedSubmission){
+        BOOL foundEnvironment=NO;
+        // Symbols may be available on a future host SDK; inspect values without
+        // assuming that HDFBSKey selected the hard-coded fallback key strings.
+        for(id value in service.options.allValues)if([value isKindOfClass:NSDictionary.class]){
+            NSArray *values=[value allValues];
+            if([values containsObject:environment] && [values containsObject:@[]])foundEnvironment=YES;
+        }
+        Check(foundEnvironment,@"Both FrontBoard selectors preserve the runtime injection environment");
+    }
+    Check(pid==(!expectedSubmission || scenario==PIDException?0:getpid()),@"Observed new PID reaches caller cleanup only after submission, including error, cancellation and exception");
     mach_port_t port=service.client;mach_port_urefs_t references=0;
-    Check(port!=MACH_PORT_NULL,@"Host fixture created a client port");
-    kern_return_t status=mach_port_get_refs(mach_task_self(),port,MACH_PORT_RIGHT_SEND,&references);
-    Check(status==KERN_INVALID_RIGHT || (status==KERN_SUCCESS && references==0),@"Launch client send right is released on every exit, including PID-query exceptions");
-    if(port!=MACH_PORT_NULL)mach_port_destroy(mach_task_self(),port);
+    Check((port!=MACH_PORT_NULL)==(api==ClientPort),@"Host fixture creates a client port only for the port API");
+    if(port!=MACH_PORT_NULL){
+        kern_return_t status=mach_port_get_refs(mach_task_self(),port,MACH_PORT_RIGHT_SEND,&references);
+        Check(status==KERN_INVALID_RIGHT || (status==KERN_SUCCESS && references==0),@"Launch client send right is released on every exit, including pre-submission cancellation and PID-query exceptions");
+        mach_port_destroy(mach_task_self(),port);
+    }
     service=nil;interrupted=NO;
 }
 int main(void){
     @autoreleasepool{
-        Run(Success);Run(ServiceError);Run(SubmissionException);Run(Cancelled);Run(PIDException);
+        for(LaunchAPI api=ClientPort;api<=OnlyNoPort;api++){
+            Run(Success,api);Run(ServiceError,api);Run(SubmissionException,api);Run(Cancelled,api);Run(PIDException,api);
+        }
+        Run(Success,NoFallback);Run(CancelledDuringPortCreation,ClientPort);Run(CancelledDuringPortCreation,NullClientPort);
         fprintf(stderr,"FrontBoard launcher: %s (%lu failures)\n",failures?"FAILED":"passed",(unsigned long)failures);
         return failures?1:0;
     }
