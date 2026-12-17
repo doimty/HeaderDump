@@ -238,6 +238,9 @@ instance method with an init-family selector returning `Class` gets an annotated
 `objc_method_family(none)` fallback and a warning, because ARC rejects `Class` as
 an init result. Lowercase continuations such as initialize and class methods keep
 their existing declarations.
+An exact instance `dealloc` with a non-void result cannot be declared under ARC;
+its original signature is preserved only in a comment with a specific warning.
+Valid void dealloc, class methods and other selector spellings remain declarations.
 
 Device validation is required for Dopamine/RootHide injection and persona support.
 `hdump list system [--json]` lists shared-cache images and system frameworks/libraries,

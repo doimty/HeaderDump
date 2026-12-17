@@ -33,6 +33,8 @@ env -u SDKROOT "$compiler" -isysroot "$sdk" -x objective-c-header -fobjc-arc -fb
   "$work/header-fixtures/HDGeneratorChild-Protocol.h" "$work/header-fixtures/NSCopying-Protocol.h" \
   "$work/header-fixtures/HDGeneratorDuplicateProperties-Protocol.h" \
   "$work/header-fixtures/HDGeneratorDuplicateMethods-Protocol.h" \
+  "$work/header-fixtures/HDGeneratorDeallocMetadata-Protocol.h" \
+  "$work/header-fixtures/HDGeneratorValidDealloc-Protocol.h" \
   "$work/header-fixtures/NSObject+Categories.h"
 # Clients may already have imported Foundation before an ordinary app header.
 env -u SDKROOT "$compiler" -isysroot "$sdk" -x objective-c-header -fobjc-arc -fblocks \

@@ -102,6 +102,13 @@ static NSString *HDMethod(SEL sel,const char *encoding,Method method,BOOL instan
         HDType *type=types[i+3];
         [line appendFormat:@"%@%@:(%@)arg%lu",i?@" ":@"",labels[i],type.abstractType,(unsigned long)i+1];
     }
+    // Only the exact unary instance selector is ARC's dealloc family. Runtime
+    // metadata can carry a non-void result, which cannot be redeclared under
+    // ARC. Preserve that signature as a comment instead of inventing a result.
+    if(instance && [selector isEqualToString:@"dealloc"] && !([result.kind isEqualToString:@"scalar"] && [result.base isEqualToString:@"void"])){
+        [decoder warn:[NSString stringWithFormat:@"Instance method dealloc returns %@; ARC requires void, so its signature was retained only in a comment.",result.abstractType]];
+        return [NSString stringWithFormat:@"// Omitted under ARC (dealloc must return void): %@;\n",line];
+    }
     // ARC infers init after leading underscores unless the next byte is a
     // lowercase letter. Class is an object pointer, but never a legal init
     // result; source may explicitly use objc_method_family(none), which runtime

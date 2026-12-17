@@ -201,6 +201,23 @@ int main(int argc,const char *argv[]){
             objc_registerProtocol(duplicateMethods);
             Check(class_addProtocol(HDGeneratorBase.class,duplicateMethods),@"Adopt dynamic duplicate-method protocol");
         }
+        Protocol *deallocMetadata=objc_allocateProtocol("HDGeneratorDeallocMetadata");
+        Check(deallocMetadata!=nil,@"Allocate protocol with an invalid ARC dealloc result");
+        if(deallocMetadata){
+            protocol_addMethodDescription(deallocMetadata,sel_registerName("dealloc"),"i@:",YES,YES);
+            protocol_addMethodDescription(deallocMetadata,sel_registerName("dealloc"),"i@:",YES,NO);
+            protocol_addMethodDescription(deallocMetadata,sel_registerName("__dealloc"),"i@:",YES,YES);
+            protocol_addMethodDescription(deallocMetadata,sel_registerName("dealloc:"),"i@:i",YES,YES);
+            objc_registerProtocol(deallocMetadata);
+            Check(class_addProtocol(HDGeneratorBase.class,deallocMetadata),@"Adopt invalid-result protocol without replacing a live object's dealloc");
+        }
+        Protocol *validDealloc=objc_allocateProtocol("HDGeneratorValidDealloc");
+        Check(validDealloc!=nil,@"Allocate protocol with a valid dealloc result");
+        if(validDealloc){
+            protocol_addMethodDescription(validDealloc,sel_registerName("dealloc"),"v@:",YES,YES);
+            objc_registerProtocol(validDealloc);
+            Check(class_addProtocol(HDGeneratorBase.class,validDealloc),@"Adopt valid-result protocol");
+        }
         NSString *image=@(_dyld_get_image_name(0));
         NSDictionary *summary=HDGenerateHeaders(image,root,&error);
         Check(summary!=nil,error.localizedDescription?:@"Generate fixture headers");
@@ -247,6 +264,9 @@ int main(int argc,const char *argv[]){
         Check([classHeader containsString:@"- (void * /* invalid array return type */)hd_invalidReturn;"] && [classHeader containsString:@"- (void)hd_invalidArgument:(void * /* invalid void argument type */)arg1;"],@"Invalid runtime method types produce annotated declarable signatures");
         Check([classHeader containsString:@"- (Class)initClass:(long long)arg1 __attribute__((objc_method_family(none))) /* ARC method family unavailable */;"] && [classHeader containsString:@"- (Class)__initClass __attribute__((objc_method_family(none))) /* ARC method family unavailable */;"],@"Class-returning init names retain a declarable ARC family fallback even after leading underscores");
         Check([classHeader containsString:@"- (Class)initializeFixture;"] && [classHeader containsString:@"+ (Class)initClass;"],@"Lowercase init continuations and class methods do not acquire an instance-init fallback");
+        NSString *deallocHeader=read(@"HDGeneratorDeallocMetadata-Protocol.h");
+        Check([deallocHeader containsString:@"// Omitted under ARC (dealloc must return void): - (int)dealloc;"] && ![deallocHeader containsString:@"\n- (int)dealloc;"],@"Invalid instance dealloc result remains readable without becoming an illegal ARC declaration");
+        Check([deallocHeader containsString:@"\n+ (int)dealloc;"] && [deallocHeader containsString:@"\n- (int)__dealloc;"] && [deallocHeader containsString:@"\n- (int)dealloc:(int)arg1;"] && [read(@"HDGeneratorValidDealloc-Protocol.h") containsString:@"\n- (void)dealloc;"],@"Only the exact unary instance dealloc with a non-void result is omitted");
         Check([classHeader containsString:@"void * /* unknown */ hd_invalidVoidProperty;"],@"Qualified void property uses a declarable pointer fallback");
         Check([classHeader containsString:@"int hd_duplicateTypes;"] && ![classHeader containsString:@"double hd_duplicateTypes;"] && [classHeader containsString:@"void * /* unknown */ hd_invalidFirstType;"],@"Duplicate type attributes match the first runtime encoding and preserve its annotated fallback when invalid");
         Check([classHeader containsString:@"void * /* unknown */ hd_missingType;"] && [classHeader containsString:@"int hd_invalidAccessors;"] && ![classHeader containsString:@"getter=bad"] && ![classHeader containsString:@"setter=bad"],@"Invalid property metadata keeps a declarable type and default accessor fallback");
@@ -254,6 +274,7 @@ int main(int argc,const char *argv[]){
         Check([classHeader containsString:@"getter=hd_recoveredGetter"] && [classHeader containsString:@"setter=hd_recoveredSetter:"],@"Malformed accessor metadata does not hide a later valid accessor");
         Check([classHeader containsString:@"readonly, assign) int hd_readonlySetter; // readonly metadata also names setter=hd_ignoredSetter:"] && [classHeader containsString:@"readonly, assign) int hd_dynamicReadonly; // @dynamic; readonly metadata also names setter=hd_dynamicSetter:"],@"Readonly properties retain conflicting setter metadata only in comments, regardless of attribute order");
         NSString *warnings=[summary[@"warnings"] componentsJoinedByString:@"\n"];
+        Check([warnings containsString:@"Instance method dealloc returns int; ARC requires void"],@"Invalid dealloc diagnostics retain the original result and omission reason");
         Check([warnings containsString:@"Property hd_duplicateTypes has duplicate type attributes"] && [warnings containsString:@"Property hd_invalidFirstType has duplicate type attributes"],@"Conflicting type metadata reports the affected properties");
         Check([warnings containsString:@"Class HDGeneratorFixture has duplicate instance property title"] && [warnings containsString:@"Class HDGeneratorFixture has duplicate class property totalCount"],@"Category property deduplication reports the affected class and scope");
         Check([warnings containsString:@"Protocol HDGeneratorDuplicateProperties has duplicate instance property duplicateValue"] && [warnings containsString:@"Protocol HDGeneratorDuplicateProperties has duplicate class property duplicateValue"],@"Protocol property deduplication reports the affected protocol and scope");
