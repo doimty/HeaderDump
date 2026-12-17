@@ -2,6 +2,7 @@
 #include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #import "HDumpFiles.h"
 #import <CoreFoundation/CoreFoundation.h>
@@ -221,6 +222,11 @@ BOOL HDWriteZipForDirectory(NSString *directory,NSString **zipPath,HDArchiveCanc
     if(lstat(root.path.fileSystemRepresentation,&rootStat)!=0 || !S_ISDIR(rootStat.st_mode)){
         if(error)*error=HDError(74,@"ZIP input must be an accessible directory without a final symlink.");return NO;
     }
+    // The enumerator reports canonical paths (/var -> /private/var on macOS and iOS);
+    // canonicalize the root too so the relative-path prefix check matches.
+    char rootReal[PATH_MAX];
+    if(!realpath(root.path.fileSystemRepresentation,rootReal)){if(error)*error=HDError(74,@(strerror(errno)));return NO;}
+    root=[NSURL fileURLWithPath:@(rootReal) isDirectory:YES];
     NSString *dest=[directory stringByAppendingString:@".zip"];
     NSString *temp=[dest stringByAppendingFormat:@".%@.tmp",NSUUID.UUID.UUIDString];
     int out=open(temp.fileSystemRepresentation,O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC|O_NOFOLLOW,0644);
