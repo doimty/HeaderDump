@@ -26,6 +26,24 @@ struct InstalledApp: Decodable {
     let path: String
     let executable: String
     let encrypted: Bool?
+    private enum CodingKeys: String, CodingKey { case bundleID, name, version, path, executable, encrypted }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        bundleID = try c.decode(String.self, forKey: .bundleID)
+        name = try c.decode(String.self, forKey: .name)
+        version = try c.decode(String.self, forKey: .version)
+        path = try c.decode(String.self, forKey: .path)
+        executable = try c.decode(String.self, forKey: .executable)
+        encrypted = c.decodeLenientBool(forKey: .encrypted)
+    }
+}
+extension KeyedDecodingContainer {
+    // Older hdump builds wrote encrypted as 0/1; accept both forms, and null as unknown.
+    func decodeLenientBool(forKey key: Key) -> Bool? {
+        if let value = try? decodeIfPresent(Bool.self, forKey: key) { return value }
+        if let value = try? decodeIfPresent(Int.self, forKey: key) { return value != 0 }
+        return nil
+    }
 }
 func encryptionBadge(_ encrypted: Bool?) -> String? {
     guard let encrypted = encrypted else { return L("encryption_unknown") }
@@ -36,6 +54,14 @@ struct DumpImage: Decodable {
     let path: String
     let kind: String
     let encrypted: Bool?
+    private enum CodingKeys: String, CodingKey { case name, path, kind, encrypted }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decode(String.self, forKey: .name)
+        path = try c.decode(String.self, forKey: .path)
+        kind = try c.decode(String.self, forKey: .kind)
+        encrypted = c.decodeLenientBool(forKey: .encrypted)
+    }
     var roleTitle: String {
         switch kind {
         case "main": return L("image_main")

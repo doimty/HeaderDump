@@ -1,5 +1,6 @@
 # DEVLOG
 ## 接续检查点（2026-12-17 CST，继续模块静态审计，构建/设备验收待补）
+- 真机 JSON 解码失败根因：@(crypt!=0) 序列化成数字 0/1，Swift 期望 Bool。CLI 改输出 true/false，App 解码兼容 0/1/null。
 - 应用发现放宽回初版行为：根目录坏仍报错；子目录超过 5 层、不可读或条目消失则跳过，不再让整个应用列表失败。测试同步。
 - Codemagic `6b23b018`（d1d291f）：MachOInspectionTests 仍断言系统树超深要报错；改为断言超深部分被跳过、浅层镜像仍在、整体成功。
 - 真机反馈（d7b8ab3 deb）：系统框架页报 System image directories exceed 8 nested levels；应用页报「未能读取数据，因为它的格式不正确」。修复：系统树超过 8 层停止下探而非整体失败，跳过 *.lproj/_CodeSignature，深层不可读目录跳过；App 端 JSON 解码失败时显示 DecodingError 与 stdout 开头 240 字节，用于定位应用列表问题。

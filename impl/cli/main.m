@@ -46,7 +46,7 @@ static NSDictionary *HDImageJSON(HDumpImage *image) {
     // disk image or an install name alone cannot establish that cryptid is zero.
     uint32_t crypt=0;
     BOOL known=HDInspectMachO(image.path,NULL,&crypt,NULL);
-    return @{@"name":image.name,@"path":image.path,@"kind":image.kind,@"executable":image.hostExecutable?:image.path,@"encrypted":known?@(crypt!=0):NSNull.null,@"cryptid":known?@(crypt):NSNull.null};
+    return @{@"name":image.name,@"path":image.path,@"kind":image.kind,@"executable":image.hostExecutable?:image.path,@"encrypted":known?(crypt!=0?@YES:@NO):NSNull.null,@"cryptid":known?@(crypt):NSNull.null};
 }
 static const char *HDEncryptionLabel(id encrypted) {
     return [encrypted isKindOfClass:NSNumber.class]?([encrypted boolValue]?"encrypted":"clear"):"unknown";
