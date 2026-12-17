@@ -640,8 +640,11 @@ int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString 
         fprintf(stderr,"ERR Supervisor failed: %s\n",HDProtocolText(exception.reason?:@"Unexpected exception.").UTF8String);
         return 70;
     }@finally{close(channel);}
-    if(timedOut){fprintf(stderr,"ERR %s exceeded %.0f seconds; its worker was terminated.\n",finalizing?"Export finalization":"Runtime image export",finalizing?300.0:workerTimeout);return 124;}
+    // Cleanup can cross the metadata/finalization deadline after an explicit
+    // stop request. Keep the observed signal's status instead of reclassifying
+    // that cancellation as a timeout while waiting for the worker to terminate.
     if(hdSignal){fprintf(stderr,"ERR Export interrupted.\n");return 128+hdSignal;}
+    if(timedOut){fprintf(stderr,"ERR %s exceeded %.0f seconds; its worker was terminated.\n",finalizing?"Export finalization":"Runtime image export",finalizing?300.0:workerTimeout);return 124;}
     if(pollError){fprintf(stderr,"ERR Cannot monitor output worker IPC: %s.\n",strerror(pollError));return 71;}
     if(disconnectedStalled){fprintf(stderr,"ERR Output worker did not exit after closing its IPC channel.\n");return 71;}
     if(protocolFailed){fprintf(stderr,"ERR Worker IPC message was interrupted or incomplete.\n");return 71;}

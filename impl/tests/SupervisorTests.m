@@ -138,6 +138,33 @@ static int CancelSuspendedSpawn(void){
     fprintf(stderr,"Suspended-spawn cancellation: %s (%lu failures)\n",failures?"FAILED":"passed",(unsigned long)failures);
     return failures?1:0;
 }
+static int CancelAcrossDeadline(int cancellationSignal){
+    HDInstallSignalHandlers();
+    int channel[2];if(socketpair(AF_UNIX,SOCK_STREAM,0,channel)!=0)return 91;
+    fflush(NULL);pid_t worker=fork();
+    if(worker==0){
+        // An uncooperative host worker forces cleanup across the short
+        // metadata deadline. Only C/POSIX runs after fork; no target is launched.
+        close(channel[0]);if(setpgid(0,0)!=0)_exit(93);
+        if(signal(SIGTERM,SIG_IGN)==SIG_ERR)_exit(94);
+        char ready=1;if(!Transfer(channel[1],&ready,1,YES))_exit(95);
+        for(;;)pause();
+    }
+    close(channel[1]);if(worker<0){close(channel[0]);return 92;}
+    char ready=0;
+    Check(Transfer(channel[0],&ready,1,NO) && ready==1,@"Cancellation/deadline worker is ready and ignores SIGTERM");
+    __block BOOL sent=NO;
+    pollDescriptor=channel[0];pollFault=0;pollCalls=0;
+    pollStep=^{if(!sent){sent=YES;Check(raise(cancellationSignal)==0,@"Deliver an explicit cancellation before the blocking supervisor poll");}};
+    int result=HDSupervise(worker,channel[0],@[],@"",@"spawn",0.05);
+    pollStep=nil;pollDescriptor=-1;pollFault=0;
+    Check(sent && pollCalls>1 && result==128+cancellationSignal && HDInterruptionStatus()==128+cancellationSignal,@"Explicit cancellation retains 130/143 even when worker cleanup crosses the metadata deadline");
+    int status=0;errno=0;
+    Check(waitpid(worker,&status,WNOHANG)<0 && errno==ECHILD,@"Cancellation/deadline cleanup terminates and reaps the SIGTERM-ignoring worker");
+    errno=0;Check(fcntl(channel[0],F_GETFD)<0 && errno==EBADF,@"Cancellation/deadline cleanup closes the supervisor channel");
+    fprintf(stderr,"Cancellation across deadline (%d): %s (%lu failures)\n",cancellationSignal,failures?"FAILED":"passed",(unsigned long)failures);
+    return failures?1:0;
+}
 static int CancellationChannel(const char *mode){
     int channel[2];
     if(socketpair(AF_UNIX,SOCK_STREAM,0,channel)!=0)return 91;
@@ -364,6 +391,8 @@ static void DiagnosticReadFailure(int fault){
 }
 int main(int argc,const char *argv[]){
     @autoreleasepool {
+        if(argc==2 && strcmp(argv[1],"--cancel-deadline-int")==0)return CancelAcrossDeadline(SIGINT);
+        if(argc==2 && strcmp(argv[1],"--cancel-deadline-term")==0)return CancelAcrossDeadline(SIGTERM);
         if(argc==2 && strcmp(argv[1],"--cancel-suspended-spawn")==0)return CancelSuspendedSpawn();
         if(argc==2 && (strcmp(argv[1],"--cancel-byte")==0 || strcmp(argv[1],"--cancel-eof")==0 || strcmp(argv[1],"--cancel-eintr")==0 || strcmp(argv[1],"--cancel-eagain")==0 || strcmp(argv[1],"--cancel-reset")==0))return CancellationChannel(argv[1]);
         if(argc!=1)return 64;

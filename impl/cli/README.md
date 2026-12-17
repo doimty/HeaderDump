@@ -138,6 +138,9 @@ the full path and filesystem explanation; these errors remain fatal, and an
 earlier fatal launch/timeout/cancellation still takes precedence in the caller.
 Signal-based cancellation preserves 130 for SIGINT and 143 for SIGTERM in preflight,
 decryption, FrontBoard, collection and ZIP result handling as well as supervisor waits.
+An explicit stop request also keeps its signal status if the supervisor's worker
+cleanup crosses the metadata or finalization deadline. A timeout without an
+observed cancellation remains 124.
 FrontBoard launch waits check cancellation every 100 ms, including the previous-process
 and PID waits. Cancellation is checked again after client-port creation and before
 submitting either launch selector. Every return/exception after submission captures an observed new PID

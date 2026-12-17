@@ -53,6 +53,7 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 | 自动导出名称的可见性 | freshOutput 对点号开头的清理名称补 `_`，已导出仍跳过隐藏文件 | 普通/前导点/全点/长中文名称均能创建独立目录；目录/同级 ZIP 在已导出可见，含临时 ZIP 的单组件不超 255 字节，打开结果/分享可用 | 源码/预算静态复核通过，待设备 |
 | UI 取消通道读取失败 | 原 Mac supervisor fixture 独立进程模式，真实 socket/dispatch read source + Mac 专用 recv 边界注入 | byte/EOF/持续连接错误触发 143；EINTR 重试和暂时 EAGAIN 后仍收到停止请求，永久错误不继续任务或忙等，source 释放 descriptor | 用例已写，待 CI/设备 |
 | supervisor poll 错误收尾 | 原 Mac supervisor fixture，真实 socket/fork worker + Mac 专用 poll 边界注入 | 一次 EINTR 后正常 finalization；持续 ENOMEM 即使 worker 忽略 SIGTERM 也返回 71，系统原因可见、worker 已回收且 IPC 已关闭，不靠后续 watchdog 才退出 | 用例已写，待 CI |
+| supervisor取消清理跨过deadline | HDSupervise最终先检查hdSignal；原Mac supervisor两个独立进程，真实忽略TERM的C/POSIX worker/50ms期限/poll前raise INT或TERM | 已观察取消即使清理越过期限仍130/143，worker已终止回收、IPC关闭；原纯Timeout场景仍124，metadata/finalization最终分派一致 | 控制流/fixture与脚本接入静态核验，未编译执行，待CI/设备 |
 | worker 注入/finalization 回复 poll 错误 | 原 Mac supervisor fixture，真实 socket 与预置 reply、Mac 专用 poll 边界注入 | 两条等待路径 EINTR 后成功，永久 ENOMEM 立即返回 HeaderDump/71 与系统原因，注入真实超时保持 124；请求种类正确，caller-owned channel 保持可收尾 | 用例已写，待 CI |
 | 注入进度同数量换映像 | HDRequestInjectedJob 同时按 done/item 去重，原 Mac supervisor fixture 真实socket/JSON/输出捕获 | 第一张完成和第二张开始虽done相同仍显示新名称；完全重复记录不重发，base/全局total与中文输出正确，真实请求/完成回复仍成功 | 源码/fixture已补，仅静态复核，未编译执行，待CI/设备 |
 | 注入进度计数类型 | HDRequestInjectedJob 转整数前检查CFBoolean/精确数值/范围，原Mac supervisor fixture单映像与双映像真实JSON/状态捕获 | true/false、小数、负数、越界、错误total、字符串/null不能伪造PROGRESS；0.0/1.0等整数值可用，坏快照不改变去重状态，后续正常换映像/最终回复可继续 | 源码/fixture接入静态复核，未编译执行，待CI/设备 |
