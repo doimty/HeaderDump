@@ -55,6 +55,12 @@ static NSString *HDProperty(objc_property_t property,HDTypeDecoder *decoder,BOOL
         else if([key isEqualToString:@"D"])dynamic=YES;
     }
     free(attrs);
+    NSString *omittedSetter=nil;
+    if(hasSetter && [flags containsObject:@"readonly"]){
+        for(NSString *flag in flags)if([flag hasPrefix:@"setter="]){omittedSetter=flag;break;}
+        [flags removeObject:omittedSetter];
+        [decoder warn:[NSString stringWithFormat:@"Property %@ is readonly but names %@; omitted its conflicting setter attribute.",name,omittedSetter]];
+    }
     if(!hasType)[decoder warn:[NSString stringWithFormat:@"Property %@ has no type encoding; represented as void *.",name]];
     if(![flags containsObject:@"nonatomic"])[flags addObject:@"atomic"];
     if(![flags containsObject:@"readonly"])[flags addObject:@"readwrite"];
@@ -69,7 +75,9 @@ static NSString *HDProperty(objc_property_t property,HDTypeDecoder *decoder,BOOL
         if(![flags containsObject:@"assign"])[flags addObject:@"assign"];
     }
     flags=[[NSOrderedSet orderedSetWithArray:flags].array mutableCopy];
-    return [NSString stringWithFormat:@"@property%@ %@;%@\n",flags.count?[NSString stringWithFormat:@" (%@)",[flags componentsJoinedByString:@", "]]:@"",[type declaration:name],dynamic?@" // @dynamic":@""];
+    NSMutableArray *notes=[NSMutableArray array];if(dynamic)[notes addObject:@"@dynamic"];
+    if(omittedSetter)[notes addObject:[@"readonly metadata also names " stringByAppendingString:omittedSetter]];
+    return [NSString stringWithFormat:@"@property%@ %@;%@\n",flags.count?[NSString stringWithFormat:@" (%@)",[flags componentsJoinedByString:@", "]]:@"",[type declaration:name],notes.count?[@" // " stringByAppendingString:[notes componentsJoinedByString:@"; "]]:@""];
 }
 static NSString *HDMethod(SEL sel,const char *encoding,Method method,BOOL instance,HDTypeDecoder *decoder) {
     NSString *selector=HDString(sel_getName(sel));

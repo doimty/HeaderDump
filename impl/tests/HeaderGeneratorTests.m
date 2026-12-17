@@ -169,6 +169,10 @@ int main(int argc,const char *argv[]){
         Check(class_addProperty(HDGeneratorFixture.class,"hd_duplicateAccessors",duplicateAccessors,6),@"Runtime accepts repeated custom accessor attribute keys");
         objc_property_attribute_t recoverAccessors[]={{"T","i"},{"N",""},{"G","bad:getter"},{"G","hd_recoveredGetter"},{"S","bad:setter:"},{"S","hd_recoveredSetter:"}};
         Check(class_addProperty(HDGeneratorFixture.class,"hd_recoverAccessors",recoverAccessors,6),@"Register valid accessors after malformed repeated keys");
+        objc_property_attribute_t readonlySetter[]={{"T","i"},{"N",""},{"R",""},{"S","hd_ignoredSetter:"}};
+        Check(class_addProperty(HDGeneratorFixture.class,"hd_readonlySetter",readonlySetter,4),@"Runtime accepts a readonly property with a conflicting setter");
+        objc_property_attribute_t dynamicReadonly[]={{"T","i"},{"N",""},{"S","hd_dynamicSetter:"},{"R",""},{"D",""}};
+        Check(class_addProperty(HDGeneratorFixture.class,"hd_dynamicReadonly",dynamicReadonly,5),@"Register a dynamic property with readonly after its setter");
         Protocol *duplicates=objc_allocateProtocol("HDGeneratorDuplicateProperties");
         Check(duplicates!=nil,@"Allocate protocol with duplicate property metadata");
         if(duplicates){
@@ -248,6 +252,7 @@ int main(int argc,const char *argv[]){
         Check([classHeader containsString:@"void * /* unknown */ hd_missingType;"] && [classHeader containsString:@"int hd_invalidAccessors;"] && ![classHeader containsString:@"getter=bad"] && ![classHeader containsString:@"setter=bad"],@"Invalid property metadata keeps a declarable type and default accessor fallback");
         Check([classHeader containsString:@"getter=hd_firstGetter"] && [classHeader containsString:@"setter=hd_firstSetter:"] && ![classHeader containsString:@"hd_secondGetter"] && ![classHeader containsString:@"hd_secondSetter"],@"Repeated accessor attributes cannot create multiple conflicting getter or setter declarations");
         Check([classHeader containsString:@"getter=hd_recoveredGetter"] && [classHeader containsString:@"setter=hd_recoveredSetter:"],@"Malformed accessor metadata does not hide a later valid accessor");
+        Check([classHeader containsString:@"readonly, assign) int hd_readonlySetter; // readonly metadata also names setter=hd_ignoredSetter:"] && [classHeader containsString:@"readonly, assign) int hd_dynamicReadonly; // @dynamic; readonly metadata also names setter=hd_dynamicSetter:"],@"Readonly properties retain conflicting setter metadata only in comments, regardless of attribute order");
         NSString *warnings=[summary[@"warnings"] componentsJoinedByString:@"\n"];
         Check([warnings containsString:@"Property hd_duplicateTypes has duplicate type attributes"] && [warnings containsString:@"Property hd_invalidFirstType has duplicate type attributes"],@"Conflicting type metadata reports the affected properties");
         Check([warnings containsString:@"Class HDGeneratorFixture has duplicate instance property title"] && [warnings containsString:@"Class HDGeneratorFixture has duplicate class property totalCount"],@"Category property deduplication reports the affected class and scope");
@@ -256,6 +261,7 @@ int main(int argc,const char *argv[]){
         Check([warnings containsString:@"Property name 'return' is not a declaration identifier; skipped."],@"Omitted keyword property reports its name and reason");
         Check([warnings containsString:@"Property hd_duplicateAccessors has duplicate getter attributes"] && [warnings containsString:@"Property hd_duplicateAccessors has duplicate setter attributes"],@"Duplicate accessor recovery reports both affected attribute kinds");
         Check([warnings containsString:@"Property hd_recoverAccessors has an invalid getter; ignored that accessor attribute."] && [warnings containsString:@"Property hd_recoverAccessors has an invalid setter; ignored that accessor attribute."],@"Discarding malformed accessor attributes reports recovery without incorrectly claiming the default was used");
+        Check([warnings containsString:@"Property hd_readonlySetter is readonly but names setter=hd_ignoredSetter:"] && [warnings containsString:@"Property hd_dynamicReadonly is readonly but names setter=hd_dynamicSetter:"],@"Readonly/setter conflicts report the property and original accessor");
         Check([warnings containsString:@"Method selector '_Atomic:' has an unrepresentable identifier"] && [warnings containsString:@"Method selector '__attribute__' has an unrepresentable identifier"] && [warnings containsString:@"Property hd_keywordAccessors has an invalid getter"] && [warnings containsString:@"Property hd_keywordAccessors has an invalid setter"],@"Invalid keyword selectors and accessors report concrete diagnostics");
         Check([warnings containsString:@"Object storage pointer encoding omits ARC ownership"],@"Generated headers report unavailable storage ownership instead of implying it was recovered");
         Check([warnings containsString:@"Method initClass: returns Class with an init-family name"] && [warnings containsString:@"Method __initClass returns Class with an init-family name"],@"Unavailable init-family attributes are reported with their selectors");
