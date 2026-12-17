@@ -186,6 +186,11 @@ ZIP与.UUID.tmp名称预算，九个样本接入原writer及独立Python CRC/解
 静态核验，未编译运行Mac用例、writer或实包解压。下一份验收构建须覆盖 `70b17b8` 及其
 全部前序修复；done撤下与FrontBoard读取、成功退出与watchdog的并发仍待验证，未合main。
 
+`a58a73d` 将FrontBoard正常收集从“看到done立即强杀”改为已知PID的ESRCH连续一秒；无PID
+则要求标记连续一秒且撤标记重置。生产判断函数精确抽取接入既有supervisor fixture，覆盖
+live/EPERM/退出/重置/PID0边界，新增第8段Python heredoc。仅静态核验，host与设备均未运行。
+下一份验收构建须覆盖该提交；此举减少提前收集，不证明无PID路径或watchdog并发已经闭环。
+
 本机当前没有 Codemagic/Vault 认证入口，API 只读请求为401，公开 GitHub checks/status未提供
 可用构建链接；本批没有新 build ID 或 deb，也没有重复触发已成功构建。
 
