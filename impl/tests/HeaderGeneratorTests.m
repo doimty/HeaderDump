@@ -1,9 +1,12 @@
+#undef objc_copyClassNamesForImage
 #import <Foundation/Foundation.h>
 #import "HDHeaderGenerator.h"
 #import "HDumpFiles.h"
 #import <objc/runtime.h>
 #include <mach-o/dyld.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
 // The compile command redirects these four credential queries for this Mac fixture
@@ -12,9 +15,21 @@ uid_t HDTestGetUID(void){return HD_MOBILE_UID;}
 uid_t HDTestGetEUID(void){return HD_MOBILE_UID;}
 gid_t HDTestGetGID(void){return HD_MOBILE_GID;}
 gid_t HDTestGetEGID(void){return HD_MOBILE_GID;}
+// Filter only the image inventory for two focused SDK export fixtures. The
+// production generator still reads all class/method/property/protocol metadata
+// from the real SDK runtime; its normal executable inventory remains unchanged.
+const char **HDTestCopyClassNamesForImage(const char *image,unsigned int *count) {
+    const char *name=NULL;
+    if(strcmp(image,"/fixture/FoundationString")==0)name="NSString";
+    if(strcmp(image,"/fixture/FoundationProxy")==0)name="NSProxy";
+    if(!name)return objc_copyClassNamesForImage(image,count);
+    const char **names=calloc(2,sizeof(char *));
+    if(!names){*count=0;return NULL;}
+    names[0]=class_getName(objc_getClass(name));*count=1;return names;
+}
 // Mac fixture paths have no RootHide translation or mobile account ownership.
-// Only these boundary helpers are replaced; metadata and all emitted headers use
-// the production generator and decoder unchanged.
+// These filesystem boundaries and the focused inventory above are substituted;
+// metadata decoding and all emitted declarations use the production code.
 NSError *HDError(NSInteger code,NSString *message){return [NSError errorWithDomain:@"HeaderDump" code:code userInfo:@{NSLocalizedDescriptionKey:message}];}
 NSString *HDSafeName(NSString *name){return name;}
 BOOL HDPrepareOutputDirectory(NSString *path,NSError **error){
@@ -181,6 +196,7 @@ int main(int argc,const char *argv[]){
         for(NSString *file in files)Check([NSData dataWithContentsOfFile:[root stringByAppendingPathComponent:file]].length>0,@"Manifest references a nonempty file");
         NSString *(^read)(NSString *)=^NSString *(NSString *file){return [NSString stringWithContentsOfFile:[root stringByAppendingPathComponent:file] encoding:NSUTF8StringEncoding error:nil]?:@"";};
         NSString *classHeader=read(@"HDGeneratorFixture.h");
+        Check(![classHeader containsString:@"#import <Foundation/Foundation.h>"] && [read(@"HDGeneratorBase.h") containsString:@"#import <objc/NSObject.h>"],@"Generated classes import the external root without predefining all Foundation classes");
         Check([classHeader containsString:@"#import \"HDGeneratorBase.h\""] && [classHeader containsString:@" : HDGeneratorBase <HDGeneratorChild, NSCopying>"],@"Superclass and protocol adoption");
         Check([classHeader containsString:@"#import \"HDGeneratorChild-Protocol.h\""],@"Adopted protocol file imported");
         Check([classHeader containsString:@"#import \"NSCopying-Protocol.h\""],@"SDK protocol dependency is retained");
@@ -199,6 +215,7 @@ int main(int argc,const char *argv[]){
         Check(methodSections.count==2 && [methodSections[1] containsString:@"- (void)hd_optionalMethod;"] && [methodSections[1] containsString:@"+ (void)hd_optionalMethod;"] && [methodHeader componentsSeparatedByString:@"hd_optionalMethod;"].count==3 && ![methodSections[1] containsString:@"hd_duplicateMethod;"],@"Optional-only selector duplicates retain one declaration per scope under optional");
         Check([classHeader containsString:@"_point;"] && [classHeader containsString:@"_flags : 3;"] && [classHeader containsString:@"_values[3];"],@"Struct, bitfield and array ivars");
         NSString *structs=read([image.lastPathComponent stringByAppendingString:@"-Structs.h"]);
+        Check([structs containsString:@"#import <objc/objc.h>"] && [structs containsString:@"typedef struct _NSZone NSZone;"] && ![structs containsString:@"Foundation/Foundation.h"],@"Shared decoded types need only runtime primitives and the known opaque zone identity");
         Check([classHeader containsString:@"HD_HDGeneratorAligned _aligned;"] && [structs containsString:@"unsigned int : 0;"],@"Compiler-emitted zero-width bitfield survives in the generated layout");
         Check([classHeader containsString:@"void * /* function pointer; runtime encoding omits its signature */ _callback;"] && [classHeader containsString:@"setCallback:(void * /* function pointer; runtime encoding omits its signature */)arg1;"],@"Function pointer ivar and method do not acquire a fabricated pointer layer");
         Check([classHeader containsString:@"move:(HD_HDGeneratorPoint)arg1 context:(void *)arg2"],@"Method argument and struct return decoding");
@@ -236,6 +253,15 @@ int main(int argc,const char *argv[]){
         Check([protocol containsString:@"- (long long)optionalCount;"] && [protocol containsString:@"- (void)setOptionalCount:(long long)arg1;"],@"Optional property accessors survive when runtime property descriptors are unavailable");
         Check([read(@"NSObject+Categories.h") containsString:@"hd_fixtureExtra"],@"External category methods attributed to image");
         Check(summary[@"warnings"]!=nil,@"Metadata diagnostics are present");
+        for(NSString *suffix in @[@"String",@"Proxy"]){
+            NSString *sdkImage=[@"/fixture/Foundation" stringByAppendingString:suffix];
+            NSString *destination=[root stringByAppendingString:[@"-Foundation" stringByAppendingString:suffix]];error=nil;
+            NSDictionary *sdkSummary=HDGenerateHeaders(sdkImage,destination,&error);
+            Check(sdkSummary!=nil,error.localizedDescription?:@"Generate real Foundation class metadata without the umbrella");
+            NSString *className=[suffix isEqualToString:@"String"]?@"NSString":@"NSProxy";
+            NSString *sdkHeader=[NSString stringWithContentsOfFile:[destination stringByAppendingPathComponent:[className stringByAppendingString:@".h"]] encoding:NSUTF8StringEncoding error:nil];
+            Check([sdkHeader containsString:[@"@interface " stringByAppendingString:className]] && ![sdkHeader containsString:@"Foundation/Foundation.h"],@"SDK class output keeps its real interface without an umbrella redefinition");
+        }
         fprintf(stderr,"Header generator: %s (%lu failures)\n",failures?"FAILED":"passed",(unsigned long)failures);
         return failures?1:0;
     }

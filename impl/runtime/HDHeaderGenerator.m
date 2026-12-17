@@ -12,6 +12,11 @@
 #include <stdlib.h>
 
 static NSString *HDString(const char *p) {return p?[NSString stringWithUTF8String:p]?:@"":@"";}
+static NSString *HDSDKRootHeader(NSString *name) {
+    if([name isEqualToString:@"NSObject"])return @"#import <objc/NSObject.h>\n";
+    if([name isEqualToString:@"NSProxy"])return @"#import <Foundation/NSProxy.h>\n";
+    return nil;
+}
 static NSString *HDProperty(objc_property_t property,HDTypeDecoder *decoder,BOOL classProperty,NSMutableSet<NSString *> *seen,NSString *owner) {
     NSString *name=HDString(property_getName(property));
     if(!HDDeclarationIdentifier(name)){[decoder warn:[NSString stringWithFormat:@"Property name '%@' is not a declaration identifier; skipped.",HDComment(name)]];return @"";}
@@ -138,6 +143,7 @@ static NSString *HDExternalCategories(Class cls,NSString *image,HDTypeDecoder *d
     }
     if(!groups.count)return nil;
     NSMutableString *out=[NSMutableString stringWithFormat:@"// Import the declaring header for %@ before this file.\n",name];
+    NSString *rootHeader=HDSDKRootHeader(name);if(rootHeader)[out appendString:rootHeader];
     for(NSString *category in [groups.allKeys sortedArrayUsingSelector:@selector(compare:)])
         [out appendFormat:@"@interface %@ (%@)\n%@\n@end\n",name,category,[groups[category] componentsJoinedByString:@""]];
     return out;
@@ -205,7 +211,11 @@ static NSString *HDClassHeader(Class cls,HDTypeDecoder *decoder,NSMutableDiction
         superClass=Nil;
     }
     if(superClass && [localClasses containsObject:superName])[out appendFormat:@"#import \"%@.h\"\n",superName];
-    else if(superClass && ![superName isEqualToString:@"NSObject"] && ![superName isEqualToString:@"NSProxy"])[out appendFormat:@"// Import the declaring image's header for superclass %@ before using this file.\n",HDComment(superName)];
+    else if(superClass){
+        NSString *rootHeader=HDSDKRootHeader(superName);
+        if(rootHeader)[out appendString:rootHeader];
+        else [out appendFormat:@"// Import the declaring image's header for superclass %@ before using this file.\n",HDComment(superName)];
+    }
     unsigned count=0;Protocol *__unsafe_unretained *ps=class_copyProtocolList(cls,&count);
     if(count>65536)[decoder warn:[NSString stringWithFormat:@"Class %@ has more than 65536 protocols; remaining adoptions were omitted.",name]];
     NSArray *adopt=HDAdoptions(ps,count,decoder);
@@ -314,7 +324,7 @@ NSDictionary *HDGenerateHeaders(NSString *image,NSString *directory,NSError **er
         }
     }
     NSString *structs=[HDSafeName(image.lastPathComponent) stringByAppendingString:@"-Structs.h"];
-    NSMutableString *preamble=[NSMutableString stringWithFormat:@"// HeaderDump %s — %@\n// Runtime metadata: category properties may be merged; private superclasses need their headers.\n#pragma once\n#import <Foundation/Foundation.h>\n#import \"%@\"\n",HD_VERSION,HDComment(image),structs];
+    NSMutableString *preamble=[NSMutableString stringWithFormat:@"// HeaderDump %s — %@\n// Runtime metadata: category properties may be merged; private superclasses need their headers.\n#pragma once\n#import \"%@\"\n",HD_VERSION,HDComment(image),structs];
     for(NSString *name in [protocols.allKeys sortedArrayUsingSelector:@selector(compare:)])[preamble appendFormat:@"@protocol %@;\n",name];
     for(NSString *file in [bodies.allKeys sortedArrayUsingSelector:@selector(compare:)]){
         NSString *text=[preamble stringByAppendingString:bodies[file]];

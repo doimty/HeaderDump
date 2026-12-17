@@ -32,6 +32,8 @@ dpkg -i /path/to/com.doimty.headerdump_0.1.0_iphoneos-arm64e.deb
 
 运行时模式生成类、父类、协议、ivar、属性、类/实例方法及 `<image>-Structs.h`。Swift-only 类跳过并记录；category 名称仅在实现符号可恢复时保留，否则使用恢复分组。runtime 本身不提供 block/函数完整签名或已经剥离的 category 信息，头文件中会保留注释/警告。Apple libobjc 的公开 API 不返回协议 optional 属性表；可取得的 getter/setter 会作为 `@optional` 方法保留，无法据此还原属性的全部修饰符。私有父类或外部 category 的声明仍需相应依赖头文件。
 
+生成的公共类型头只导入 Objective-C 基础类型，按需导入外部 `NSObject`／`NSProxy` 父类头，避免导出 Foundation 自身时由 umbrella 头提前定义同名类。阅读 SDK 类的导出声明时，请单独导入该组生成文件；与 SDK 中已经定义的同名类一起导入仍会造成接口重定义。
+
 `id *`、`NSObject **` 等指向对象存储的指针，其 ARC ownership 不在 runtime 编码中。导出为显式 `__unsafe_unretained` 并附注释与警告，便于 ARC 下声明和阅读；该限定是回退值，不能据此认定原始源码采用相同的内存管理语义。
 
 ## 命令行

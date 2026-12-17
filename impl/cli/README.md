@@ -166,6 +166,13 @@ Bounded `WARN` lines surface metadata limitations to the UI. Each image retains
 the first 256 distinct warnings and a suppression marker in summary.json; repeated
 limitations do not consume slots that could hold a later different error.
 Class/protocol headers import their adopted protocol files.
+The shared decoded-type header imports objc/objc.h and forward-declares NSZone's
+known opaque typedef, without importing the entire Foundation umbrella. A dumped
+Foundation class such as NSString or NSProxy must not be predefined by that
+umbrella. Classes with an external NSObject/NSProxy superclass and categories on
+those roots import the specific SDK root header as needed; local superclass
+imports continue to use the generated file. Other external owners still need
+their declaring headers.
 Merged category properties and runtime-added protocol properties can contain
 duplicate names. Each instance/class scope keeps the first runtime entry (matching
 class_getProperty lookup order) and reports omitted duplicates, so they cannot

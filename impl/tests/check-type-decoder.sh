@@ -23,6 +23,7 @@ env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
 python3 "$impl/tests/check-zip.py" "$work/zip-fixtures"
 env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
   -Dgetuid=HDTestGetUID -Dgeteuid=HDTestGetEUID -Dgetgid=HDTestGetGID -Dgetegid=HDTestGetEGID \
+  -Dobjc_copyClassNamesForImage=HDTestCopyClassNamesForImage \
   -I"$impl/cli" -I"$impl/runtime" \
   "$impl/tests/HeaderGeneratorTests.m" "$impl/runtime/HDHeaderGenerator.m" \
   "$impl/runtime/HDTypeDecoder.m" -framework Foundation -o "$work/check-generator"
@@ -33,6 +34,12 @@ env -u SDKROOT "$compiler" -isysroot "$sdk" -x objective-c-header -fobjc-arc -fb
   "$work/header-fixtures/HDGeneratorDuplicateProperties-Protocol.h" \
   "$work/header-fixtures/HDGeneratorDuplicateMethods-Protocol.h" \
   "$work/header-fixtures/NSObject+Categories.h"
+# Clients may already have imported Foundation before an ordinary app header.
+env -u SDKROOT "$compiler" -isysroot "$sdk" -x objective-c-header -fobjc-arc -fblocks \
+  -fsyntax-only -Werror -include Foundation/Foundation.h "$work/header-fixtures/HDGeneratorFixture.h"
+env -u SDKROOT "$compiler" -isysroot "$sdk" -x objective-c-header -fobjc-arc -fblocks \
+  -fsyntax-only -Werror "$work/header-fixtures-FoundationString/NSString.h" \
+  "$work/header-fixtures-FoundationProxy/NSProxy.h"
 env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
   -I"$impl/tests/host" -I"$impl/cli" "$impl/tests/SupervisorTests.m" \
   "$impl/cli/HDumpProcess.m" "$impl/cli/HDumpFiles.m" -framework Foundation -lz -o "$work/check-supervisor"
