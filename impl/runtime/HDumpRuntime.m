@@ -42,6 +42,28 @@ static BOOL HDLoadedImage(NSString *requested,NSString **loaded,BOOL (^shouldCon
     }
     return YES;
 }
+static NSDictionary *HDDumpRequestedImage(NSDictionary *request,HDProgress progress,NSUInteger done,NSUInteger total,BOOL loadedOnly,BOOL (^shouldContinue)(void),NSError **error) {
+    NSString *path=request[@"path"],*directory=request[@"output"];
+    if(![path isKindOfClass:NSString.class] || !path.length || ![directory isKindOfClass:NSString.class] || !directory.isAbsolutePath){if(error)*error=HDError(65,@"Invalid image request.");return nil;}
+    if(progress)progress(done,total,path.lastPathComponent);
+    NSString *loaded=nil;if(!HDLoadedImage(path,&loaded,shouldContinue,error))return nil;
+    if(!loaded && loadedOnly){if(error)*error=HDError(69,[NSString stringWithFormat:@"Image is not loaded after application launch: %@. Use --mode ipsw for on-disk images.",path]);return nil;}
+    if(!loaded){
+        // Shared-cache install names are rootfs names; on-disk jb images need the host view.
+        NSString *first=nil,*fallback=nil,*host=HDHostPath(path);
+        void *handle=HDOpenLenient(path.fileSystemRepresentation,&first);
+        if(!handle && ![host isEqualToString:path])handle=HDOpenLenient(host.fileSystemRepresentation,&fallback);
+        if(!handle){
+            NSString *reason=fallback?[NSString stringWithFormat:@"%@; host path %@: %@",first,host,fallback]:first;
+            if(error)*error=HDError(69,[NSString stringWithFormat:@"Cannot load %@: %@",path,reason]);return nil;
+        }
+        // Deliberately retain handles until process exit: metadata must remain mapped.
+        if(!HDLoadedImage(path,&loaded,shouldContinue,error))return nil;
+        if(!loaded){if(error)*error=HDError(69,[NSString stringWithFormat:@"Loaded image not registered with dyld: %@",path]);return nil;}
+    }
+    NSDictionary *result=HDGenerateHeadersControlled(loaded,HDHostPath(directory),shouldContinue,error);if(!result)return nil;
+    NSMutableDictionary *summary=[result mutableCopy];summary[@"requestedPath"]=path;return summary;
+}
 static NSArray<NSDictionary *> *HDDumpRequestedImages(NSArray<NSDictionary *> *requests,HDProgress progress,BOOL loadedOnly,BOOL (^shouldContinue)(void),NSError **error) {
     if(![requests isKindOfClass:NSArray.class] || !requests.count || requests.count>4096){if(error)*error=HDError(65,@"Expected 1–4096 image requests.");return nil;}
     NSMutableArray *results=[NSMutableArray array];
@@ -49,29 +71,14 @@ static NSArray<NSDictionary *> *HDDumpRequestedImages(NSArray<NSDictionary *> *r
         if(shouldContinue && !shouldContinue()){if(error)*error=HDError(124,@"Injected metadata export exceeded its time budget; retry with --image.");return nil;}
         if(![entry isKindOfClass:NSDictionary.class]){if(error)*error=HDError(65,@"Invalid image request object.");return nil;}
         NSDictionary *request=entry;
+        // NSError ** is autoreleasing. Preserve helper writeback in strong
+        // locals before draining the per-image pool, then publish it outside.
+        NSError *failure=nil;NSDictionary *summary=nil;
         @autoreleasepool {
-            NSString *path=request[@"path"],*directory=request[@"output"];
-            if(![path isKindOfClass:NSString.class] || !path.length || ![directory isKindOfClass:NSString.class] || !directory.isAbsolutePath){if(error)*error=HDError(65,@"Invalid image request.");return nil;}
-            if(progress)progress(results.count,requests.count,path.lastPathComponent);
-            NSString *loaded=nil;if(!HDLoadedImage(path,&loaded,shouldContinue,error))return nil;
-            if(!loaded && loadedOnly){if(error)*error=HDError(69,[NSString stringWithFormat:@"Image is not loaded after application launch: %@. Use --mode ipsw for on-disk images.",path]);return nil;}
-            if(!loaded){
-                // Shared-cache install names are rootfs names; on-disk jb images need the host view.
-                NSString *first=nil,*fallback=nil,*host=HDHostPath(path);
-                void *handle=HDOpenLenient(path.fileSystemRepresentation,&first);
-                if(!handle && ![host isEqualToString:path])handle=HDOpenLenient(host.fileSystemRepresentation,&fallback);
-                if(!handle){
-                    NSString *reason=fallback?[NSString stringWithFormat:@"%@; host path %@: %@",first,host,fallback]:first;
-                    if(error)*error=HDError(69,[NSString stringWithFormat:@"Cannot load %@: %@",path,reason]);return nil;
-                }
-                // Deliberately retain handles until process exit: metadata must remain mapped.
-                if(!HDLoadedImage(path,&loaded,shouldContinue,error))return nil;
-                if(!loaded){if(error)*error=HDError(69,[NSString stringWithFormat:@"Loaded image not registered with dyld: %@",path]);return nil;}
-            }
-            NSDictionary *result=HDGenerateHeadersControlled(loaded,HDHostPath(directory),shouldContinue,error);if(!result)return nil;
-            NSMutableDictionary *summary=[result mutableCopy];summary[@"requestedPath"]=path;
-            [results addObject:summary];if(progress)progress(results.count,requests.count,path.lastPathComponent);
+            summary=HDDumpRequestedImage(request,progress,results.count,requests.count,loadedOnly,shouldContinue,&failure);
         }
+        if(!summary){if(error)*error=failure;return nil;}
+        [results addObject:summary];if(progress)progress(results.count,requests.count,[request[@"path"] lastPathComponent]);
     }
     // The final progress callback can write to disk after the generator's last
     // checkpoint. Keep that I/O inside the same cooperative session budget.
