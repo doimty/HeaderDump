@@ -132,6 +132,14 @@ int main(int argc,const char *argv[]) {
         HDType *anonymous=[decoder decode:"{?=i^v}"];
         HDCheck([anonymous.base hasPrefix:@"HDAnonymous_"],@"Anonymous aggregate name");
         HDCheck([anonymous.base isEqualToString:[decoder decode:"{?=i^v}"].base],@"Anonymous aggregate naming is stable");
+        HDType *quotedStructInt=[decoder decode:"{?=\"}\"i}"],*quotedStructDouble=[decoder decode:"{?=\"}\"d}"];
+        HDType *quotedUnionInt=[decoder decode:"(?=\")\"i)"],*quotedUnionDouble=[decoder decode:"(?=\")\"d)"];
+        HDCheck(![quotedStructInt.base isEqualToString:quotedStructDouble.base] && ![quotedUnionInt.base isEqualToString:quotedUnionDouble.base],@"Quoted closing delimiters cannot truncate anonymous type identity before the field type");
+        header=decoder.structureHeader;
+        HDCheck([header containsString:[NSString stringWithFormat:@"struct %@ {\n    int field0;",quotedStructInt.base]] && [header containsString:[NSString stringWithFormat:@"struct %@ {\n    double field0;",quotedStructDouble.base]] && [header containsString:[NSString stringWithFormat:@"union %@ {\n    int field0;",quotedUnionInt.base]] && [header containsString:[NSString stringWithFormat:@"union %@ {\n    double field0;",quotedUnionDouble.base]],@"Distinct anonymous layouts retain their own definitions after quoted-label recovery");
+        HDType *quotedOpen=[decoder decode:"{?=\"{\"i}"];
+        NSArray<HDType *> *quotedMethod=[decoder decodeMethod:"v@:{?=\"{\"i}i"];
+        HDCheck(quotedMethod.count==5 && [quotedOpen.base isEqualToString:quotedMethod[3].base],@"A quoted opening delimiter cannot extend an anonymous parameter's identity into the next parameter");
         HDType *choice=[decoder decode:"(Choice=iq)"];
         HDType *namedCollision=[decoder decode:"{Choice_Union=ff}"];
         HDCheck(![choice.base isEqualToString:namedCollision.base],@"Union and real struct ending in _Union have distinct identities");

@@ -231,7 +231,18 @@ NSString *HDDemangle(NSString *name) {
             // Keep named structs, named unions and anonymous layouts in distinct
             // namespaces. A suffix could alias a real tag such as Choice_Union.
             if(HDIdentifier(raw))tag=[(c=='{'?@"HD_":@"HDUnion_") stringByAppendingString:raw];
-            else {uint64_t hash=14695981039346656037ull;const char *p=start;unsigned nesting=0;do{hash^=(uint8_t)*p;hash*=1099511628211ull;if(*p==c)nesting++;else if(*p==close && nesting)nesting--;p++;}while(p<end && nesting);tag=[NSString stringWithFormat:@"%@%016llx",c=='{'?@"HDAnonymous_":@"HDAnonymousUnion_",(unsigned long long)hash];}
+            else {
+                uint64_t hash=14695981039346656037ull;const char *p=start;unsigned nesting=0;BOOL quoted=NO;
+                do{
+                    hash^=(uint8_t)*p;hash*=1099511628211ull;
+                    // Field labels/object names can contain bracket bytes. Hash
+                    // their contents, but only unquoted delimiters bound a type.
+                    if(*p=='"')quoted=!quoted;
+                    else if(!quoted){if(*p==c)nesting++;else if(*p==close && nesting)nesting--;}
+                    p++;
+                }while(p<end && nesting);
+                tag=[NSString stringWithFormat:@"%@%016llx",c=='{'?@"HDAnonymous_":@"HDAnonymousUnion_",(unsigned long long)hash];
+            }
             NSString *kind=c=='{'?@"struct":@"union";
             self.tags[tag]=kind;t.base=tag;t.aggregateTag=tag;
             if(*cursor<end && **cursor=='='){
