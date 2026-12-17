@@ -92,6 +92,10 @@ List/version output checks both flush failures and a previously recorded stream
 error. Text lists also stop at the first failed printf, before another row can
 replace errno. Text/JSON list EPIPE from an early-closing reader exits quietly
 with 0; other stdout failures return 74 with ERR. Version output failures remain 74.
+List commands also consume SIGINT/SIGTERM after inventory calls, between metadata
+and text rows, after JSON serialization and at final output handling. An observed
+interruption returns 130/143 with ERR, taking priority over a simultaneous EPIPE
+or discovery/write error; an in-progress filesystem API must return first.
 The help command checks its stderr output as well and returns 74 if it cannot be written.
 Dump completion also checks the stderr protocol stream. Failed status writes return
 74 while retaining generated files; an ERR cannot be delivered through a broken stream.

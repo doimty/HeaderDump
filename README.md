@@ -93,7 +93,7 @@ OK /var/mobile/Documents/HeaderDump/Example-runtime
 
 失败返回 `ERR 信息` 和非零退出码；常见码为 64（参数）、65（输入/元数据）、69（助手或加载失败）、73/74（目录/I/O）、77（权限）、124（超时）、128+信号（中断）。系统错误也可能保留其具体退出码。
 
-文本或 JSON 列表接入 `head` 等提前关闭的管道时，`EPIPE` 安静退出 0；其他写入失败仍报错。版本、帮助和导出完成状态的写入失败保持非零退出。
+文本或 JSON 列表接入 `head` 等提前关闭的管道时，`EPIPE` 安静退出 0；其他写入失败仍报错。列表收到 SIGINT/SIGTERM 时，枚举调用返回后、逐项准备/输出及最终收尾都会检查中断，返回 130/143 和 `ERR List interrupted.`，同时发生的管道关闭不会覆盖该状态。版本、帮助和导出完成状态的写入失败保持非零退出。
 
 CLI 安装为 root:wheel、4755，仅允许 root/mobile 调用。root supervisor 管理启动和必要的实验性解密；输出 worker 永久降到 mobile:mobile 后生成文件、运行 ipsw 和收集容器结果，避免以 root 写任意导出路径。本地运行时元数据和每个注入任务的完成窗口为 30 秒；FrontBoard 另有启动等待，ipsw 每镜像最多 300 秒。元数据完成后的 summary/ZIP 收尾另有 300 秒限制。
 

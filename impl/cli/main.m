@@ -32,9 +32,18 @@ static int HDFail(NSError *error) {
     NSString *line=HDProtocolText(error.localizedDescription?:@"Unknown error");
     fprintf(HDStatusStream(),"ERR %s\n",line.UTF8String?:"Unknown error");return error.code>0&&error.code<256?(int)error.code:70;
 }
+static int HDListResult(NSError *error) {
+    // List runs directly, without HDSupervise/HDWait to consume the installed
+    // signal handler's state. An explicit interruption must not become success
+    // or an unrelated discovery/write error, including a simultaneous EPIPE.
+    if(HDInterrupted())return HDFail(HDError(HDInterruptionStatus(),@"List interrupted."));
+    if(error.code==141)return 0; // An early-closing list reader is expected.
+    return error?HDFail(error):0;
+}
 static BOOL HDPrintJSON(id object,NSError **error) {
     NSData *data=[NSJSONSerialization dataWithJSONObject:object options:NSJSONWritingPrettyPrinted|NSJSONWritingSortedKeys error:error];
     if(!data)return NO;
+    if(HDInterrupted()){if(error)*error=HDError(HDInterruptionStatus(),@"List interrupted.");return NO;}
     BOOL ok=fwrite(data.bytes,1,data.length,stdout)==data.length && fputc('\n',stdout)!=EOF && fflush(stdout)==0;
     if(!ok && error)*error=HDError(errno==EPIPE?141:74,@"Cannot write JSON output.");return ok;
 }
@@ -235,23 +244,34 @@ static int HDMain(int argc,const char *argv[]) {
         NSString *what=@(argv[2]);NSMutableArray *pos=[NSMutableArray array];BOOL json=NO;
         for(int i=3;i<argc;i++){if(strcmp(argv[i],"--json")==0)json=YES;else if(argv[i][0]=='-')return HDFail(HDError(64,@"Unknown list option."));else [pos addObject:@(argv[i])];}
         NSMutableArray *items=[NSMutableArray array];
-        if([what isEqualToString:@"apps"] && !pos.count){NSArray *apps=HDInstalledApps(&error);if(error)return HDFail(error);for(HDumpApp *app in apps)[items addObject:HDAppJSON(app)];}
-        else if([what isEqualToString:@"system"] && !pos.count){NSArray *images=HDSystemImages(&error);if(!images)return HDFail(error);for(HDumpImage *image in images)[items addObject:HDImageJSON(image)];}
-        else if([what isEqualToString:@"images"] && pos.count==1){BOOL cache=NO;NSArray *images=HDTargetImages(pos[0],&cache,&error);if(!images)return HDFail(error);for(HDumpImage *image in images)[items addObject:HDImageJSON(image)];}
+        if([what isEqualToString:@"apps"] && !pos.count){
+            NSArray *apps=HDInstalledApps(&error);if(!apps)return HDListResult(error?:HDError(70,@"Cannot discover installed applications."));
+            for(HDumpApp *app in apps){if(HDInterrupted())return HDListResult(nil);[items addObject:HDAppJSON(app)];}
+        }
+        else if([what isEqualToString:@"system"] && !pos.count){
+            NSArray *images=HDSystemImages(&error);if(!images)return HDListResult(error?:HDError(70,@"Cannot discover system images."));
+            for(HDumpImage *image in images){if(HDInterrupted())return HDListResult(nil);[items addObject:HDImageJSON(image)];}
+        }
+        else if([what isEqualToString:@"images"] && pos.count==1){
+            BOOL cache=NO;NSArray *images=HDTargetImages(pos[0],&cache,&error);if(!images)return HDListResult(error?:HDError(70,@"Cannot discover target images."));
+            for(HDumpImage *image in images){if(HDInterrupted())return HDListResult(nil);[items addObject:HDImageJSON(image)];}
+        }
         else return HDFail(HDError(64,@"Use list apps|system [--json] or list images <bundle-id|.app> [--json]."));
-        if(!HDSetMobileCredentials(&error))return HDFail(error);
+        if(HDInterrupted())return HDListResult(nil);
+        if(!HDSetMobileCredentials(&error))return HDListResult(error);
         // A reader that quit early (hdump list ... | head) is not an error.
-        if(json){if(!HDPrintJSON(items,&error))return error.code==141?0:HDFail(error?:HDError(74,@"Cannot write JSON."));}
+        if(json){if(!HDPrintJSON(items,&error))return HDListResult(error?:HDError(74,@"Cannot write JSON."));}
         else for(NSDictionary *item in items){
+            if(HDInterrupted())return HDListResult(nil);
             int written;
             if(item[@"bundleID"])written=printf("%s\t%s\t%s\t%s\t%s\t%s\n",[HDProtocolText(item[@"bundleID"]) UTF8String],[HDProtocolText(item[@"name"]) UTF8String],[HDProtocolText(item[@"version"]) UTF8String],[HDProtocolText(item[@"path"]) UTF8String],[HDProtocolText(item[@"executable"]) UTF8String],HDEncryptionLabel(item[@"encrypted"]));
             else written=printf("%s\t%s\t%s\t%s\n",[HDProtocolText(item[@"kind"]) UTF8String],[HDProtocolText(item[@"name"]) UTF8String],[HDProtocolText(item[@"path"]) UTF8String],HDEncryptionLabel(item[@"encrypted"]));
             // Capture the failed row before formatting another one can replace
             // errno. In particular, retain EPIPE from an early-closing reader.
-            if(written<0){int saved=errno;return saved==EPIPE?0:HDFail(HDError(74,@"Cannot write list output."));}
+            if(written<0){int saved=errno;return HDListResult(HDError(saved==EPIPE?141:74,@"Cannot write list output."));}
         }
-        if(fflush(stdout)!=0 || ferror(stdout))return errno==EPIPE?0:HDFail(HDError(74,@"Cannot write list output."));
-        return 0;
+        if(fflush(stdout)!=0 || ferror(stdout)){int saved=errno;return HDListResult(HDError(saved==EPIPE?141:74,@"Cannot write list output."));}
+        return HDListResult(nil);
     }
     if(![command isEqualToString:@"dump"]){HDUsage();return HDFail(HDError(64,@"Unknown command."));}
     NSString *mode=nil,*target=nil,*output=nil,*filter=nil,*launcher=@"auto";BOOL zip=NO,decrypt=NO,endOptions=NO;
