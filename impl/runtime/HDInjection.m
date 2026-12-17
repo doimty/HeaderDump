@@ -135,10 +135,14 @@ __attribute__((constructor)) static void HDInjectedEntry(void) {
             if(!images || !token || strnlen(out,PATH_MAX)>=PATH_MAX || strnlen(images,128*1024+1)>128*1024 || strnlen(token,129)>128)_exit(65);
             hdOutputEnvironment=strdup(out);hdImagesEnvironment=strdup(images);hdTokenEnvironment=strdup(token);
             hdContainerEnvironment=container && strcmp(container,"1")==0;
-            unsetenv("DYLD_INSERT_LIBRARIES");unsetenv("HDUMP_OUT");unsetenv("HDUMP_IMAGES");unsetenv("HDUMP_TOKEN");unsetenv("HDUMP_CONTAINER_OUT");
+            unsetenv("HDUMP_OUT");unsetenv("HDUMP_IMAGES");unsetenv("HDUMP_TOKEN");unsetenv("HDUMP_CONTAINER_OUT");
             if(!hdOutputEnvironment || !hdImagesEnvironment || !hdTokenEnvironment)_exit(71);
             if(!HDSetMobileCredentials(NULL))_exit(77);
         }
+        // FrontBoard supplies only DYLD_INSERT_LIBRARIES; its request is read
+        // from a file. Clear this in both launch paths before the target can
+        // spawn a helper that would otherwise inherit our runtime injection.
+        unsetenv("DYLD_INSERT_LIBRARIES");
         CFBundleRef main=CFBundleGetMainBundle();CFURLRef bundle=main?CFBundleCopyBundleURL(main):NULL;
         BOOL application=NO;
         if(bundle){CFStringRef extension=CFURLCopyPathExtension(bundle);application=extension && CFStringCompare(extension,CFSTR("app"),kCFCompareCaseInsensitive)==kCFCompareEqualTo;if(extension)CFRelease(extension);CFRelease(bundle);}

@@ -365,6 +365,8 @@ those declaring headers. ipsw must support `class-dump --headers --output --arch
 Injected metadata never runs synchronously from the dyld constructor. The constructor
 registers launch/active notifications without messaging UIApplication/UIScreen and
 queues request preparation; root fallback drops to mobile before app main runs.
+It clears DYLD_INSERT_LIBRARIES before app main in both environment-request and
+FrontBoard file-request launches, so child helpers do not inherit the injection.
 Launch completion returns through the main queue before metadata starts in the
 background. Target Class objects are held only as inert pointers, not retained in
 Foundation collections. The generator checks the injected deadline between metadata
