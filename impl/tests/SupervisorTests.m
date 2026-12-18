@@ -1,4 +1,5 @@
 #undef recv
+#undef send
 #undef poll
 #undef read
 #undef posix_spawn
@@ -36,9 +37,16 @@ typedef enum {Valid,Missing,Duplicate,BadDigest,Premature,Truncated,Timeout,EOFB
 static NSUInteger failures;
 static void Check(BOOL ok,NSString *message){if(!ok){fprintf(stderr,"FAIL %s\n",message.UTF8String);failures++;}}
 static _Atomic long injectionClockOffset;
+static BOOL transferClockControlled,transferWriting;
+static double transferClock,transferReturnedAt;
+static int transferDescriptor=-1;
+static NSUInteger transferCalls;
 int HDTestClockGettime(clockid_t clock,struct timespec *time){
     int result=clock_gettime(clock,time);
-    if(result==0 && clock==CLOCK_MONOTONIC)time->tv_sec+=atomic_load(&injectionClockOffset);
+    if(result==0 && clock==CLOCK_MONOTONIC){
+        if(transferClockControlled){time->tv_sec=(time_t)transferClock;time->tv_nsec=(long)((transferClock-time->tv_sec)*1e9);}
+        else time->tv_sec+=atomic_load(&injectionClockOffset);
+    }
     return result;
 }
 static BOOL frontBoardAlive;
@@ -173,6 +181,11 @@ static void DelayFinalizationReply(void){
     struct timespec remaining={.tv_sec=2,.tv_nsec=100000000};
     while(nanosleep(&remaining,&remaining)!=0 && errno==EINTR){}
 }
+ssize_t HDTestSend(int fd,const void *bytes,size_t length,int flags){
+    ssize_t result=send(fd,bytes,length,flags);
+    if(transferClockControlled && transferWriting && fd==transferDescriptor && length==sizeof(Request) && result==(ssize_t)length){transferCalls++;transferClock=transferReturnedAt;}
+    return result;
+}
 ssize_t HDTestRecv(int fd,void *bytes,size_t length,int flags){
     atomic_store(&receiveDescriptor,fd);
     atomic_fetch_add(&receiveCalls,1);int code=atomic_load(&receiveFault);
@@ -186,7 +199,9 @@ ssize_t HDTestRecv(int fd,void *bytes,size_t length,int flags){
     if(fd==injectionReplyDescriptor && length==sizeof(Reply) && flags==MSG_DONTWAIT){
         injectionReplyDescriptor=-1;atomic_store(&injectionClockOffset,101);
     }
-    return recv(fd,bytes,length,flags);
+    ssize_t result=recv(fd,bytes,length,flags);
+    if(transferClockControlled && !transferWriting && fd==transferDescriptor && length==sizeof(Reply) && result==(ssize_t)length){transferCalls++;transferClock=transferReturnedAt;}
+    return result;
 }
 static int pollFault,pollDescriptor=-1,pollCalls;
 static void (^pollStep)(void);
@@ -426,6 +441,30 @@ static void WorkerReplyPolling(BOOL finalization,int fault){
     Check(fcntl(channel[0],F_GETFD)>=0,@"Worker wait leaves its caller-owned channel open for cleanup");
     close(channel[0]);close(channel[1]);
 }
+static void WorkerTransferDeadline(BOOL finalization,BOOL writing,unsigned boundary){
+    int channel[2];if(socketpair(AF_UNIX,SOCK_STREAM,0,channel)!=0){Check(NO,@"Create the real transfer-deadline socket pair");return;}
+    Reply reply={0};Check(Transfer(channel[1],&reply,sizeof(reply),YES),@"Queue a complete real response before testing its individual transfer budget");
+    NSDictionary *job=@{@"executable":@"/unused/Fixture.app/Fixture",@"session":@"/unused/headerdump-transfer-fixture",@"token":@"fixture",@"requests":@[],@"base":@0,@"total":@0};
+    transferDescriptor=channel[0];transferWriting=writing;transferClock=10;
+    transferReturnedAt=boundary==0?10.999:boundary==1?11:11.1;
+    transferCalls=0;transferClockControlled=YES;
+    NSError *error=nil;BOOL ok=NO;
+    @try{ok=finalization?HDRequestFinalization(channel[0],&error):HDRequestInjectedJob(channel[0],0,job,&error);}
+    @finally{transferClockControlled=NO;transferDescriptor=-1;}
+    Check(transferCalls==1,@"Only the selected complete real send/recv advances the host monotonic clock");
+    if(boundary==0)Check(ok && !error,@"A complete request or reply before its one-second transfer deadline remains valid");
+    else{
+        NSString *message=!writing?@"Root supervisor reply interrupted or incomplete.":finalization?@"Cannot request export finalization.":@"Root supervisor request interrupted or disconnected.";
+        Check(!ok && [error.domain isEqualToString:@"HeaderDump"] && error.code==71 && [error.localizedDescription isEqualToString:message],@"Reaching/passing the individual transfer deadline cannot be accepted within a longer response budget");
+    }
+    Request request={0};ssize_t received=recv(channel[1],&request,sizeof(request),MSG_DONTWAIT);
+    Check(received==(ssize_t)sizeof(request) && request.index==(finalization?UINT32_MAX:0),@"Even a late successful send delivered one complete request; failure never retries or duplicates it");
+    if(writing && boundary){
+        Reply pending={0};Check(recv(channel[0],&pending,sizeof(pending),MSG_DONTWAIT)==(ssize_t)sizeof(pending),@"An expired request transfer fails before consuming the already-queued reply");
+    }
+    Check(fcntl(channel[0],F_GETFD)>=0,@"Transfer deadline failure leaves the caller-owned channel open for cleanup");
+    close(channel[0]);close(channel[1]);
+}
 static void WorkerFinalizationTimeout(unsigned delayPhase){
     int channel[2];if(socketpair(AF_UNIX,SOCK_STREAM,0,channel)!=0){failures++;return;}
     if(delayPhase){
@@ -643,6 +682,7 @@ int main(int argc,const char *argv[]){
         for(unsigned finalization=0;finalization<2;finalization++){
             WorkerReplyPolling(finalization,EINTR);
             WorkerReplyPolling(finalization,ENOMEM);
+            for(unsigned writing=0;writing<2;writing++)for(unsigned boundary=0;boundary<3;boundary++)WorkerTransferDeadline(finalization,writing,boundary);
         }
         WorkerFinalizationTimeout(0);WorkerFinalizationTimeout(1);WorkerFinalizationTimeout(2);
         WorkerInjectionTimeout(YES);WorkerInjectionTimeout(NO);

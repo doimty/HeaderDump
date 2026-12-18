@@ -267,7 +267,12 @@ PROGRESS/OK/ERR records or fill the app's stdout buffer. hdump progress, metadat
 warnings and final/error records keep the original status channel; its write
 failures remain errors. This redirection lasts until that worker exits.
 Worker IPC messages use nonblocking transfers with bounded completion after poll
-readiness. The re-exec channel is validated as a connected Unix stream at fd 3,
+readiness. Each individual request/reply transfer rechecks its original one-second
+deadline and cancellation after the last send/recv returns. A complete but late
+message remains an IPC failure (71); the outer finalization/injection response
+deadlines retain their existing 124 classification when those longer waits expire.
+A late successful send is not retried, because its bytes may already be delivered.
+The re-exec channel is validated as a connected Unix stream at fd 3,
 uses a UUID session seed, and becomes close-on-exec before any target/helper spawn.
 Each request includes a SHA-256 digest of its canonical job JSON. The supervisor
 compares it with its original plan before launching; changed/reordered app images

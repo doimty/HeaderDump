@@ -12,6 +12,8 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 最新功能提交为`f7de2c9`。本批推送`a98c87f`（顶层runtime复制清单异常释放）与`f7de2c9`
 （局部成员表异常释放及copy后预算检查），新增六个顶层/八个局部真实copy/free边界场景，
 沿原generator Mac程序，仅静态核验，尚无对应构建或设备结果。
+续接新增IPC完整传输后一秒期限复查：注入/finalization请求和reply最后send/recv跨期仍失败，
+十二组合沿原supervisor真实socket入口；单次传输IPC71、外层期限124分类保持，仅静态核验。
 前批逐模块推送`31fda64`与`c7d85b4`。前者修复协议对象setter的
 独立requirement：required属性与optional setter不再因跨段去重丢失方法约束，参数从已接受
 属性恢复并诊断；默认/自定义×类/实例四组真实元数据与重复/反向作用域检查沿原generator/
@@ -107,6 +109,7 @@ PROT_EXEC映射EPERM；`b16e4d3`的CS_DEBUGGED获取/重试同样未经新构建
 | supervisor取消清理跨过deadline | HDSupervise最终先检查hdSignal；原Mac supervisor两个独立进程，真实忽略TERM的C/POSIX worker/50ms期限/poll前raise INT或TERM | 已观察取消即使清理越过期限仍130/143，worker已终止回收、IPC关闭；原纯Timeout场景仍124，metadata/finalization最终分派一致 | 控制流/fixture与脚本接入静态核验，未编译执行，待CI/设备 |
 | supervisor收割输出worker后的期限 | HDSupervise在waitpid返回已退出worker后复查同一metadata/finalization绝对期限；原Mac supervisor真实worker/socket/握手与host时钟边界 | 未握手metadata退出、已握手成功/失败退出在观察时跨期均124；同时取消保持143；明确记录当前5/300秒测试预算，不向已reap PID/进程组发信号，IPC关闭且worker已回收 | 四场景及生产顺序/原waitpid透传/独立取消入口静态核验，未编译执行，待CI/设备 |
 | worker 注入/finalization 回复 poll 错误 | 原 Mac supervisor fixture，真实 socket 与预置 reply、Mac 专用 poll 边界注入 | 两条等待路径 EINTR 后成功，永久 ENOMEM 立即返回 HeaderDump/71 与系统原因，注入真实超时保持 124；请求种类正确，caller-owned channel 保持可收尾 | 用例已写，待 CI |
+| 完整IPC消息传输后的期限 | HDSocketTransfer在完整send/recv后复查原一秒deadline/取消，原supervisor fixture通过真实socket仅推进host clock | 注入/finalization×send/recv×及时/恰好/过期十二组合：及时成功、单次跨期IPC71，外层期限124与取消优先保持；消息已投递不重发、request正确且仅一次、迟到send不再读排队回复、fd保持caller-owned | 生产顺序/真实send-recv透传/原host入口静态核验，未编译执行，待CI/设备 |
 | worker finalization回复期限 | HDRequestFinalization在poll后及正文读取后复查原两秒单调时钟期限；原supervisor fixture的真实socket与poll/recv延迟 | 无回复、poll延迟后可读成功回复、正文读取完成才过期均返回124和明确timeout原因，迟到回复不能返回成功；真实UINT32_MAX请求已发送，caller-owned channel保持打开；EINTR/永久poll失败与取消原规则保持 | 三场景接入/控制流/脚本静态核验，未编译执行，待CI/设备 |
 | worker注入回复读取跨期限 | HDRequestInjectedJob在进度快照和完整回复读取后复查原100秒期限；原supervisor fixture的真实JSON/socket及host-only clock/read/recv边界 | 进度读取或回复正文读取期间跨期限均返回124和具体timeout原因，不接受排队的成功；真实job请求已发送，进度超时先于回复消费，caller-owned channel保持打开；正常回复/进度去重/取消保持 | 两场景/系统声明先于宏替换/退出码与调用链静态核验，未编译执行，待CI/设备 |
 | helper/注入子进程收割后的期限 | HDWait在真实waitpid收割与最后诊断排空后复查原deadline；原Mac supervisor以真实shell/pipe/waitpid加host-only clock边界 | 收割返回或最后diagnostic read跨期不接受exit0，返回124/具体原因；同时取消保持130，永久读取错误保持74；已经reap的PID/进程组不再发信号，child已回收且诊断fd关闭 | 三场景及forced-include真实系统声明/宏隔离/生产错误优先级静态复核，未编译执行，待CI/设备 |

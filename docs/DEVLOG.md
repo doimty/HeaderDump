@@ -1,4 +1,10 @@
 # DEVLOG
+## 模块：IPC完整消息传输后的同一秒期限复查（2026-12-18 CST）
+- 从干净同步064c6b5继续，保留已推送的runtime资源释放模块。对照HDSocketTransfer发现仅在send/recv之前检查一秒deadline；最后一次非阻塞系统调用返回时已跨期仍因size归零直接成功。worker外层两秒finalization/100秒注入回复检查不覆盖这个独立传输窗口，supervisor的请求/回复也共用该helper。
+- 在完整传输后复查hdSignal与原绝对deadline，取消优先EINTR、到期ETIMEDOUT；不延长窗口、不重试已投递的迟到send。沿既有调用者分类，单次传输失败为IPC71，外层真正到期仍124/取消仍130或143；caller-owned fd清理与已投递消息的副作用保持，不声称取消能撤销发出的字节。
+- 原SupervisorTests增加注入/finalization×send/recv×及时/恰好/过期共十二组合。所有请求/回复通过真实socket，host-only send/recv仅在选定完整系统调用返回后推进单调时钟，检查及时成功、晚于独立一秒失败71、请求恰一次/正确种类、迟到send未消费排队reply、fd仍交调用者。原2秒/100秒迟到用例继续沿相同检查，系统socket/dispatch声明先于send宏、fixture立即#undef，无新增编译入口。
+- 本机重建并通过全量静态suite：5Python AST、4shell/postinst+ipsw wrapper、10Python heredoc、4plist/entitlements、workflow6脚本/指定工具链/两分支/3产物、82双语键/95lookup、UIKit/字体、8Markdown/链接、十类Mac入口/HDInjection syntax gate、四份生产文本抽取逐字比对、38份ObjC/C括号与diff；专项核对最后检查顺序/唯一deadline、实际send/recv之后的clock推进、十二组合、宏隔离及外层124优先。提交前fetch确认feature0/0、main仍9e51db2。未编译或运行原生/UI/设备，待对应host-checks/deb/package-check与原机复验，不重触发既有成功构建、不合main，goal active。
+
 ## 接续检查点（2026-12-18 CST，runtime数组资源收尾）
 - 从干净同步403757f继续，逐模块deploy key非force推送a98c87f（顶层三类runtime清单扫描异常释放）与f7de2c9（八类局部member复制表、十处finally与copy后预算检查）。记录前feature与fetch后origin同为f7de2c9c9485c2c2168cb4a01b51c1fad9a83cd7，工作树干净；main仍9e51db2，未合并。
 - 本批完整静态suite通过：5Python AST、4shell/postinst+ipsw wrapper、10Python heredoc、4plist/entitlements、workflow6脚本/指定工具链/两分支/3产物、82双语键/95lookup、UIKit/字体、8Markdown/链接、十类Mac程序入口/真实HDInjection syntax gate、四份生产文本抽取逐字比对、38份ObjC/C括号及diff。专项检查三处顶层/十处局部finally、八类copy seam和unsafe Class参数、系统声明先于宏/fixture解除宏及计数顺序；六个顶层与八个局部新增场景沿现有generator程序，均未在本机编译或执行。

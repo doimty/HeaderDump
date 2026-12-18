@@ -87,6 +87,11 @@ static BOOL HDSocketTransfer(int fd,void *buffer,size_t size,BOOL writing,NSTime
         if(ready<0 && errno!=EINTR)return NO;
         if(event.revents&POLLNVAL){errno=EBADF;return NO;}
     }
+    // The last nonblocking syscall can return after scheduling has consumed
+    // the remaining budget. A complete message still needs the same deadline
+    // check; the outer response wait must not grant this transfer extra time.
+    if(hdSignal){errno=EINTR;return NO;}
+    if(HDClock()>=deadline){errno=ETIMEDOUT;return NO;}
     return YES;
 }
 static void HDKill(pid_t pid){kill(-pid,SIGKILL);kill(pid,SIGKILL);}
