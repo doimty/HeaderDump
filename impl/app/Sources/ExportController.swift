@@ -28,7 +28,7 @@ final class ExportController: HouseTableController {
     }
     private func buildFooter() {
         let footer = UIView(frame: CGRect(x: 0, y: 0, width: 320, height: 360))
-        let card = NavyCard(); footer.addSubview(card)
+        let card = HDGlassCard(); card.translatesAutoresizingMaskIntoConstraints = false; footer.addSubview(card)
         let heading = Theme.label(L("export_headers"), size: 22, weight: .bold)
         let hint = Theme.label(L("export_hint"), color: Glass.secondary)
         let stack = UIStackView(arrangedSubviews: [heading, hint, exportButton, progress, progressLabel, cancelButton, openButton])

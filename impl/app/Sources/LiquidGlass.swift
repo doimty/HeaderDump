@@ -358,7 +358,8 @@ final class HDGlassCard: UIView {
 
     @objc private func updateAppearance() {
         let reduce = LiquidGlass.reduceTransparency
-        tintView.backgroundColor = reduce ? LiquidGlass.solidPanel(for: traitCollection) : (tint ?? LiquidGlass.panelTint(for: traitCollection))
+        let reducedTint = tint?.resolvedColor(with: traitCollection).withAlphaComponent(1)
+        tintView.backgroundColor = reduce ? (reducedTint ?? LiquidGlass.solidPanel(for: traitCollection)) : (tint ?? LiquidGlass.panelTint(for: traitCollection))
         rimView.isHidden = reduce
         layer.borderWidth = reduce ? 0.75 : 0
         layer.borderColor = LiquidGlass.separator(for: traitCollection)

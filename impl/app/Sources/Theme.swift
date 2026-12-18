@@ -9,6 +9,28 @@ enum Feedback {
 }
 
 final class HouseButton: UIButton {
+    private var glassSurface: HDGlassCard?
+    private var pressFlash: UIView?
+
+    func applyGlassStyle(primary: Bool) {
+        let surface = HDGlassCard(cornerRadius: nil, mode: primary ? .frosted : .clear,
+                                  tint: primary ? Theme.accentFill.withAlphaComponent(0.82) : nil,
+                                  allowsRefraction: false)
+        surface.isUserInteractionEnabled = false
+        insertSubview(surface, at: 0)
+        glassSurface = surface
+        if primary {
+            let flash = UIView()
+            flash.isUserInteractionEnabled = false
+            flash.backgroundColor = UIColor.white.withAlphaComponent(0.28)
+            flash.layer.cornerCurve = .continuous
+            flash.alpha = 0
+            insertSubview(flash, at: 1)
+            pressFlash = flash
+        }
+        setNeedsLayout()
+    }
+
     override var isHighlighted: Bool {
         didSet {
             guard isHighlighted != oldValue else { return }
@@ -16,7 +38,24 @@ final class HouseButton: UIButton {
             let changes = { self.alpha = self.isHighlighted ? 0.72 : 1 }
             if UIAccessibility.isReduceMotionEnabled { changes() }
             else { UIView.animate(withDuration: 0.12, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction], animations: changes, completion: nil) }
+            if isHighlighted, let pressFlash = pressFlash {
+                pressFlash.layer.removeAllAnimations()
+                pressFlash.alpha = 0.28
+                if UIAccessibility.isReduceMotionEnabled { pressFlash.alpha = 0 }
+                else {
+                    UIView.animate(withDuration: 0.18, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+                        pressFlash.alpha = 0
+                    }
+                }
+            }
         }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        glassSurface?.frame = bounds
+        pressFlash?.frame = bounds
+        pressFlash?.layer.cornerRadius = bounds.height / 2
     }
 }
 
@@ -67,18 +106,73 @@ enum Theme {
         return label
     }
     static func button(_ title: String, symbol: String? = nil, primary: Bool = false) -> UIButton {
-        var config = primary ? UIButton.Configuration.filled() : UIButton.Configuration.tinted()
-        config.title = title; config.cornerStyle = .large
+        var config = UIButton.Configuration.plain()
+        config.title = title; config.cornerStyle = .capsule
         config.baseForegroundColor = primary ? .white : accent
-        config.baseBackgroundColor = primary ? accentFill : accent.withAlphaComponent(0.10)
+        config.baseBackgroundColor = .clear
+        config.background.backgroundColor = .clear
         config.contentInsets = NSDirectionalEdgeInsets(top: 12, leading: 18, bottom: 12, trailing: 18)
         if let symbol = symbol { config.image = UIImage(systemName: symbol); config.imagePadding = 8 }
         config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
             var attrs = incoming; attrs.font = font(17, .semibold); return attrs
         }
         let button = HouseButton(frame: .zero); button.configuration = config
+        button.applyGlassStyle(primary: primary)
         button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
         return button
+    }
+}
+
+final class GlassBackgroundView: UIView {
+    private let blobs = (0..<3).map { _ in CAGradientLayer() }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        backgroundColor = Glass.base
+        for blob in blobs {
+            blob.type = .radial
+            blob.startPoint = CGPoint(x: 0.5, y: 0.5)
+            blob.endPoint = CGPoint(x: 1, y: 1)
+            blob.locations = [0, 1]
+            layer.addSublayer(blob)
+        }
+        updateColors()
+    }
+
+    required init?(coder: NSCoder) { fatalError("Use init(frame:)") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let width = bounds.width
+        let height = bounds.height
+        let dark = traitCollection.userInterfaceStyle == .dark
+        let frames = dark
+            ? [CGRect(x: -width * 0.18, y: -height * 0.08, width: width * 0.92, height: height * 0.46),
+               CGRect(x: width * 0.42, y: height * 0.12, width: width * 0.82, height: height * 0.52),
+               CGRect(x: width * 0.04, y: height * 0.67, width: width * 0.96, height: height * 0.44)]
+            : [CGRect(x: -width * 0.16, y: -height * 0.10, width: width * 0.90, height: height * 0.48),
+               CGRect(x: width * 0.44, y: height * 0.14, width: width * 0.78, height: height * 0.50),
+               CGRect(x: width * 0.06, y: height * 0.68, width: width * 0.94, height: height * 0.42)]
+        for (blob, frame) in zip(blobs, frames) { blob.frame = frame }
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if previousTraitCollection?.userInterfaceStyle != traitCollection.userInterfaceStyle {
+            updateColors()
+            setNeedsLayout()
+        }
+    }
+
+    private func updateColors() {
+        let dark = traitCollection.userInterfaceStyle == .dark
+        let colors: [(UIColor, CGFloat)] = dark
+            ? [(Glass.rgb(0x7188FF), 0.20), (Glass.rgb(0x39C4DC), 0.16), (Glass.rgb(0x506EDB), 0.12)]
+            : [(Glass.rgb(0x2C49AE), 0.14), (Glass.rgb(0x48BFD2), 0.12), (Glass.rgb(0x6679D0), 0.08)]
+        for (blob, item) in zip(blobs, colors) {
+            blob.colors = [item.0.withAlphaComponent(item.1).cgColor, UIColor.clear.cgColor]
+        }
     }
 }
 
@@ -101,25 +195,6 @@ final class Backdrop: UIView {
         glow.colors = [Glass.rgb(0x4F6DF0, dark ? 0.14 : 0.08).cgColor, UIColor.clear.cgColor]
     }
     override func traitCollectionDidChange(_ previous: UITraitCollection?) { super.traitCollectionDidChange(previous); recolor() }
-}
-
-final class NavyCard: UIView {
-    private let edge = CAGradientLayer()
-    private let shape = CAShapeLayer()
-    init() {
-        super.init(frame: .zero); translatesAutoresizingMaskIntoConstraints = false
-        backgroundColor = Glass.panel; layer.cornerRadius = 24; layer.cornerCurve = .circular
-        shape.fillColor = nil; shape.strokeColor = UIColor.black.cgColor; shape.lineWidth = 1
-        edge.mask = shape; layer.addSublayer(edge)
-    }
-    required init?(coder: NSCoder) { fatalError("Use init()") }
-    override func layoutSubviews() {
-        super.layoutSubviews(); edge.frame = bounds; shape.frame = bounds
-        shape.path = CGPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), cornerWidth: 23.5, cornerHeight: 23.5, transform: nil)
-        edge.colors = [Glass.separator.resolvedColor(with: traitCollection).cgColor,
-                       Glass.separator.resolvedColor(with: traitCollection).withAlphaComponent(0.3).cgColor]
-    }
-    override func traitCollectionDidChange(_ previous: UITraitCollection?) { super.traitCollectionDidChange(previous); setNeedsLayout() }
 }
 
 private final class BadgeLabel: UILabel {
@@ -146,7 +221,7 @@ class HouseTableController: UITableViewController {
     required init?(coder: NSCoder) { fatalError("Use init()") }
     override func viewDidLoad() {
         super.viewDidLoad()
-        tableView.backgroundView = Backdrop(frame: tableView.bounds)
+        tableView.backgroundView = GlassBackgroundView(frame: tableView.bounds)
         tableView.backgroundColor = .clear; tableView.separatorColor = Glass.separator
         tableView.rowHeight = UITableView.automaticDimension; tableView.estimatedRowHeight = 84
         tableView.cellLayoutMarginsFollowReadableWidth = true
@@ -179,8 +254,11 @@ class HouseTableController: UITableViewController {
         content.imageProperties.maximumSize = CGSize(width: 44, height: 44)
         content.imageToTextPadding = 14
         content.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 16, leading: 18, bottom: 16, trailing: 18)
-        cell.backgroundColor = Glass.panel
+        cell.backgroundConfiguration = .clear()
+        cell.backgroundColor = .clear
+        cell.backgroundView = HDGlassCard(cornerRadius: 18, mode: .frosted, allowsRefraction: false)
         let selection = UIView(); selection.backgroundColor = Theme.accent.withAlphaComponent(0.10)
+        selection.layer.cornerRadius = 18; selection.layer.cornerCurve = .continuous
         cell.selectedBackgroundView = selection
         cell.accessoryType = disclosure ? .disclosureIndicator : .none
         if let badge = badge {
@@ -207,8 +285,8 @@ class HouseTableController: UITableViewController {
         else { cell.accessibilityTraits.remove(.selected) }
     }
     func showEmpty(_ text: String?, action: (() -> Void)? = nil) {
-        guard let text = text else { tableView.backgroundView = Backdrop(frame: tableView.bounds); return }
-        let background = Backdrop(frame: tableView.bounds)
+        guard let text = text else { tableView.backgroundView = GlassBackgroundView(frame: tableView.bounds); return }
+        let background = GlassBackgroundView(frame: tableView.bounds)
         // Backdrop itself ignores touches; a container owns the actionable empty state.
         let container = UIView(); container.addSubview(background); background.pin(to: container)
         let label = Theme.label(text, color: Glass.secondary); label.textAlignment = .center
