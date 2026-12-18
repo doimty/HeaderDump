@@ -1,4 +1,9 @@
 # DEVLOG
+## 接续检查点（2026-12-18 CST，类型名称空间与list取消）
+- 从干净同步8e9e95e继续，逐模块deploy key非force推送25c2399（聚合显式struct/union tag与真实同名类共存）及1da4626（list接入UI既有stdin取消监听）。记录前feature本地/远端同为1da4626bd54daa63906b7cff26e633add862d66c、工作树干净；main仍9e51db215b4ad86a7142de2500ea4046c1936607，未合并。
+- 两模块各完成同范围全量静态suite（5Python AST、4shell/postinst+wrapper、10heredoc、4plist、workflow6脚本/工具链/两分支/3产物、82双语键/95lookup、UIKit/字体、8Markdown/链接、十类Mac入口/注入syntax gate、四份生产抽取逐字相等、38ObjC/C括号与diff）和模块专项接线复核；固定LLVM名称空间证据见25c2399记录。没有Apple/Go/Swift编译或原生/UI/设备执行，不能据此认定新tag头/取消交互已通过。
+- 下一份交付证据须覆盖1da4626及25c2399、8e9e95e和此前全部启动watchdog修复：完整Codemagic build ID/终态/提交对应、deb/SHA256、host-checks.txt、package-check.json，以及discover9.59.1/iOS15.1.1原机复验与四页交互。未触发已有成功构建，不重复以旧日志代表当前代码。没有新增live构建handle/本批产物，保持验收待确认；后继先核对分支/远端，优先新CI/设备反馈，仅修有证据的问题，goal active。
+
 ## 模块：list命令启用既有UI取消通道（2026-12-18 CST）
 - `25c2399`已deploy key非force推送。继续检查UIKit/CLI衔接确认HDBridge为所有命令传HDUMP_CANCEL_STDIN/socket，HDumpClient双pipe永久read错误均handle.cancel后等待child，但原main只有dump调用HDMonitorCancellation；list apps/system/images虽然有HDInterrupted/HDListResult检查，却收不到该socket请求。
 - 在list选项解析后、三类枚举/元数据/JSON组装前启用相同监听，设置失败经HDListResult保留错误/取消优先级。byte/EOF/永久recv失败沿原监听置SIGTERM；无环境开关的终端调用仍立即跳过，不改变已有head/EPIPE规则。只补入口接线，不增加新的source实现或另一个线程；取消仍协作式，不声称能中断正在执行的文件系统API或阻塞stdout写入。

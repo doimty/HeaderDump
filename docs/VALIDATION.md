@@ -9,7 +9,9 @@ host-checks.txt 与最新代码的设备/UI 验收仍需归档；功能闭环未
 遵守 SPEC 的本机限制：不在此 Linux 环境构建、不运行设备代码。Codemagic 构建由
 supervising agent 触发；将构建日志和产物信息写入本文件及 DEVLOG 后继续修复。
 
-近期功能提交包含`cac1ddb`。此前推送`a98c87f`（顶层runtime复制清单异常释放）与`f7de2c9`
+当前功能提交为`1da4626`，本批还包含`25c2399`（聚合tag与同名类）、`8e9e95e`（缓存候选筛选）
+与`cac1ddb`（完整IPC传输后的期限复查）。这些提交尚无对应新构建/deb/设备结果。
+此前推送`a98c87f`（顶层runtime复制清单异常释放）与`f7de2c9`
 （局部成员表异常释放及copy后预算检查），新增六个顶层/八个局部真实copy/free边界场景，
 沿原generator Mac程序，仅静态核验，尚无对应构建或设备结果。
 续接新增IPC完整传输后一秒期限复查：注入/finalization请求和reply最后send/recv跨期仍失败，
@@ -44,7 +46,7 @@ helper三场景、FrontBoard15个增量组合及缺失/异常完成记录11场�
 尚无这些提交对应的host-checks/deb/package-check或原机复验，不能标成已交付。
 
 本轮统一静态复核通过5份Python AST、4份shell/postinst与内嵌wrapper、10段Python heredoc、
-4份plist/entitlements、workflow6段脚本/指定机型与Xcode16.4/两分支/3产物、81双语键/92引用、
+4份plist/entitlements、workflow6段脚本/指定机型与Xcode16.4/两分支/3产物、82双语键/95引用、
 UIKit/字体、8份Markdown/README链接、十类Mac程序入口与注入syntax gate、括号与本批diff。
 四份生产抽取已实际执行并逐字比对，19类权限边界与4类supervisor迟到收割场景已接入；
 这些是文本/静态证据，未在本机构建、执行原生fixture/UI/设备程序，不关闭对应待验收项。
