@@ -1,4 +1,9 @@
 # DEVLOG
+## 接续检查点（2026-12-18 CST，换机后扩展分类）
+- 换机恢复先核对a12c2e9干净且fetch后feature0/0；保留225ed20/84469ae/ec864dd前序修复。新增单模块f544d21（直接父bundle大小写不敏感扩展分类、supervisor/worker共用及六组拒绝IPC回归）已deploy key非force推送。记录前本地/origin feature同为f544d21d29998bc22bddab5e309eb47d29a5df75、工作树干净，main仍9e51db2，未合并；独立UI分支未触碰。
+- /tmp静态脚本已重建并通过同范围全套与扩展分类专项复核；新增用例沿原supervisor入口，未编译执行，不把六组IPC接线视为真机扩展成功。后续只读复核固定LLVM19.1.7的SemaType/SemaDeclObjC/InitPreprocessor以及当前decoder/输出/UI，未对未证实的instancetype/atomic组合增加推测回退；没有其他未提交代码。
+- 恢复时公开a12c2e9查询check-runs/Actions均0、status pending但statuses空，未取得新Codemagic终态/handle，未重触发已有成功构建。本批交付仍需覆盖f544d21、84469ae、225ed20、ec864dd与前序全部异步启动/最外层idle/裸Class/预算/终态修复的完整build ID、源码对应、deb/SHA256和host-checks/package-check，以及discover9.59.1/iOS15.1.1原机响应/单全映像/取消超时/清理归属与UIKit四页。VALIDATION保持待验收，goal active；下一步优先处理真实CI/设备证据，否则只补有证据的实质缺口，不重复以同一构建入口问题报blocked，不合main。
+
 ## 模块：扩展启动拒绝按直接bundle分类（2026-12-18 CST）
 - 换机后从干净a12c2e9接续，deploy key fetch确认feature0/0、main仍9e51db2。发现层用pathExtension.lowercaseString识别appex，但supervisor的拒绝flag和worker的WARN/skipped资格原各找小写.appex/子串；大写/混合大小写扩展会误报fatal，祖先名为.appex时其下主App又可能误获跳过资格。
 - process模块共用HDExecutableIsExtension，仅检查executable直接父目录的扩展名且大小写不敏感，两处分类一致。保留launchUnavailable与69/71前提、错误flag验证和实际扩展条件；计划/IPC/超时/信号/输出/manifest失败不因此可跳过。未新增启动方法或修改FrontBoard回退，CLI文档/验收表同步边界。
