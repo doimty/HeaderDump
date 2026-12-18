@@ -504,6 +504,13 @@ Clang's `t`/`T` scalar encodings retain signed/unsigned `__int128` values in iva
 aggregates and method signatures rather than degrading to pointer-sized placeholders.
 Read-only qualifiers propagate through pointer/array layers to their leaf, including
 the `r^[3i]` encoding for a pointer to an array of const int.
+Nested array dimensions also check a known minimum byte size against Clang's
+61-bit limit before multiplication. An already oversized array layer becomes an
+annotated `void *` with a warning, while surrounding pointer/array layers remain.
+Scalar, complex, pointer and atomic element bounds participate; pointers restart
+at pointer size. This is not full aggregate layout validation: record padding,
+bitfields and other unknown layouts are not estimated, so this guard alone cannot
+prove every generated array is declarable. Ordinary dimensions keep their bounds.
 The `A` encoding retains C11 `_Atomic(...)` values and complete aggregate layout
 dependencies, including a pointer to an atomic aggregate (which still needs its layout);
 invalid atomic combinations are annotated and warned rather than emitted as invalid types.

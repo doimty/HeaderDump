@@ -68,8 +68,13 @@ NSString *HDDemangle(NSString *name) {
     const char *input=name.UTF8String;char *out=fn(input,strlen(input),NULL,NULL,0);
     NSString *s=out?[NSString stringWithUTF8String:out]:nil;free(out);return s;
 }
+@interface HDType ()
+// A lower bound, not a reconstructed ABI layout. In particular, aggregate
+// padding/bitfields/atomic alignment are unavailable from this declaration tree.
+@property(nonatomic) uint64_t minimumByteSize;
+@end
 @implementation HDType
-- (instancetype)init { if((self=[super init])){_base=@"void * /* unknown */";_kind=@"scalar";}return self; }
+- (instancetype)init { if((self=[super init])){_base=@"void * /* unknown */";_kind=@"scalar";_minimumByteSize=sizeof(void *);}return self; }
 - (BOOL)isVoid {return [self.kind isEqualToString:@"scalar"] && ([self.base isEqualToString:@"void"] || [self.base isEqualToString:@"const void"]);}
 - (NSString *)declaration:(NSString *)name {
     if([self.kind isEqualToString:@"pointer"]){
@@ -153,14 +158,14 @@ NSString *HDDemangle(NSString *name) {
     char c=*(*cursor)++;
     switch(c) {
         case 'v':t.base=@"void";break;
-        case 'c':t.base=@"signed char";break;case 'C':t.base=@"unsigned char";break;
-        case 's':t.base=@"short";break;case 'S':t.base=@"unsigned short";break;
-        case 'i':t.base=@"int";break;case 'I':t.base=@"unsigned int";break;
-        case 'l':t.base=@"long";break;case 'L':t.base=@"unsigned long";break;
-        case 'q':t.base=@"long long";break;case 'Q':t.base=@"unsigned long long";break;
-        case 't':t.base=@"__int128";break;case 'T':t.base=@"unsigned __int128";break;
-        case 'f':t.base=@"float";break;case 'd':t.base=@"double";break;case 'D':t.base=@"long double";break;
-        case 'B':t.base=@"BOOL";break;case '#':t.base=@"Class";t.objectType=YES;break;case ':':t.base=@"SEL";break;
+        case 'c':t.base=@"signed char";t.minimumByteSize=sizeof(signed char);break;case 'C':t.base=@"unsigned char";t.minimumByteSize=sizeof(unsigned char);break;
+        case 's':t.base=@"short";t.minimumByteSize=sizeof(short);break;case 'S':t.base=@"unsigned short";t.minimumByteSize=sizeof(unsigned short);break;
+        case 'i':t.base=@"int";t.minimumByteSize=sizeof(int);break;case 'I':t.base=@"unsigned int";t.minimumByteSize=sizeof(unsigned int);break;
+        case 'l':t.base=@"long";t.minimumByteSize=sizeof(long);break;case 'L':t.base=@"unsigned long";t.minimumByteSize=sizeof(unsigned long);break;
+        case 'q':t.base=@"long long";t.minimumByteSize=sizeof(long long);break;case 'Q':t.base=@"unsigned long long";t.minimumByteSize=sizeof(unsigned long long);break;
+        case 't':t.base=@"__int128";t.minimumByteSize=sizeof(__int128);break;case 'T':t.base=@"unsigned __int128";t.minimumByteSize=sizeof(unsigned __int128);break;
+        case 'f':t.base=@"float";t.minimumByteSize=sizeof(float);break;case 'd':t.base=@"double";t.minimumByteSize=sizeof(double);break;case 'D':t.base=@"long double";t.minimumByteSize=sizeof(long double);break;
+        case 'B':t.base=@"BOOL";t.minimumByteSize=sizeof(BOOL);break;case '#':t.base=@"Class";t.objectType=YES;break;case ':':t.base=@"SEL";break;
         case '*':t.base=@"char *";break;
         case '@': {
             t.objectType=YES;
@@ -234,7 +239,7 @@ NSString *HDDemangle(NSString *name) {
             if(value.isVoid || [value.kind isEqualToString:@"array"] || [value.kind isEqualToString:@"bitfield"] || [value.kind isEqualToString:@"atomic"] || qualifiedValue){
                 [self warn:@"Invalid atomic value type; represented as void *. "];break;
             }
-            t.kind=@"atomic";t.child=value;t.base=[NSString stringWithFormat:@"_Atomic(%@)",value.abstractType];break;
+            t.kind=@"atomic";t.child=value;t.minimumByteSize=value.minimumByteSize;t.base=[NSString stringWithFormat:@"_Atomic(%@)",value.abstractType];break;
         }
         case '[': {
             BOOL overflow=NO;const char *digits=*cursor;
@@ -250,7 +255,17 @@ NSString *HDDemangle(NSString *name) {
             if([element.kind isEqualToString:@"bitfield"] || element.isVoid){
                 [self warn:@"Invalid array element type; represented as void *. "];break;
             }
-            t.kind=@"array";t.child=element;t.count=count;break;
+            // A per-dimension count limit cannot bound nested arrays. Clang's
+            // ConstantArrayType caps addressing at 61 bits on these 64-bit
+            // targets. Reject only a size already proven too large by this
+            // lower bound, before multiplication can wrap. Pointer layers
+            // reset it to sizeof(void *); aggregate layouts are not guessed.
+            const uint64_t maximumArrayBytes=(UINT64_C(1)<<61)-1;
+            if(element.minimumByteSize && count>maximumArrayBytes/element.minimumByteSize){
+                t.base=@"void * /* array size exceeds Clang limit */";
+                [self warn:@"Array dimensions exceed Clang's 61-bit byte-size limit; represented as void *."];break;
+            }
+            t.kind=@"array";t.child=element;t.count=count;t.minimumByteSize=count*element.minimumByteSize;break;
         }
         case 'b': {
             BOOL overflow=NO;const char *digits=*cursor;
@@ -282,7 +297,7 @@ NSString *HDDemangle(NSString *name) {
             // ordinary namespace with a real ObjC class named e.g. HD_Point.
             // Always spell the tag kind, including nested/atomic/pointer uses,
             // so discovering that class later cannot invalidate prior bodies.
-            self.tags[tag]=kind;t.base=[NSString stringWithFormat:@"%@ %@",kind,tag];t.aggregateTag=tag;
+            self.tags[tag]=kind;t.base=[NSString stringWithFormat:@"%@ %@",kind,tag];t.aggregateTag=tag;t.minimumByteSize=0;
             if(*cursor<end && **cursor=='='){
                 (*cursor)++;NSMutableArray *fields=[NSMutableArray array];NSUInteger i=0;
                 while(*cursor<end && **cursor!=close && i<4096){
@@ -304,7 +319,7 @@ NSString *HDDemangle(NSString *name) {
                 }
             }
             if(*cursor<end && **cursor==close)(*cursor)++;else {
-                [self warn:@"Unterminated aggregate encoding; represented as void *. "];*cursor=end;t.base=@"void * /* truncated aggregate */";t.aggregateTag=nil;
+                [self warn:@"Unterminated aggregate encoding; represented as void *. "];*cursor=end;t.base=@"void * /* truncated aggregate */";t.aggregateTag=nil;t.minimumByteSize=sizeof(void *);
             }
             break;
         }
@@ -314,7 +329,7 @@ NSString *HDDemangle(NSString *name) {
     if(isComplex){
         // Clang supports integer complex types as well as floating-point ones.
         // Dropping 'j' halves their storage and changes ivar/aggregate layouts.
-        if(strchr("cCsSiIlLqQfdD",c))t.base=[t.base stringByAppendingString:@" _Complex"];
+        if(strchr("cCsSiIlLqQfdD",c)){t.base=[t.base stringByAppendingString:@" _Complex"];t.minimumByteSize*=2;}
         else{t=[HDType new];[self warn:@"Invalid complex component type; represented as void *. "];}
     }
     if(isConst){

@@ -13,6 +13,8 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 `cf6ec51`（helper/worker中间wait状态）和`18e80ba`（runtime头文件大小写冲突映射），
 包含此前`875e9ab`（首次确认FrontBoard退出即释放PID）与`7e33d35`（Clang上下文宏名过滤）。
 这些提交均未取得对应构建/deb/设备证据。
+当前续接新增嵌套数组最小字节数检查：可确定已超Clang61位限制时仅回退超限层，
+外围指针/数组及后续方法参数保留；原decoder/generator回归和头检查增量仅静态核验。
 续接新增runtime头文件大小写冲突映射：仅冲突项使用摘要别名，父类/协议import与manifest
 统一；真实大小写不同的动态类/协议/category与原clang gate增量仅静态接线，待CI/设备。
 随后补HDWait/HDSupervise仅在WIFEXITED/WIFSIGNALED时结束等待，主动收尾共用helper跳过
@@ -117,6 +119,7 @@ PROT_EXEC映射EPERM；`b16e4d3`的CS_DEBUGGED获取/重试同样未经新构建
 | 应用退出后的缺完成记录诊断 | HDInjectedResults先终态校验，缺失时lstat区分不存在与链接；原JSON fixture精确抽取worker reader | 缺terminal/done报70并携带可执行文件名、注入/启动崩溃及同deb提示；pending/坏terminal仍拒绝，timeout即使缺JSON仍124，坏JSON65、done链接/悬空链接/FIFO/目录74；不将诊断分支作为成功授权 | 11场景及实际生产抽取/脚本静态核对，未编译执行，待CI/设备 |
 | 头文件语义 | Mac CI production generator fixture + 类/协议/category/ivar/property/method/type decoder，含 combine:: 空标签、动态注册异常签名/缺失属性类型/非法 accessor/重复 T/G/S keys、category/协议重复属性与同名类/实例属性、协议重复方法/required 优先与同名 +/- selector、关键字声明名与合法 int:/return selector、对象存储指针 ARC ownership 回退、Class 返回的 init-family none 回退 | Mac 样本生成头文件 clang 检查通过；与设备元数据/参考输出核对 required/optional、setter/getter、struct/block/pointer/bitfield、空参数标签、重复属性保留首项并警告且类/实例分别计名、重复 T 与 runtime 首项查找一致且非法首项保留注释回退、重复 accessor 保留首个合法项/先非法后合法可恢复并准确诊断、协议方法每范围一声明/required 优先/optional-only 保留，非法名称及不可恢复的 ownership/method family 回退携带具体 warnings，重复诊断不耗尽独立 warning 名额 | 用例已写，待 CI/设备样本 |
 | 防御性解析/Swift 跳过/非法编码 | Mac 主机 `impl/tests/check-type-decoder.sh`，含函数指针/双指针/const 数组指针、struct/union/匿名名称碰撞、零宽 b0 位域对齐屏障、t/T 128 位整数、C11 atomic 值/依赖、j 整数复数、非法方法数组返回/void 参数、qualified void 值/属性、真实 callback ivar/方法 | 正常/畸形/深度/超长回归、指针层级/聚合身份与生成 fixture clang 检查通过，设备不崩溃 | 后续记录已越过 decoder/头检查，完整日志与最新代码对应待归档 |
+| 嵌套数组总尺寸 | HDType私有minimumByteSize下界，数组乘法前检查Clang61位字节数上限；原decoder/generator及既有两类头clang gate | 逐维均合限但int/int128/complex/pointer/atomic乘积超限仍带注释回退且warning，外层指针/数组与方法后续参数保留；char及int边界前可声明、指针重置尺寸不误判；不申请巨型数组或估计未知record布局 | 固定LLVM19.1.7 SemaType.cpp/Type.cpp/ASTContext.cpp规则、生产路径和用例接线静态核验，未编译执行，待CI/设备；不证明未知聚合的完整尺寸 |
 | 类名与生成公共头类型名冲突 | HDClassIdentifier共用于decoder命名对象、runtime类清单、父类及外部category；原decoder与generator真实动态类元数据，沿独立generated.h/子类头clang gate | id/Class/SEL/IMP/BOOL/objc_objectptr_t/NSZone及已知公共头宏不成为冲突@class；对象回退id并保留合法协议，冲突类/category跳过且保留原名与原因，子类省略冲突继承且仍产出方法；普通类/typedef同名属性与selector校验不受影响 | Apple objc.h与Clang不同种声明重定义依据、调用链/fixture与脚本静态核验，未编译执行，待CI/设备 |
 | 聚合tag与真实ObjC类同名 | decoder统一显式struct/union引用、公共头仅tag前置声明；原decoder/generator/standalone clang入口 | 先聚合后同名类、先类后聚合均保留两者；普通/匿名/union、嵌套指针/数组/atomic/按值签名和依赖顺序可编译，真实HD_HDGeneratorPoint与HDUnion_HDGeneratorObjectUnion类头/对象属性仍产出且manifest唯一；无普通聚合typedef重定义，NSZone兼容保持 | 固定LLVM名称查找源码/类型模型/真实fixture/clang接线静态核验，未编译执行，待CI/设备 |
 | runtime头文件名仅大小写不同 | 发布前HDUniqueHeaderFiles预留全部原名并分配摘要别名，HDRemapHeaderImports改本地引用；原generator动态CaseHeaders fixture | 大小写不同的两个父类/两个父协议/两个外部category及依赖类/协议共10头，折叠大小写后仍唯一且每份声明独立；两子类各导入正确父类，adopter导入两父协议，manifest与所有import准确、普通名保留、重复输出一致、六别名各有warning；两子类头沿clang gate | 生产发布/引用/字节预算/原fixture接线静态核验，未编译执行，待Mac CI及设备；ipsw生成器不在本模块范围 |

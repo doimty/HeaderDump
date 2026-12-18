@@ -1,4 +1,10 @@
 # DEVLOG
+## 模块：嵌套数组乘积超出Clang声明上限（2026-12-18 CST）
+- 从干净同步的feat/v0.1/e4b8df3接续，deploy key fetch后远端一致、main仍9e51db2。现有decoder仅限单维1048576，三层该数量的int数组为2^62字节仍原样输出；即使作为指针pointee或方法参数，Clang构造该数组类型时也报错。
+- 只读取固定LLVM llvmorg-19.1.7 SemaType.cpp的BuildArrayType及Type.cpp的ConstantArrayType::getNumAddressingBits/getMaxSizeBits：逐层按元素尺寸计算地址位数，64位target上限61位，不能以逐维数量替代乘积检查。ASTContext.cpp确认嵌套数组编码和尺寸相乘。原文在/tmp可重建，本机未运行Clang。
+- HDType增加私有最小字节数下界：标量用sizeof、complex乘二、atomic继承下界，普通指针重新以指针大小起算，未知record为0且不猜ABI布局。每层数组先用除法检查乘积是否已证明超过(1<<61)-1，超限该层改为带原因注释的void *并warn；保留外围指针/数组、维度消费和后续参数，普通已支持的维度保持。该guard不宣称覆盖聚合padding/bitfield/未知布局产生的全部尺寸问题。
+- 原TypeDecoderTests补七类超限编码及char/int边界前/指针重置、方法result和参数后仍有tail；原generated.h仅以指向合法巨型数组的指针检查边界，不申请巨型对象，另有fallback fields。原generator以真实class_addMethod登记两份异常编码、不调用IMP，检查同一生产输出与warning，沿既有主头clang gate，无新程序。README/CLI/VALIDATION同步边界；仅文本/源码/静态核验，未编译执行原生/Swift/UI/Go/设备，当前deb与原机仍待证据，goal active、不合main。
+
 ## 接续检查点（2026-12-18 CST，头文件大小写与全链路收割）
 - 本批逐模块deploy key非force推送18e80ba（runtime大小写文件名映射）、cf6ec51（helper/worker仅终止状态完成）、fa8cdbd（app桥接hd_wait）与19cbe03fdb8978bfd91e39d2cb94cda6460cd27a（主入口worker rc202复用完整收割）。本检查点前工作树干净，feature与origin同19cbe03、0/0；main仍9e51db2，未合并。现有83个跟踪文件，不从零重建、不集成独立UI分支。
 - 完整静态suite再次通过5Python AST、4shell/postinst与内嵌wrapper、11Python heredoc、4plist、workflow6段/指定机型与Xcode16.4/两分支/三产物、82双语键/94字面量调用、UIKit/字体、8Markdown/链接、十类Mac fixture/真实注入syntax gate、五份生产抽取实际执行逐字相等及38C/ObjC括号/diff。主入口另核对对外声明/两源文件打包链接/两端IPC先关闭/rc202正PID条件/ERR71保持。未本机编译、执行原生/Go/Swift/UI/设备程序。

@@ -51,6 +51,25 @@ int main(int argc,const char *argv[]) {
         HDExpect("^{_NSZone=}",@"NSZone *value");
         HDExpect("^^{_NSZone=}",@"NSZone **value");
 
+        // Each dimension is below the existing count limit. Their product
+        // still has to fit Clang's 61-bit array byte-size limit.
+        HDExpect("[1048576[1048576[1048576c]]]",@"signed char value[1048576][1048576][1048576]");
+        HDExpect("[1048576[1048576[524287i]]]",@"int value[1048576][1048576][524287]");
+        HDExpect("[1048576^[1048576[1048576i]]]",@"int (*value[1048576])[1048576][1048576]");
+        NSDictionary<NSString *,NSString *> *oversizedArrays=@{
+            @"[1048576[1048576[1048576i]]]":@"void * /* array size exceeds Clang limit */ value",
+            @"[1048576[1048576[1048576t]]]":@"void * /* array size exceeds Clang limit */ value",
+            @"[1048576[1048576[1048576jc]]]":@"void * /* array size exceeds Clang limit */ value",
+            @"[1048576[1048576[262144^v]]]":@"void * /* array size exceeds Clang limit */ value",
+            @"[1048576[1048576[524288Ai]]]":@"void * /* array size exceeds Clang limit */ value",
+            @"^[1048576[1048576[1048576i]]]":@"void * /* array size exceeds Clang limit */ *value",
+            @"[2[1048576[1048576[1048576i]]]]":@"void * /* array size exceeds Clang limit */ value[2]"
+        };
+        for(NSString *encoding in oversizedArrays){
+            HDTypeDecoder *arrays=[HDTypeDecoder new];HDType *type=[arrays decode:encoding.UTF8String];
+            HDCheck([[type declaration:@"value"] isEqualToString:oversizedArrays[encoding]],@"Oversized nested arrays recover at the offending dimension, retaining surrounding pointers and arrays");
+            HDCheck(arrays.warnings.count==1 && [arrays.warnings[0] containsString:@"61-bit byte-size limit"],@"An impossible array size has one explicit diagnostic");
+        }
         NSDictionary<NSString *,NSString *> *objectStorage=@{
             @"^@":@"id __unsafe_unretained /* ARC ownership unavailable */ *value",
             @"^^@":@"id __unsafe_unretained /* ARC ownership unavailable */ **value",
@@ -97,6 +116,8 @@ int main(int argc,const char *argv[]) {
         HDCheck(invalidConstVoid.count==4 && [invalidConstVoid[3].abstractType isEqualToString:@"void * /* invalid void argument type */"],@"Qualified void remains an invalid argument");
         NSArray<HDType *> *invalidAtomicMethod=[invalidMethod decodeMethod:"^A{Missing}@:A{Missing}"];
         HDCheck(invalidAtomicMethod.count==4 && [invalidAtomicMethod[0].abstractType isEqualToString:@"void * /* incomplete constructed method type */"] && [invalidAtomicMethod[3].abstractType isEqualToString:@"void * /* incomplete constructed method type */"],@"Method prototypes cannot construct atomic types around an incomplete aggregate");
+        NSArray<HDType *> *oversizedArrayMethod=[invalidMethod decodeMethod:"^[1048576[1048576[1048576i]]]@:[1048576[1048576[1048576i]]]i"];
+        HDCheck(oversizedArrayMethod.count==5 && [oversizedArrayMethod[0].abstractType isEqualToString:@"void * /* array size exceeds Clang limit */ *"] && [oversizedArrayMethod[3].abstractType isEqualToString:@"void * /* array size exceeds Clang limit */"] && [oversizedArrayMethod[4].abstractType isEqualToString:@"int"],@"Oversized result pointees and adjusted array parameters recover without losing the next method argument");
 
         NSString *aggregate=@"{Pair=\"origin\"{Point=dd}\"samples\"[3f]\"flags\"b3\"next\"^{Pair}}";
         HDType *pair=[decoder decode:aggregate.UTF8String];
@@ -302,6 +323,11 @@ int main(int argc,const char *argv[]) {
             [declarations appendString:preambleDeclarations];
             [declarations appendFormat:@"\n%@;\n%@ HDDecoderObjectUnionRoundTrip(%@ value);\n",[objectUnion declaration:@"objectUnion"],objectUnion.abstractType,objectUnion.abstractType];
             [declarations appendFormat:@"\n%@;\n%@;\n",[opaqueAtomicPointer declaration:@"opaqueAtomicPointer"],[atomicOpaquePointer declaration:@"atomicOpaquePointer"]];
+            [declarations appendFormat:@"\n%@;\n%@;\n%@;\n",[[decoder decode:"^[1048576[1048576[1048576c]]]"] declaration:@"arrayByteBoundary"],[[decoder decode:"^[1048576[1048576[524287i]]]"] declaration:@"arrayIntBoundary"],[[decoder decode:"^[1048576^[1048576[1048576i]]]"] declaration:@"arrayPointerBoundary"]];
+            NSUInteger oversizedIndex=0;
+            for(NSString *encoding in [oversizedArrays.allKeys sortedArrayUsingSelector:@selector(compare:)])
+                [declarations appendFormat:@"\nstruct HDOversizedArrayCase%lu { %@; };\n",(unsigned long)oversizedIndex++,[[decoder decode:encoding.UTF8String] declaration:@"storage"]];
+            [decoder decode:"{OversizedArrayField=^[1048576[1048576[1048576i]]]i}"];
             [declarations appendFormat:@"\n%@;\n",[keywordObject declaration:@"keywordObject"]];
             [declarations appendFormat:@"\n%@;\n%@;\n",[partialProtocols declaration:@"partialProtocols"],[noisyProtocols declaration:@"noisyProtocols"]];
             NSUInteger index=0;
