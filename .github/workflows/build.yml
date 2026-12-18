@@ -1,0 +1,66 @@
+# Mirrors codemagic.yaml (workflow headerdump-roothide) on GitHub-hosted macOS.
+name: HeaderDump (RootHide)
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/liquid-glass-ui, feat/v0.1]
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s /Applications/Xcode_16.4.app || true
+          brew install ldid dpkg go
+          xcodebuild -version
+          go version
+      - name: RootHide headers and lib (pinned)
+        run: |
+          set -euo pipefail
+          git init -q /tmp/rhh
+          git -C /tmp/rhh fetch -q --depth 1 https://github.com/roothide/headers.git e1132e2bbc3ca15c50e2311bcd349cb7353409e1
+          git -C /tmp/rhh checkout -q FETCH_HEAD
+          git init -q /tmp/rhl
+          git -C /tmp/rhl fetch -q --depth 1 https://github.com/roothide/lib.git 85e9b5b8aff11bbefc59525c64c8f55149926e56
+          git -C /tmp/rhl checkout -q FETCH_HEAD
+      - name: Native regressions (Mac host only)
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          { printf 'HeaderDump commit: '; git rev-parse HEAD; xcrun --sdk macosx clang --version; bash impl/tests/check-type-decoder.sh; } 2>&1 | tee "$GITHUB_WORKSPACE/out/host-checks.txt"
+      - name: Build ipsw
+        run: |
+          set -euo pipefail
+          export CC="$(xcrun --sdk iphoneos -f clang)" SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          export LIPO="$(xcrun -f lipo)" STRIP="$(xcrun -f strip)" LDID=ldid
+          make -C impl ipsw
+      - name: Build deb
+        run: |
+          set -euo pipefail
+          export CM_BUILD_DIR="$GITHUB_WORKSPACE"
+          export CC="$(xcrun --sdk iphoneos -f clang)" SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          export SWIFTC="$(xcrun --sdk iphoneos -f swiftc)" LIPO="$(xcrun -f lipo)" LDID=ldid
+          export ROOTHIDE_INC=/tmp/rhh ROOTHIDE_LIB=/tmp/rhl/iphone/roothide
+          export ARCHS="arm64 arm64e" SCHEME=roothide BUNDLE_IPSW=1
+          deb="$(impl/scripts/package-local.sh)"
+          test -f "$deb"; ls -la out
+      - name: Check package
+        run: |
+          set -euo pipefail
+          deb="$(ls out/*.deb | head -1)"
+          python3 impl/scripts/check-package.py "$deb" --expected-commit "$(git rev-parse HEAD)" --report out/package-check.json
+          shasum -a 256 out/*.deb
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: headerdump
+          path: |
+            out/*.deb
+            out/package-check.json
+            out/host-checks.txt
