@@ -1,4 +1,10 @@
 # DEVLOG
+## 接续检查点（2026-12-18 CST，分享删除与发现取消）
+- 从干净ec864dd继续，已逐模块deploy key非force推送225ed20（分享入口复用后台删除检查与源目录回查）、84469ae（目录发现途中协作取消、解析回退信号优先及dump监听前移）。写本记录前fetch确认feature本地/远端同为84469ae682939dce65646d3ff9453492705eb04c、0/0且工作树干净；main仍9e51db215b4ad86a7142de2500ea4046c1936607，未合并，独立UI分支未触碰。
+- 两模块完成各自入口/时序/清理与信号回退专项核验及同范围全量静态suite：5Python AST、4shell/postinst+wrapper、10heredoc、4plist、workflow6脚本/工具链/两分支/3产物、82双语键/94lookup、UIKit/字体、8Markdown/链接、十类Mac入口/注入syntax gate、四生产抽取逐字比对、38ObjC/C括号与diff。新增20个目录取消组合沿原inspector，未编译或执行原生/Swift/UI/设备；分享检查仅当时状态、目录取消不打断进行中API与排序，边界见各模块。
+- 本批SHA公开GitHub只读查询check-runs=0、Actions=0、commit-status=pending但statuses=[]，没有可据此确认的live构建handle；没有重触发构建。新交付证据须覆盖84469ae及ec864dd和前序全部启动watchdog修复：完整Codemagic终态/源码对应、deb/SHA256、host-checks.txt/package-check.json，以及discover9.59.1/iOS15.1.1原机启动响应、单/全映像、取消/超时/归属清理和四页分享/删除交互。旧b0351e3同步constructor日志不代表当前代码复验失败，验收继续如实待CI/设备。
+- 已复查generator对象存储/atomic/聚合依赖和调度终态；只读固定LLVM19.1.7 SemaType.cpp，未从尚未证实的类型组合推测新增回退。下一步优先处理真实CI/设备反馈，否则沿现有代码找证据明确的缺口，一模块一提交，不重复记同一构建入口问题。/tmp/headerdump-static-audit.py为临时静态脚本，重启可按本记录范围重建，不属构建输入；goal active、不合main。
+
 ## 模块：目录发现途中协作取消及dump监听前移（2026-12-18 CST）
 - `225ed20`已deploy key非force推送，工作树随后干净。沿list/UI取消链路继续确认HDumpModel的应用/映像/系统递归与合并原完全不看HDInterrupted；1da4626的监听只能等整份清单返回才消费停止。dump原监听更晚于HDTargetImages，准备阶段停止不能进入这些扫描。
 - 原model加共用HDDiscoveryContinues，目录入口/读取后/逐条、应用去重、缓存清单合并、名称匹配与排序后检查现有信号，返回HeaderDump130/143及明确诊断，不交付部分清单；应用/缓存显式路径解析不把取消当普通发现错误继续回退。保持设备已接入的深层不可读/消失/深度跳过及数量上限，未把取消写入shared-cache dispatch_once或改变缓存API。dump原监听移到参数验证后、目标发现前，发现返回后信号优先于普通错误；HDTargetImages在App解析失败回退前也复查，worker继承环境已由原monitor移除UI开关。
