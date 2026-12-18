@@ -339,7 +339,7 @@ static int HDMain(int argc,const char *argv[]) {
     if(jobs.count && (!runtime || access(runtime.fileSystemRepresentation,R_OK)!=0))return HDFail(HDError(69,@"libhdumpruntime.dylib is missing."));
     if(jobs.count)for(HDumpImage *image in images)if(!image.hostExecutable)return HDFail(HDError(65,@"Cannot mix injected app images with local images in one export."));
     NSString *cachePath=cache&&[mode isEqualToString:@"ipsw"]?HDSharedCachePath():nil;
-    if(cache&&[mode isEqualToString:@"ipsw"]&&!cachePath)return HDFail(HDError(66,@"dyld_shared_cache_arm64e was not found in the system or Cryptex locations."));
+    if(cache&&[mode isEqualToString:@"ipsw"]&&!cachePath)return HDFail(HDError(66,@"No readable regular dyld_shared_cache_arm64e file was found in the system or Cryptex locations."));
     // Worker side: re-executed hdump (never a bare fork(): libobjc aborts a forked child that hits +initialize).
     // The supervisor passes the resolved output path in argv, so both processes compute the same plan.
     if(workerFD){

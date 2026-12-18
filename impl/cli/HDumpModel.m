@@ -361,7 +361,15 @@ NSString *HDSharedCachePath(void) {
                              @"/private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e",
                              @"/System/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_arm64e",
                              @"/System/Library/dyld/dyld_shared_cache_arm64e"];
-    for (NSString *path in candidates) if ([[NSFileManager defaultManager] fileExistsAtPath:HDHostPathForRead(path)]) return HDCanonicalExistingPath(path);
+    for (NSString *path in candidates) {
+        // Compatibility links may lead to a cache, but an earlier directory or
+        // special file must not hide a later usable candidate or block on open.
+        int fd=open(HDHostPathForRead(path).fileSystemRepresentation,O_RDONLY|O_CLOEXEC|O_NONBLOCK);
+        if(fd<0)continue;
+        struct stat st;BOOL readableFile=fstat(fd,&st)==0 && S_ISREG(st.st_mode);
+        close(fd);
+        if(readableFile)return HDCanonicalExistingPath(path);
+    }
     return nil;
 }
 

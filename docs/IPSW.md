@@ -121,7 +121,11 @@ ipsw class-dump /System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e /
 已复核 v3.1.600 的 `pkg/dyld/file.go` 中 `File.Image` 同时支持路径和 basename。
 子进程返回 0 后，worker 仍会遍历输出核对归属和普通文件，要求至少一个非空可读 `.h`；
 空文件、链接/特殊文件或目录枚举失败不能报告成功。iOS 16 的缓存
-也可能位于 `/private/preboot/Cryptexes/OS/` 下；CLI 负责寻找实际路径。升级固定
+也可能位于 `/private/preboot/Cryptexes/OS/` 下；CLI 按既定五个系统/Cryptex候选依次寻找，
+只接受在当前CLI凭据下能以只读方式打开的普通文件。目录、特殊文件、不可读路径和悬空链接
+不会遮住后面的候选，非阻塞打开避免无writer的FIFO卡住；指向普通文件的兼容链接仍可用，
+返回规范路径。全部不可用时报ERR/66；这一步不验证缓存格式，也不证明后续mobile helper
+拥有相同读取权限，实际解析和访问错误仍由ipsw返回。升级固定
 标签时，应同时复核上游命令对这两种位置参数的处理，并在设备上验证生成 `.h`。
 构建脚本的源码检查只能验证旗标注册，不能代替设备验证。
 

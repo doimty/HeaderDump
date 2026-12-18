@@ -1,4 +1,10 @@
 # DEVLOG
+## 模块：静态共享缓存候选跳过目录与特殊文件（2026-12-18 CST）
+- 换机续接后核对feat/v0.1/cac1ddb干净，deploy key fetch后feature与origin一致0/0，main仍9e51db2。继续原实现，发现HDSharedCachePath仅fileExistsAtPath，排前目录/FIFO/其他特殊文件会遮住后续可用缓存，FIFO还可能在下游打开时阻塞。
+- 保留五个系统/Cryptex候选及顺序，逐项O_RDONLY|O_CLOEXEC|O_NONBLOCK打开、fstat确认普通文件、close后返回规范路径；不可打开/非普通文件继续找，指向普通文件的兼容链接仍可用。无可用候选保持ERR/66并说明需要可读普通文件。仅检查当前CLI凭据下的打开与文件类型，不证明缓存格式、文件后续不变或mobile helper拥有同样权限，ipsw仍负责实际读取/解析。
+- 原MachOInspectionTests增加五候选精确映射，隔离Mac真实缓存；逐位置普通文件独立可选，并用真实目录/无writer FIFO/悬空链接/目录链接检查跳过、全部不可用、首个普通文件优先、兼容链接优先/规范路径和目标移除后回退。只用文本作为路径fixture，不冒称有效dyld缓存，不新增构建入口；根路径用realpath保留/private拼法并在失败时提前结束该组，finally释放host映射。
+- 全量静态suite通过：5Python AST、4shell/postinst+wrapper、10Python heredoc、4plist/entitlements、workflow6脚本/指定工具链/两分支/3产物、82双语键/95lookup、UIKit/字体、8Markdown/链接、十类Mac入口/HDInjection syntax gate、四份生产抽取逐字比对、38份ObjC/C括号与diff；另核对五路径完全相同、open/fstat/close/返回顺序、fixture host映射优先及CLI66接线。未编译或执行原生/UI/设备程序，新增用例与真实缓存仍待CI/设备；不重触发既有成功构建、不合main，goal active。
+
 ## 模块：IPC完整消息传输后的同一秒期限复查（2026-12-18 CST）
 - 从干净同步064c6b5继续，保留已推送的runtime资源释放模块。对照HDSocketTransfer发现仅在send/recv之前检查一秒deadline；最后一次非阻塞系统调用返回时已跨期仍因size归零直接成功。worker外层两秒finalization/100秒注入回复检查不覆盖这个独立传输窗口，supervisor的请求/回复也共用该helper。
 - 在完整传输后复查hdSignal与原绝对deadline，取消优先EINTR、到期ETIMEDOUT；不延长窗口、不重试已投递的迟到send。沿既有调用者分类，单次传输失败为IPC71，外层真正到期仍124/取消仍130或143；caller-owned fd清理与已投递消息的副作用保持，不声称取消能撤销发出的字节。

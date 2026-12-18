@@ -501,6 +501,13 @@ Unreadable or changing subtrees and entries are skipped, disk recursion stops pa
 depth 8, and localization/signature-resource trees are excluded. The disk inventory
 therefore covers the readable bounded portion of those trees.
 Missing optional roots and unavailable optional cache APIs retain the disk-inventory fallback.
+Static shared-cache exports probe the five supported system/Cryptex paths in order.
+Only a candidate that opens for reading under the current CLI credentials and is
+a regular file is selected; nonblocking opens keep a FIFO with no writer from
+stalling the search. Directories, special files, unreadable paths and dangling links
+fall through. Compatibility links to readable regular files remain valid and return
+the canonical path. With no candidate the CLI reports ERR/66; ipsw still validates
+the cache format and its mobile process must be able to read the selected path.
 Encryption inspection failure is distinct from a clear executable: list JSON uses
 `encrypted: null` (and `cryptid: null` for image entries), text uses `unknown`, and
 UIKit shows an unknown badge/detail. Framework install names remain discoverable

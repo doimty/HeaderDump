@@ -22,10 +22,12 @@ int HDArm64SliceRank(uint32_t subtype) {
 NSError *HDError(NSInteger code,NSString *message) {return [NSError errorWithDomain:@"HeaderDump" code:code userInfo:@{NSLocalizedDescriptionKey:message}];}
 static NSString *applicationRoot;
 static NSDictionary<NSString *,NSString *> *systemRoots;
+static NSDictionary<NSString *,NSString *> *cachePaths;
 // The parent observes a real directory; only the recursive read sees the
 // missing/replaced path. No runtime API or stat implementation is substituted.
 static NSString *changingSubtree,*changedView;
 NSString *HDHostPath(NSString *path) {
+    if(cachePaths[path])return cachePaths[path];
     if(changingSubtree && [path isEqualToString:changingSubtree])return changedView;
     if(applicationRoot && [@[@"/Applications",@"/private/var/containers/Bundle/Application",@"/var/containers/Bundle/Application"] containsObject:path])
         return [applicationRoot stringByAppendingString:@"-missing"];
@@ -64,6 +66,47 @@ static void Reject(NSData *data,NSString *path,NSString *reason) {
 static NSString *Directory(NSString *root,NSString *leaf){
     NSString *path=[root stringByAppendingPathComponent:leaf];
     Check([NSFileManager.defaultManager createDirectoryAtPath:path withIntermediateDirectories:YES attributes:nil error:nil],@"Create application image fixture");return path;
+}
+static void CheckSharedCachePaths(NSString *root){
+    NSFileManager *fm=NSFileManager.defaultManager;
+    NSArray<NSString *> *candidates=@[@"/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e",
+                                     @"/private/preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_arm64e",
+                                     @"/private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e",
+                                     @"/System/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_arm64e",
+                                     @"/System/Library/dyld/dyld_shared_cache_arm64e"];
+    char resolved[PATH_MAX];
+    if(!realpath(Directory(root,@"SharedCaches").fileSystemRepresentation,resolved)){Check(NO,@"Resolve cache fixture root");return;}
+    NSString *directory=@(resolved);
+    NSMutableDictionary<NSString *,NSString *> *mapped=[NSMutableDictionary dictionary];
+    for(NSUInteger i=0;i<candidates.count;i++)mapped[candidates[i]]=[directory stringByAppendingPathComponent:[NSString stringWithFormat:@"candidate-%lu",(unsigned long)i]];
+    cachePaths=mapped;
+    @try{
+        Check(HDSharedCachePath()==nil,@"Missing mapped cache candidates cannot use the host's real caches");
+        // These files test path selection only; ipsw still validates cache format.
+        for(NSString *candidate in candidates){
+            NSString *path=mapped[candidate];
+            Check([@"cache path fixture" writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil],@"Write an isolated cache candidate");
+            Check([HDSharedCachePath() isEqualToString:path],@"Each supported system or Cryptex candidate can be selected independently");
+            Check([fm removeItemAtPath:path error:nil],@"Remove isolated cache candidate");
+        }
+        NSString *first=mapped[candidates[0]],*second=mapped[candidates[1]],*third=mapped[candidates[2]],*fourth=mapped[candidates[3]],*last=mapped[candidates[4]];
+        Directory(directory,first.lastPathComponent);
+        Check(mkfifo(second.fileSystemRepresentation,0600)==0,@"Create an earlier cache FIFO with no writer");
+        Check(symlink("missing-cache",third.fileSystemRepresentation)==0,@"Create an earlier dangling cache link");
+        Check(symlink(first.fileSystemRepresentation,fourth.fileSystemRepresentation)==0,@"Create an earlier cache link to a directory");
+        Check([@"later cache fixture" writeToFile:last atomically:YES encoding:NSUTF8StringEncoding error:nil],@"Write the later readable regular cache candidate");
+        Check([HDSharedCachePath() isEqualToString:last],@"Directories, FIFO and dangling/directory links cannot hide a later regular cache or block selection");
+        Check([fm removeItemAtPath:first error:nil] && [@"first cache fixture" writeToFile:first atomically:YES encoding:NSUTF8StringEncoding error:nil],@"Replace the first directory with a regular cache candidate");
+        Check([HDSharedCachePath() isEqualToString:first],@"The first readable regular cache keeps precedence over a later one");
+        Check([fm removeItemAtPath:first error:nil],@"Remove the first regular cache candidate");
+        NSString *target=[directory stringByAppendingPathComponent:@"compatibility-cache"];
+        Check([@"linked cache fixture" writeToFile:target atomically:YES encoding:NSUTF8StringEncoding error:nil] && symlink(target.fileSystemRepresentation,first.fileSystemRepresentation)==0,@"Create a compatibility link to a readable regular cache");
+        Check([HDSharedCachePath() isEqualToString:target],@"A valid compatibility link keeps candidate precedence and returns its canonical file path");
+        Check([fm removeItemAtPath:target error:nil],@"Remove the compatibility link target");
+        Check([HDSharedCachePath() isEqualToString:last],@"A newly dangling first link falls through to the later readable cache");
+        Check([fm removeItemAtPath:last error:nil],@"Remove the final readable cache candidate");
+        Check(HDSharedCachePath()==nil,@"Only directories, FIFO and dangling links cannot authorize a cache path");
+    }@finally{cachePaths=nil;}
 }
 static void CheckSystemDiscovery(NSString *root){
     NSFileManager *fm=NSFileManager.defaultManager;
@@ -257,6 +300,7 @@ int main(void) {
             CheckAppImages(root);
             CheckAppDiscovery(root);
             CheckSystemDiscovery(root);
+            CheckSharedCachePaths(root);
         } @finally {[NSFileManager.defaultManager removeItemAtPath:root error:nil];}
         fprintf(stderr,"Mach-O inspector: %s (%lu failures)\n",failures?"FAILED":"passed",(unsigned long)failures);
         return failures?1:0;

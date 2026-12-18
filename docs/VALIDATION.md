@@ -9,11 +9,14 @@ host-checks.txt 与最新代码的设备/UI 验收仍需归档；功能闭环未
 遵守 SPEC 的本机限制：不在此 Linux 环境构建、不运行设备代码。Codemagic 构建由
 supervising agent 触发；将构建日志和产物信息写入本文件及 DEVLOG 后继续修复。
 
-最新功能提交为`f7de2c9`。本批推送`a98c87f`（顶层runtime复制清单异常释放）与`f7de2c9`
+近期功能提交包含`cac1ddb`。此前推送`a98c87f`（顶层runtime复制清单异常释放）与`f7de2c9`
 （局部成员表异常释放及copy后预算检查），新增六个顶层/八个局部真实copy/free边界场景，
 沿原generator Mac程序，仅静态核验，尚无对应构建或设备结果。
 续接新增IPC完整传输后一秒期限复查：注入/finalization请求和reply最后send/recv跨期仍失败，
 十二组合沿原supervisor真实socket入口；单次传输IPC71、外层期限124分类保持，仅静态核验。
+随后补共享缓存路径选择：按原顺序非阻塞只读打开并以fstat确认普通文件，拒绝目录/特殊文件/
+不可读路径/悬空链接，保留有效兼容链接与规范路径；无候选仍66。原inspector入口新增五位置
+隔离、目录/FIFO/链接及优先级边界，纯路径fixture不代表有效缓存格式，未编译执行。
 前批逐模块推送`31fda64`与`c7d85b4`。前者修复协议对象setter的
 独立requirement：required属性与optional setter不再因跨段去重丢失方法约束，参数从已接受
 属性恢复并诊断；默认/自定义×类/实例四组真实元数据与重复/反向作用域检查沿原generator/
@@ -58,6 +61,7 @@ PROT_EXEC映射EPERM；`b16e4d3`的CS_DEBUGGED获取/重试同样未经新构建
 | App 加密字段兼容解码 | InstalledApp/DumpImage 共用 decodeLenientBool，兼容 Bool 与旧 CLI 数值 0/1 | true/false 与 0/1 得到相同状态；缺失/null/其他整数/畸形值保持 unknown，只有已知 true 才触发 UI 加密静态预检，实际 CLI 仍重新检查 | 源码已补，静态复核通过，待设备 |
 | list images 主程序、Framework、PlugIns、dylib | `HDumpModel.m` + Mac production inspector fixture，含扩展根目录库/嵌套扩展最近宿主/4096 映像边界 | Mac fixture 通过，设备样本目录逐项对比并验证注入分组 | 用例已写，待 CI/设备 |
 | 完整共享缓存及嵌套框架发现、名称与路径解析 | `hdump list system --json`、Mac inspector 隔离系统根/错误/深度 fixture | Mac fixture 通过；缓存专属镜像、重名、完整路径、iOS 15/16 Cryptex 样本；坏根/数量超限明确失败，过深/不可读子树和消失条目跳过且浅层镜像仍可见 | 已接入真机深目录修复，最新行为待 CI/设备 |
+| 静态共享缓存候选的文件类型与优先级 | HDSharedCachePath非阻塞open/fstat/close；原Mac inspector精确映射全部五候选到临时目录 | 各位置独立可选；排前目录/FIFO/悬空链接/目录链接不遮住后面普通文件、不阻塞；普通文件和有效兼容链接维持优先级且返回规范路径；全部不可用为nil/CLI66。设备验证当前凭据及mobile helper读取和真实缓存格式 | 调用顺序/候选映射/fixture接线静态核验，未编译执行，待CI/设备 |
 | 目录递归前消失或替换 | HDWalkApps/HDSearchSystemTree 在 depth>0 的入口 stat 容错，原 Mac inspector 的 HDHostPath seam 指向真实缺失/普通文件 | 父层观察目录后、递归前消失或变普通文件不会抹去应用/系统 sibling，坏顶层根仍 74，数量上限仍失败 | 源码/用例已补，静态复核通过，待 CI/设备 |
 | runtime 系统镜像、本地动态库 | `HDDumpImages` + dlopen；本地 worker 状态流/普通日志隔离，Mac files/JSON 捕获用例 | Mac 隔离/真实状态/写失败回归通过；UIKitCore、磁盘 dylib 的 .h、Structs.h 与 summary；目标库初始化噪声不伪造 UI 状态或填满 stdout | 用例已写，待 CI/设备 |
 | runtime 加载失败诊断 | 原路径优先，HDHostPath 不同时回退，每次立即捕获 dlerror 并恢复 assertion handler | 成功加载/生成保持可用，两个不同路径都失败时 ERR/69 携带各自原因，无 host 转换时不重复加载；异常退出仍恢复原 handler | 待设备 |
