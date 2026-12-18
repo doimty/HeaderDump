@@ -160,6 +160,70 @@ BOOL HDRuntimeCompletionMatches(id marker,id summary,NSString *token,BOOL succes
     double expected=success?1.0:0.0;
     return [done isKindOfClass:NSNumber.class] && [finished isKindOfClass:NSNumber.class] && [done doubleValue]==expected && [finished doubleValue]==expected;
 }
+int HDPrepareRuntimeCompletion(NSString *session,NSString *token,NSError **error) {
+    NSError *failure=nil;
+    NSData *data=token.length?[NSJSONSerialization dataWithJSONObject:@{@"token":token} options:0 error:&failure]:nil;
+    int root=-1,state=-1,pending=-1;BOOL ready=NO;
+    if(data){
+        root=open(session.fileSystemRepresentation,O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW);
+        if(root>=0 && mkdirat(root,".terminal",0700)==0){
+            state=openat(root,".terminal",O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW);
+            if(state>=0)pending=openat(state,"pending.json",O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC|O_NOFOLLOW,0600);
+            if(pending>=0){
+                const uint8_t *cursor=data.bytes;NSUInteger remaining=data.length;ready=YES;
+                while(remaining){
+                    ssize_t count=write(pending,cursor,remaining);
+                    if(count<0 && errno==EINTR)continue;
+                    if(count<=0){ready=NO;break;}
+                    cursor+=count;remaining-=(NSUInteger)count;
+                }
+            }
+        }
+    }
+    int saved=errno;
+    if(pending>=0 && close(pending)!=0){ready=NO;saved=errno;}
+    if(root>=0)close(root);
+    if(!ready){
+        if(state>=0)close(state);
+        if(error)*error=HDError(74,[NSString stringWithFormat:@"Cannot prepare runtime terminal state: %@",failure.localizedDescription?:@(strerror(saved?:EINVAL))]);
+        return -1;
+    }
+    return state;
+}
+int HDCommitRuntimeCompletion(int descriptor) {
+    if(renameat(descriptor,"pending.json",descriptor,"complete.json")==0)return 0;
+    struct stat st;
+    return errno==ENOENT && fstatat(descriptor,"timeout.json",&st,AT_SYMLINK_NOFOLLOW)==0?124:74;
+}
+BOOL HDExpireRuntimeCompletion(int descriptor) {
+    if(renameat(descriptor,"pending.json",descriptor,"timeout.json")==0)return YES;
+    // Both contenders rename the same source in one directory. ENOENT after
+    // normal completion means its immutable record won; a late timer is inert.
+    struct stat st;
+    return !(errno==ENOENT && fstatat(descriptor,"complete.json",&st,AT_SYMLINK_NOFOLLOW)==0);
+}
+NSError *HDRuntimeTerminalError(NSString *session,NSString *token) {
+    NSString *directory=[session stringByAppendingPathComponent:@".terminal"];
+    int fd=open(directory.fileSystemRepresentation,O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW);
+    if(fd<0)return HDError(70,@"Injected runtime has no committed terminal state.");
+    struct stat completed,expired,pending;int completeError=0,timeoutError=0,pendingError=0;
+    BOOL hasComplete=fstatat(fd,"complete.json",&completed,AT_SYMLINK_NOFOLLOW)==0;
+    if(!hasComplete)completeError=errno;
+    BOOL hasTimeout=fstatat(fd,"timeout.json",&expired,AT_SYMLINK_NOFOLLOW)==0;
+    if(!hasTimeout)timeoutError=errno;
+    BOOL hasPending=fstatat(fd,"pending.json",&pending,AT_SYMLINK_NOFOLLOW)==0;
+    if(!hasPending)pendingError=errno;
+    close(fd);
+    if((completeError && completeError!=ENOENT) || (timeoutError && timeoutError!=ENOENT) || (pendingError && pendingError!=ENOENT))
+        return HDError(74,@"Cannot inspect injected runtime terminal state.");
+    if(hasComplete==hasTimeout || hasPending || !(hasTimeout?S_ISREG(expired.st_mode):S_ISREG(completed.st_mode)))
+        return HDError(70,@"Injected runtime terminal state is incomplete or inconsistent.");
+    NSError *failure=nil;
+    id record=HDReadJSONWithLimit([directory stringByAppendingPathComponent:(hasTimeout?@"timeout.json":@"complete.json")],4096,&failure);
+    if(![record isKindOfClass:NSDictionary.class] || !token.length || ![record[@"token"] isEqual:token])
+        return failure?:HDError(70,@"Injected runtime terminal token does not match the request.");
+    return hasTimeout?HDError(124,@"Injected export timed out before committing completion; retry with --image."):nil;
+}
 NSArray<NSString *> *HDRuntimeHeaderFiles(NSDictionary *image,NSError **error) {
     id files=image[@"files"],headers=image[@"headers"];
     // boolValue/unsignedIntegerValue accept true and truncate fractions. A

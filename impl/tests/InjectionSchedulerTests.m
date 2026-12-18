@@ -18,11 +18,17 @@ static void Pump(NSTimeInterval seconds){
 }
 int main(int argc,const char *argv[]){
     @autoreleasepool {
-        if(argc==2 && (strcmp(argv[1],"watchdog-stall")==0 || strcmp(argv[1],"watchdog-return")==0)){
+        if(argc==2 && (strcmp(argv[1],"watchdog-stall")==0 || strcmp(argv[1],"watchdog-return")==0 || strcmp(argv[1],"watchdog-committed")==0 || strcmp(argv[1],"watchdog-claim-stall")==0)){
             BOOL stall=strcmp(argv[1],"watchdog-stall")==0;
+            BOOL committed=strcmp(argv[1],"watchdog-committed")==0,claimStall=strcmp(argv[1],"watchdog-claim-stall")==0;
             static dispatch_source_t watchdog;
             dispatch_queue_t queue=dispatch_queue_create("com.doimty.headerdump.fixture-deadline",DISPATCH_QUEUE_SERIAL);
-            watchdog=HDCreateInjectionWatchdog(queue, ^{
+            watchdog=HDCreateInjectionWatchdog(queue, ^BOOL{
+                int observed=atomic_fetch_add(&calls,1);
+                if(claimStall && observed==0)for(;;)pause();
+                return !committed;
+            }, ^{
+                if(committed)_exit(98);
                 if(stall){for(;;)pause();} // Model a blocked JSON/file operation.
                 // A finalizer that already claimed completion returns here.
                 // Model it completing during the old one-second grace: the
@@ -31,6 +37,7 @@ int main(int argc,const char *argv[]){
             });
             if(!watchdog)return 71;
             dispatch_source_set_timer(watchdog,dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC/100),DISPATCH_TIME_FOREVER,0);
+            if(committed)dispatch_after(dispatch_time(DISPATCH_TIME_NOW,2*NSEC_PER_SEC),dispatch_get_global_queue(QOS_CLASS_DEFAULT,0), ^{_exit(atomic_load(&calls)==1?0:97);});
             dispatch_resume(watchdog);dispatch_main();
         }
         if(argc!=2 || (strcmp(argv[1],"extension")!=0 && strcmp(argv[1],"application")!=0 && strcmp(argv[1],"active")!=0 && strcmp(argv[1],"late")!=0 && strcmp(argv[1],"nested")!=0))return 64;

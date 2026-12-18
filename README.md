@@ -99,6 +99,8 @@ OK /var/mobile/Documents/HeaderDump/Example-runtime
 
 CLI 安装为 root:wheel、4755，仅允许 root/mobile 调用。root supervisor 管理启动和必要的实验性解密；输出 worker 永久降到 mobile:mobile 后生成文件、运行 ipsw 和收集容器结果，避免以 root 写任意导出路径。本地运行时元数据窗口为 30 秒；注入进程从入口起等待启动最多 30 秒，主队列排队和后台请求准备也计入该期限，后台元数据有 20 秒协作预算和 25 秒独立超时，CLI 在 60 秒后兜底回收（FrontBoard 另有提交等待，worker IPC 上限 100 秒）。超时为 124，已有输出保留。ipsw 每镜像最多 300 秒，元数据完成后的 summary/ZIP 收尾另有 300 秒限制。
 
+注入会话的 `summary.json`、`done.json` 还需通过终态校验：运行时收尾与 watchdog 原子争用同一个待定记录，超时先获胜时返回 124，即使目录中留有先前写完的成功摘要。正常收尾提交后，迟到的 watchdog 不再改写结果。CLI 与运行时应使用同一 deb 中的版本；缺少终态的旧会话不能作为成功输出。此协议及原启动 watchdog 修复仍待对应构建和真机复验。
+
 ## 运行时回退与实验性解密
 
 默认 `--launcher auto` 先尝试挂起启动；直接启动失败时对 App 使用 FrontBoard 回退。排查时可指定 `--launcher spawn` 或 `--launcher fbs`。FrontBoard 路径使用 bundle 专属、120 秒过期的临时请求和 tweak-loader 过滤器，同时尝试经调试环境传入 `DYLD_INSERT_LIBRARIES`；服务不提供有效 client port 时使用无端口启动 API。目标在自身容器 tmp 中导出，由 mobile worker 收集。supervisor 在成功、失败、超时或中断后清理请求与临时 tweak。环境是否被服务保留及越狱注入开关的影响仍需设备验证；未发现运行时输出时，错误会指出运行时可能未加载，并提示检查注入或改用 ipsw。

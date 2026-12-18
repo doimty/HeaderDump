@@ -109,12 +109,24 @@ for scenario, expected in [('success', 0), ('failure', 70), ('timeout', 124),
                            ('completion-deadline-return', 124), ('completion-expired-return', 124),
                            ('completion-deadline-encoding', 124), ('completion-expired-encoding', 124),
                            ('completion-deadline-write', 124), ('completion-expired-write', 124),
-                           ('completion-deadline-done-write', 124), ('completion-expired-done-write', 124)]:
+                           ('completion-deadline-done-write', 124), ('completion-expired-done-write', 124),
+                           ('completion-watchdog-done', 124)]:
     directory = Path(root) / ('completion-' + scenario)
     result = subprocess.run([tool, scenario, str(directory)], timeout=5)
     assert result.returncode == expected, (scenario, result.returncode, expected)
     summary, marker = directory / 'summary.json', directory / 'done.json'
     success = scenario in ('success', 'launch-timely', 'completion-before-deadline')
+    terminal = directory / '.terminal'
+    assert not (terminal / 'pending.json').exists(), scenario
+    timeout = expected == 124
+    assert json.loads((terminal / ('timeout.json' if timeout else 'complete.json')).read_text()) == {'token': 'fixture'}, scenario
+    assert not (terminal / ('complete.json' if timeout else 'timeout.json')).exists(), scenario
+    if scenario == 'completion-watchdog-done':
+        # The immutable timeout takes precedence over both provisional OK files.
+        assert json.loads(summary.read_text())['ok'] is True, scenario
+        assert json.loads(marker.read_text()) == {'token': 'fixture', 'ok': True}, scenario
+        print('Injection completion: watchdog won despite provisional success files', flush=True)
+        continue
     if scenario not in ('timeout-summary-failure', 'timeout-encoding-failure'):
         record = json.loads(summary.read_text())
         assert record['token'] == 'fixture' and record['ok'] == success, (scenario, record)
@@ -146,14 +158,25 @@ done
 python3 - "$work/check-injection-scheduler" <<'CHECK_INJECTION_DEADLINE'
 import subprocess
 import sys
-for scenario in ('watchdog-stall', 'watchdog-return'):
+for scenario, expected in [('watchdog-stall', 124), ('watchdog-return', 124),
+                           ('watchdog-claim-stall', 124), ('watchdog-committed', 0)]:
     result = subprocess.run([sys.argv[1], scenario], timeout=5)
-    assert result.returncode == 124, (scenario, result.returncode)
+    assert result.returncode == expected, (scenario, result.returncode)
     print('Injection hard deadline: ' + scenario + ' passed', flush=True)
 CHECK_INJECTION_DEADLINE
+# Compile the exact worker completion readers too. Only the test plans/records
+# are synthetic; terminal precedence and detailed failure selection stay real.
+python3 - "$impl/cli/main.m" "$work/HDInjectedResults.inc" <<'INJECTED_RESULTS'
+from pathlib import Path
+import sys
+source = Path(sys.argv[1]).read_text()
+start = source.index('static NSError *HDInjectedFailureDetails(NSDictionary *job);')
+end = source.index('static void HDReportRuntimeWarnings(', start)
+Path(sys.argv[2]).write_text(source[start:end])
+INJECTED_RESULTS
 env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
   -Dgeteuid=HDTestGetEUID \
-  -I"$impl/tests/host" -I"$impl/cli" "$impl/tests/JSONFileTests.m" "$impl/cli/HDumpFiles.m" \
+  -I"$impl/tests/host" -I"$impl/cli" -I"$work" "$impl/tests/JSONFileTests.m" "$impl/cli/HDumpFiles.m" \
   -framework Foundation -lz -o "$work/check-json"
 "$work/check-json" "$work/json-fixtures"
 "$work/check-json" --isolate-output > "$work/runtime-stdout.txt" 2> "$work/runtime-status.txt"

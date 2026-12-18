@@ -1,5 +1,11 @@
 # DEVLOG
-## 最新接续检查点（2026-12-18 CST，feat/v0.1）
+## 模块：注入收尾与watchdog争用同一终态记录（2026-12-18 CST）
+- 从干净同步 `7d7a17a` 接续，fetch确认feature与origin一致，main仍9e51db2。复核发现finalizer先占hdFinished后写出成功summary/done，watchdog reporter因已被占用直接返回并_exit124，FrontBoard无法取得退出码仍能接受成功文件；单独增加期限guard或收集宽限无法阻止这条顺序。
+- 新会话以exclusive mkdir/openat创建`.terminal/pending.json`，关闭写入后保留目录fd；普通收尾在JSON写完/原期限复查后rename同一pending到complete，watchdog先rename到timeout再report/exit。源记录只存在一份，只有一方能成功；超时获胜时残留成功JSON不能反转终态，正常提交先获胜时迟到timer无效。claim/report前先安排独立一秒硬退出，兜底只读原子标志并_exit，不进入Foundation或filesystem；目录重命名/时钟与设备调度的实际时序仍待CI/原机。
+- CLI在读summary/done前要求唯一普通终态与同token，缺失/pending/双终态/链接拒绝；timeout为124，只允许同为124的有效失败摘要细化原因。FrontBoard无PID时等待complete或timeout连续一秒，有PID继续等待退出；mobile先复制终态再复制JSON/头文件，终态超时后头复制失败仍124，取消与已有更早fatal错误优先。CLI/runtime须同包更新，旧版只有summary/done的会话不能作为成功；README/CLI/SPEC与验收表同步。
+- 原JSON fixture补真实目录/文件与两线程rename竞争、先后赢家/重复初始化/坏token/双终态/链接，CI再精确抽取生产worker两个读取函数，七场景检查残留成功/不同失败码不覆盖timeout及同码原诊断。生产finalizer+runner抽取场景增至22个，新增done实际成功写盘后timeout先获胜仍124；scheduler增至四类deadline，含claim卡住硬退出与正常提交后timer无效。全量本机静态suite通过5 Python AST、4 shell/postinst、9 Python heredoc、4 plist、workflow6脚本/工具链/分支/3产物、81双语键/92引用、UIKit/字体、8 Markdown/链接、九类native接入、括号/diff；实际执行三份抽取并逐字比对、核对终态复制/校验先后和硬退出无filesystem。没有调用clang/swiftc/Go、未编译运行native/UI/设备程序；本模块对应新deb/两报告与discover9.59.1/iOS15.1.1原机复验仍待证据，不重触发旧成功构建、不合main，goal active。
+
+## 接续检查点（2026-12-18 CST，feat/v0.1）
 - 从干净同步 `51b3f65` 逐模块deploy key非force推送 `2b9e351`（CLI默认点号名称在已导出可见）、`c69dbf6`（两秒finalization回复超时124，poll/正文迟到拒绝）、`10c29fc`（100秒注入等待的进度/正文读取后期限复查）、`359e233`（类名与公共头typedef/宏冲突，四入口统一校验）。换机后重新fetch核对，本批原改动/提交均保留，记录前工作树干净、feature0/0，main仍9e51db2未合。
 - 全量本机静态suite通过5 Python AST、4 shell/postinst、8 Python heredoc、4 plist/entitlements、workflow6脚本/指定机型与Xcode16.4/两分支/3产物、81双语键/92lookup、UIKit/字体、8 Markdown/README链接、九类native接入与Objective-C括号/diff。额外实际执行两个CI生产文本抽取并逐字比对，复核回复读前后期限/取消优先、测试clock宏只在host forced include、类名四入口/其他作用域隔离与新头文件clang gate。未调用clang/swiftc/Go、未编译或执行native fixture/UI/设备代码。
 - 下一份验收构建需覆盖 `359e233` 及全部前序启动修复，归档对应完整build ID/终态、deb/SHA256、host-checks.txt、package-check.json，再以discover9.59.1/iOS15.1.1原机复验启动响应、单/全映像、取消/超时、清理和归属。现有main不变；watchdog与成功标记的并发发布仍未由本批证明原子化，不把两类新增host边界用例当成设备通过。没有新live build handle，不重触发已有成功构建，goal继续active。后继优先处理真实CI/设备结果；否则沿现有实现只修证据明确的问题，避免为猜测扩大未验证改动。

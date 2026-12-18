@@ -55,7 +55,8 @@ the service may discard debug options, so it does not prove that a disabled jail
 injection setting is bypassed. A null or unavailable client-port API uses the port-less
 openApplication selector when available. If no runtime session appears, the timeout
 diagnostic identifies the missing runtime and suggests checking injection or using ipsw.
-The mobile worker copies only precomputed image directories and session JSON files
+The mobile worker copies only precomputed image directories, session JSON files
+and the session's `.terminal` directory. It copies terminal status before image data
 using pinned directory descriptors, rejecting symlinks and special files. It
 checks each file's inode/size after opening, copies only that observed byte count,
 and rejects truncation, extra bytes or a changed final size. It also
@@ -154,12 +155,12 @@ process side effects after the cross-process lock is released; FrontBoard has no
 verified API here to withdraw a launch already submitted to the service.
 Completion collection waits for an observed PID to disappear and remain absent
 for one second; an early done marker cannot make the supervisor kill a live
-finalizer before its last deadline check. If launch returns no PID, the marker
+finalizer. If launch returns no PID, a complete or timeout terminal record
 must remain present for one second, and disappearance resets that fallback grace.
 Normal confirmed completion sends no further kill to the old PID. Cancellation
-and the 60-second export deadline still terminate a known-live target. This
-reduces collection races; the marker protocol and concurrent watchdog exit are
-not atomic and still require device validation.
+and the 60-second export deadline still terminate a known-live target. The mobile
+worker validates terminal status before summary/done; runtime and collection
+timing still require device validation.
 A separate Mac fixture drives this production launcher with a fake FBSSystemService:
 success, NSError, submission/PID exceptions and cancellation check PID handoff and
 Mach send-right release through both selectors. Valid/null/missing port APIs and
@@ -255,6 +256,16 @@ Header counts must be numeric integers equal to the manifest length; booleans an
 fractions are rejected. Names must be unique UTF-8 .h leaves without control
 characters, including NUL, so a JSON name cannot be truncated by a C filesystem call.
 Failed injected summaries carry a numeric errorCode alongside the diagnostic.
+Each fresh injected session first creates an exclusive `.terminal` directory
+and a closed `pending.json` token record. Normal finalization and the watchdog
+rename that same file to `complete.json` or `timeout.json` in the same directory.
+Only one source rename can succeed. The worker requires exactly one regular,
+token-matching terminal record with no pending record before accepting results.
+A timeout winner returns 124 even if provisional summary/done still say success;
+a matching 124 failure summary may refine its reason. Missing/pending/conflicting
+terminal state fails, including legacy sessions without this protocol. Install
+the CLI and runtime from the same deb. The terminal directory is collected before
+headers so an incomplete image copy cannot replace a known timeout with I/O 74.
 The done marker and summary must have matching job tokens and the same exact
 boolean state (legacy numeric 0/1 is accepted); other numeric values are invalid.
 After checking the token and both failure states, direct-spawn and FrontBoard
@@ -273,9 +284,12 @@ serialization and writing. The finalizer checks before encoding, after encoding
 and after the summary and done writes; expiry withdraws any just-written done
 marker and replaces the summary and marker with bounded failure records, even if
 timer delivery is delayed. The independent
-watchdog still terminates blocked operations. These checks do not make the done
-write and concurrent watchdog delivery atomic; that publication race still needs
-device validation. A runtime failure never becomes a skippable
+watchdog first claims timeout before reporting or terminating; a normal terminal
+commit makes a late timer inert. Its independent one-second backstop performs no
+filesystem work and still exits if claiming/reporting is stuck. Terminal records
+govern provisional summary/done, rather than trying to atomically publish both
+JSON files and process exit. Filesystem stalls, collection and device lifecycle
+behavior still require CI/device validation. A runtime failure never becomes a skippable
 launch refusal.
 Bounded `WARN` lines surface metadata limitations to the UI. Each image retains
 the first 256 distinct warnings and a suppression marker in summary.json; repeated

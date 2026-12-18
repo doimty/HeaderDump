@@ -24,6 +24,16 @@ id _Nullable HDReadJSONWithLimit(NSString *path, NSUInteger limit, NSError **err
 NSError *HDRuntimeSummaryError(NSDictionary *summary);
 // Completion flags accept JSON booleans and legacy numeric 0/1, with matching tokens.
 BOOL HDRuntimeCompletionMatches(id marker, id summary, NSString *token, BOOL success);
+// An exclusive .terminal directory owns one pending token record. Completion
+// and expiry rename that same record; only one terminal outcome can win. On
+// success the caller owns the returned directory descriptor until process exit.
+int HDPrepareRuntimeCompletion(NSString *session, NSString *token, NSError **error);
+// Returns 0 if completion won, 124 if expiry won, or 74 on a filesystem error.
+int HDCommitRuntimeCompletion(int descriptor);
+// Watchdog claim: NO means normal completion already won; YES means terminate.
+BOOL HDExpireRuntimeCompletion(int descriptor);
+// nil means committed; a valid expired token returns 124, invalid state fails.
+NSError *_Nullable HDRuntimeTerminalError(NSString *session, NSString *token);
 // Validate the serialized header count and safe unique leaf names before using
 // a runtime manifest in filesystem calls. File existence/ownership is checked by the caller.
 NSArray<NSString *> *_Nullable HDRuntimeHeaderFiles(NSDictionary *image, NSError **error);

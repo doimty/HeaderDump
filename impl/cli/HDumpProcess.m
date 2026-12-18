@@ -297,22 +297,24 @@ BOOL HDCollectContainerOutput(NSDictionary *job,NSError **error){
     int destination=open(session.stringByDeletingLastPathComponent.fileSystemRepresentation,O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW);
     int sourceSession=-1,targetSession=-1;BOOL ok=destination>=0;
     if(!ok && error)*error=HDError(74,@(strerror(errno)));
-    // Only copy precomputed image folders and the three protocol files; no arbitrary leaves.
-    for(NSDictionary *request in job[@"requests"]){
-        if(!ok)break;NSString *leaf=[request[@"output"] lastPathComponent];struct stat st;
-        if(fstatat(source,leaf.fileSystemRepresentation,&st,AT_SYMLINK_NOFOLLOW)!=0 && errno==ENOENT)continue;
-        ok=HDCopyMobileEntry(source,destination,leaf.fileSystemRepresentation,0,error);
-    }
     if(ok){
         sourceSession=openat(source,"session",O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW);
         targetSession=open(session.fileSystemRepresentation,O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW);
         ok=sourceSession>=0 && targetSession>=0;
         if(!ok && error)*error=HDError(74,@"Runtime container is missing its session directory.");
     }
-    for(NSString *leaf in @[@"progress.json",@"summary.json",@"done.json"]){
+    // Copy terminal status before potentially incomplete image data. A timeout
+    // remains available to the caller even if collecting those headers fails.
+    for(NSString *leaf in @[@".terminal",@"progress.json",@"summary.json",@"done.json"]){
         if(!ok)break;struct stat st;
         if(fstatat(sourceSession,leaf.fileSystemRepresentation,&st,AT_SYMLINK_NOFOLLOW)!=0 && errno==ENOENT)continue;
         ok=HDCopyMobileEntry(sourceSession,targetSession,leaf.fileSystemRepresentation,0,error);
+    }
+    // Only copy precomputed image folders and protocol state; no arbitrary leaves.
+    for(NSDictionary *request in job[@"requests"]){
+        if(!ok)break;NSString *leaf=[request[@"output"] lastPathComponent];struct stat st;
+        if(fstatat(source,leaf.fileSystemRepresentation,&st,AT_SYMLINK_NOFOLLOW)!=0 && errno==ENOENT)continue;
+        ok=HDCopyMobileEntry(source,destination,leaf.fileSystemRepresentation,0,error);
     }
     if(sourceSession>=0)close(sourceSession);if(targetSession>=0)close(targetSession);
     if(destination>=0)close(destination);close(source);
@@ -420,12 +422,12 @@ static BOOL HDPrepareFrontBoardJob(NSString *bundleID,NSDictionary *job,NSString
     return HDFBSAttributes(filter,0644,0,0,error);
 }
 static BOOL HDFrontBoardOutputSettled(pid_t pid,BOOL marker,double now,double *settledAt){
-    // done can be withdrawn/replaced by the injected finalizer's last deadline
-    // check. Never kill a known-live target just because that marker appeared.
+    // A terminal record permits no-PID collection. Continue waiting for an
+    // observable target's exit before copying its provisional summary/done.
     BOOL stopped=pid>0?(kill(pid,0)<0 && errno==ESRCH):marker;
     if(!stopped){*settledAt=0;return NO;}
-    // With no observable PID, allow a marker's final rewrite to settle too.
-    // A vanished marker resets this fallback instead of preserving stale state.
+    // With no observable PID retain the short collection grace. A vanished
+    // marker resets this fallback instead of preserving stale state.
     if(!*settledAt)*settledAt=now;
     return now-*settledAt>=1;
 }
@@ -448,7 +450,8 @@ static BOOL HDRunFrontBoardJob(NSString *bundleID,NSDictionary *job,NSString *ru
             BOOL marker=NO;
             if(container){
                 base=HDHostPath([container stringByAppendingPathComponent:[NSString stringWithFormat:@"tmp/hdump-%@",job[@"token"]]]);
-                marker=[NSFileManager.defaultManager fileExistsAtPath:[base stringByAppendingPathComponent:@"session/done.json"]];
+                NSString *terminal=[base stringByAppendingPathComponent:@"session/.terminal"];
+                marker=[NSFileManager.defaultManager fileExistsAtPath:[terminal stringByAppendingPathComponent:@"complete.json"]] || [NSFileManager.defaultManager fileExistsAtPath:[terminal stringByAppendingPathComponent:@"timeout.json"]];
             }
             double now=HDClock();
             if(HDFrontBoardOutputSettled(pid,marker,now,&exitedAt)){finished=YES;pid=0;break;}

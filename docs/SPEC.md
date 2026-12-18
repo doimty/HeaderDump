@@ -54,7 +54,12 @@ Works on encrypted App Store apps because classes are read from the live process
   through the main queue and the outermost main run loop becomes idle (extensions require only
   that idle boundary; nested startup loops cannot open the gate), a serial background
   queue dumps requested already-loaded images to HDUMP_OUT, writes a done marker + json summary,
-  then _exit(0). Never retain/message target Class objects or dlopen unloaded target images while
+  commits its terminal token record, then _exit(0). A fresh exclusive .terminal/pending.json
+  is atomically renamed by finalization to complete.json or by expiry to timeout.json;
+  only one outcome wins. The worker checks terminal identity/state before summary/done,
+  so timeout wins over provisional successful JSON. Missing/pending/conflicting terminal
+  records cannot authorize success, and a committed completion makes late timers inert.
+  Never retain/message target Class objects or dlopen unloaded target images while
   enumerating metadata. This overrides the original constructor-time dump design after Yahel's
   discover 9.59.1 / iOS15.1.1 startup watchdog 0x8BADF00D report (UIScreen initialize wait).
   Under Dopamine the jailbreak's spawn hook honours

@@ -112,8 +112,11 @@ static NSArray<NSDictionary *> *HDJobs(NSArray<HDumpImage *> *images,NSString *o
     NSUInteger base=0;for(NSMutableDictionary *job in jobs){job[@"base"]=@(base);job[@"total"]=@(images.count);base+=[job[@"requests"] count];}
     return jobs;
 }
+static NSError *HDInjectedFailureDetails(NSDictionary *job);
 static BOOL HDInjectedResults(NSDictionary *job,NSMutableArray *results,NSError **error) {
     NSString *session=HDHostPath(job[@"session"]);
+    NSError *terminal=HDRuntimeTerminalError(session,job[@"token"]);
+    if(terminal){if(error)*error=terminal.code==124?(HDInjectedFailureDetails(job)?:terminal):terminal;return NO;}
     id marker=HDReadJSONWithLimit([session stringByAppendingPathComponent:@"done.json"],1024u*1024u,error);
     if(!marker)return NO;
     id summary=HDReadJSONWithLimit([session stringByAppendingPathComponent:@"summary.json"],HD_JSON_SUMMARY_LIMIT,error);
@@ -145,11 +148,14 @@ static BOOL HDInjectedResults(NSDictionary *job,NSMutableArray *results,NSError 
 }
 static NSError *HDInjectedFailureDetails(NSDictionary *job){
     NSString *session=HDHostPath(job[@"session"]);
+    NSError *terminal=HDRuntimeTerminalError(session,job[@"token"]);
+    if(terminal && terminal.code!=124)return nil;
     id marker=HDReadJSONWithLimit([session stringByAppendingPathComponent:@"done.json"],1024u*1024u,NULL);
-    if(![marker isKindOfClass:NSDictionary.class] || ![marker[@"token"] isEqual:job[@"token"]])return nil;
+    if(![marker isKindOfClass:NSDictionary.class] || ![marker[@"token"] isEqual:job[@"token"]])return terminal;
     id summary=HDReadJSONWithLimit([session stringByAppendingPathComponent:@"summary.json"],HD_JSON_SUMMARY_LIMIT,NULL);
-    if(!HDRuntimeCompletionMatches(marker,summary,job[@"token"],NO) || ![summary[@"error"] isKindOfClass:NSString.class] || ![summary[@"error"] length])return nil;
-    return HDRuntimeSummaryError(summary);
+    if(!HDRuntimeCompletionMatches(marker,summary,job[@"token"],NO) || ![summary[@"error"] isKindOfClass:NSString.class] || ![summary[@"error"] length])return terminal;
+    NSError *details=HDRuntimeSummaryError(summary);
+    return terminal && details.code!=124?terminal:details;
 }
 static void HDReportRuntimeWarnings(NSArray *results){
     NSUInteger count=0;
@@ -185,6 +191,12 @@ static int HDDumpWorker(NSString *mode,NSString *target,NSString *output,NSMutab
             NSError *collectionError=nil;
             BOOL collected=HDCollectContainerOutput(job,&collectionError);
             if(!collected){
+                // The immutable timeout record is collected before headers.
+                // An incomplete image copy must not reclassify it as I/O 74.
+                NSError *terminal=HDRuntimeTerminalError(session,job[@"token"]);
+                if(HDInterrupted())return HDFail(HDError(HDInterruptionStatus(),@"Export interrupted."));
+                if(terminal.code==124 && (launched || error.code==70 || error.code==124))
+                    return HDFail(HDError(124,[NSString stringWithFormat:@"%@; output collection also failed: %@",terminal.localizedDescription,collectionError.localizedDescription?:@"Cannot collect injected output."]));
                 // Collection is best-effort after a fatal launch/IPC failure.
                 // Preserve timeout/signal/plan status instead of replacing it
                 // with a secondary missing or partially written container file.

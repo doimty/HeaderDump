@@ -13,10 +13,19 @@
 // stay real; the JSON shim advances the clock or injects serialization failures.
 // The constructor and target metadata implementation are never linked/run here.
 static atomic_bool hdFinished;
+static int hdCompletionState=-1;
 static double hdLaunchDeadline,fixtureClock;
 static NSString *fixtureScenario,*fixtureDirectory;
 static NSUInteger fixtureJSONCalls;
+static void HDFixtureExpireAfterDone(void){
+    // HDWriteJSON and summary writes stay real. The host boundary chooses the
+    // otherwise concurrent timeout immediately after a success marker write.
+    if([fixtureScenario isEqualToString:@"completion-watchdog-done"] && access([fixtureDirectory stringByAppendingPathComponent:@"done.json"].fileSystemRepresentation,F_OK)==0){
+        if(!HDExpireRuntimeCompletion(hdCompletionState))_exit(95);
+    }
+}
 static double HDInjectionClock(void){
+    HDFixtureExpireAfterDone();
     // Expire only once the selected real output is on disk. No writer is replaced.
     if([fixtureScenario hasPrefix:@"completion-"] && [fixtureScenario hasSuffix:@"-write"]){
         NSString *leaf=[fixtureScenario hasSuffix:@"-done-write"]?@"done.json":@"summary.json";
@@ -50,11 +59,11 @@ static double HDInjectionClock(void){
 }
 @end
 static BOOL HDTestMobileCredentials(NSError **error){(void)error;return YES;}
-dispatch_source_t HDCreateInjectionWatchdog(dispatch_queue_t queue,dispatch_block_t reportTimeout){
+dispatch_source_t HDCreateInjectionWatchdog(dispatch_queue_t queue,BOOL (^claimTimeout)(void),dispatch_block_t reportTimeout){
     // Exercise the runner's explicit deadline checks even when timer delivery
     // is delayed. A timer callback must not mask a missing/incorrect check.
     // The real watchdog's exit paths have separate scheduler subprocess tests.
-    (void)reportTimeout;
+    (void)claimTimeout;(void)reportTimeout;
     dispatch_source_t source=dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER,0,0,queue);
     if(source)dispatch_source_set_event_handler(source,^{});
     return source;
@@ -91,7 +100,7 @@ int main(int argc,const char *argv[]){
         if(argc!=3)return 64;
         NSString *scenario=@(argv[1]),*directory=@(argv[2]);
         BOOL launch=[scenario isEqualToString:@"launch-timely"] || [scenario isEqualToString:@"launch-deadline-preparation"] || [scenario isEqualToString:@"launch-expired-preparation"] || [scenario isEqualToString:@"launch-deadline-ready"] || [scenario isEqualToString:@"launch-expired-ready"];
-        BOOL completion=[@[@"completion-before-deadline",@"completion-deadline-return",@"completion-expired-return",@"completion-deadline-encoding",@"completion-expired-encoding",@"completion-deadline-write",@"completion-expired-write",@"completion-deadline-done-write",@"completion-expired-done-write"] containsObject:scenario];
+        BOOL completion=[@[@"completion-before-deadline",@"completion-deadline-return",@"completion-expired-return",@"completion-deadline-encoding",@"completion-expired-encoding",@"completion-deadline-write",@"completion-expired-write",@"completion-deadline-done-write",@"completion-expired-done-write",@"completion-watchdog-done"] containsObject:scenario];
         BOOL timeout=[scenario hasPrefix:@"timeout"],success=[scenario isEqualToString:@"success"];
         if(!launch && !completion && !timeout && !success && ![scenario isEqualToString:@"failure"])return 64;
         fixtureScenario=scenario;
@@ -103,6 +112,8 @@ int main(int argc,const char *argv[]){
             HDRunInjectedDump(directory,@[@{@"path":@"/fixture/Example",@"output":[directory stringByAppendingPathComponent:@"headers"]}],@"fixture",NO);
             return 99;
         }
+        hdCompletionState=HDPrepareRuntimeCompletion(directory,@"fixture",NULL);
+        if(hdCompletionState<0)return 74;
         NSString *blocked=nil;
         if([scenario isEqualToString:@"timeout-summary-failure"])blocked=@"summary.json";
         if([scenario isEqualToString:@"timeout-done-failure"])blocked=@"done.json";

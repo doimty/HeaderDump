@@ -8,6 +8,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#import <dispatch/dispatch.h>
 
 // Only this Mac compile substitutes the initial credential query so directory
 // creation errors are tested regardless of the CI account's numeric UID. These
@@ -17,6 +18,7 @@ uid_t HDTestGetEUID(void){return HD_MOBILE_UID;}
 
 static NSUInteger failures;
 static void Check(BOOL ok,NSString *message){if(!ok){fprintf(stderr,"FAIL %s\n",message.UTF8String);failures++;}}
+#include "HDInjectedResults.inc"
 static void CheckRuntimeManifests(NSString *path){
     void (^check)(id,id,NSInteger)=^(id files,id headers,NSInteger expectedCode){
         NSError *error=nil;NSDictionary *source=@{@"files":files,@"headers":headers};
@@ -62,6 +64,70 @@ static void CheckCompletionStates(NSString *path){
         Check(!HDRuntimeCompletionMatches(invalid,valid,@"fixture",YES) && !HDRuntimeCompletionMatches(valid,invalid,@"fixture",YES),@"Missing/wrong tokens, missing flags and non-dictionary completion records are rejected in either position");
     }
     Check(!HDRuntimeCompletionMatches(valid,valid,@"",YES),@"An empty job token cannot authorize completion");
+}
+static void CheckTerminalClaims(NSString *root){
+    NSFileManager *fm=NSFileManager.defaultManager;
+    for(NSString *scenario in @[@"complete",@"timeout",@"race",@"both",@"pending",@"wrong-token",@"linked"]){
+        NSString *session=[root stringByAppendingPathComponent:scenario];
+        Check([fm createDirectoryAtPath:session withIntermediateDirectories:NO attributes:nil error:nil],@"Create a real terminal-state session");
+        NSError *error=nil;int fd=HDPrepareRuntimeCompletion(session,@"fixture",&error);
+        Check(fd>=0 && !error,@"Prepare the exclusive pending terminal token");if(fd<0)continue;
+        Check(HDRuntimeTerminalError(session,@"fixture").code==70,@"Pending alone can never authorize an injected export");
+        if([scenario isEqualToString:@"pending"]){close(fd);continue;}
+        if([scenario isEqualToString:@"timeout"]){
+            Check(HDExpireRuntimeCompletion(fd) && HDExpireRuntimeCompletion(fd),@"Repeated timeout claims preserve the same expired terminal record");
+            Check(HDCommitRuntimeCompletion(fd)==124 && HDRuntimeTerminalError(session,@"fixture").code==124,@"A completed provisional write cannot replace a timeout winner");
+        }else if([scenario isEqualToString:@"race"]){
+            dispatch_group_t group=dispatch_group_create();dispatch_semaphore_t ready=dispatch_semaphore_create(0),go=dispatch_semaphore_create(0);
+            __block int completion=-1;__block BOOL expiration=NO;
+            dispatch_group_async(group,dispatch_get_global_queue(QOS_CLASS_DEFAULT,0),^{dispatch_semaphore_signal(ready);dispatch_semaphore_wait(go,DISPATCH_TIME_FOREVER);completion=HDCommitRuntimeCompletion(fd);});
+            dispatch_group_async(group,dispatch_get_global_queue(QOS_CLASS_DEFAULT,0),^{dispatch_semaphore_signal(ready);dispatch_semaphore_wait(go,DISPATCH_TIME_FOREVER);expiration=HDExpireRuntimeCompletion(fd);});
+            dispatch_semaphore_wait(ready,DISPATCH_TIME_FOREVER);dispatch_semaphore_wait(ready,DISPATCH_TIME_FOREVER);
+            dispatch_semaphore_signal(go);dispatch_semaphore_signal(go);dispatch_group_wait(group,DISPATCH_TIME_FOREVER);
+            NSError *terminal=HDRuntimeTerminalError(session,@"fixture");
+            Check((completion==0 && !expiration && !terminal) || (completion==124 && expiration && terminal.code==124),@"Contending real rename operations choose exactly one immutable completion or timeout winner");
+        }else{
+            Check(HDCommitRuntimeCompletion(fd)==0 && !HDExpireRuntimeCompletion(fd) && !HDRuntimeTerminalError(session,@"fixture"),@"Normal completion wins once and makes late expiry inert");
+            if([scenario isEqualToString:@"both"]){
+                Check(HDWriteJSON(@{@"token":@"fixture"},[session stringByAppendingPathComponent:@".terminal/timeout.json"],NULL),@"Publish inconsistent terminal fixture");
+                Check(HDRuntimeTerminalError(session,@"fixture").code==70,@"Two terminal outcomes are rejected");
+            }else if([scenario isEqualToString:@"wrong-token"]){
+                Check(HDRuntimeTerminalError(session,@"other").code==70,@"A terminal claim cannot authorize another session token");
+            }else if([scenario isEqualToString:@"linked"]){
+                NSString *complete=[session stringByAppendingPathComponent:@".terminal/complete.json"];
+                NSString *record=[session stringByAppendingPathComponent:@"record.json"];
+                Check([fm moveItemAtPath:complete toPath:record error:nil] && symlink(record.fileSystemRepresentation,complete.fileSystemRepresentation)==0,@"Replace terminal token with a link");
+                Check(HDRuntimeTerminalError(session,@"fixture").code==70,@"A linked terminal record cannot authorize completion");
+            }
+        }
+        Check(HDPrepareRuntimeCompletion(session,@"fixture",NULL)<0,@"Reinitializing a terminal directory never overwrites its winner");close(fd);
+    }
+}
+static void CheckWorkerTerminalPrecedence(NSString *root){
+    NSFileManager *fm=NSFileManager.defaultManager;
+    for(NSString *scenario in @[@"worker-success",@"worker-timeout-success",@"worker-timeout-failure",@"worker-timeout-io",@"worker-failure",@"worker-pending",@"worker-missing"]){
+        NSString *session=[root stringByAppendingPathComponent:scenario];
+        Check([fm createDirectoryAtPath:session withIntermediateDirectories:NO attributes:nil error:nil],@"Create worker terminal precedence fixture");
+        BOOL timeout=[scenario hasPrefix:@"worker-timeout"],missing=[scenario isEqualToString:@"worker-missing"],pending=[scenario isEqualToString:@"worker-pending"];
+        BOOL failure=[scenario hasSuffix:@"-failure"] || [scenario hasSuffix:@"-io"];
+        NSInteger code=[scenario hasSuffix:@"-io"] || [scenario isEqualToString:@"worker-failure"]?74:124;
+        int fd=missing?-1:HDPrepareRuntimeCompletion(session,@"fixture",NULL);
+        if(!missing){
+            Check(fd>=0,@"Prepare the real terminal token for worker validation");if(fd<0)continue;
+            if(timeout)Check(HDExpireRuntimeCompletion(fd),@"Choose timeout before writing a provisional summary");
+            else if(!pending)Check(HDCommitRuntimeCompletion(fd)==0,@"Choose committed completion for worker validation");
+            close(fd);
+        }
+        Check(HDWriteJSON(@{@"token":@"fixture",@"ok":@(!failure)},[session stringByAppendingPathComponent:@"done.json"],NULL),@"Write the actual provisional marker");
+        Check(HDWriteJSON(@{@"token":@"fixture",@"ok":@(!failure),@"images":@[],@"errorCode":@(failure?code:0),@"error":failure?@"原始失败详情":@""},[session stringByAppendingPathComponent:@"summary.json"],NULL),@"Write the actual provisional summary");
+        NSDictionary *job=@{@"session":session,@"token":@"fixture",@"requests":@[]};
+        NSMutableArray *results=[NSMutableArray array];NSError *error=nil;
+        BOOL ok=HDInjectedResults(job,results,&error);
+        if(timeout)Check(!ok && error.code==124 && (!failure || code!=124 || [error.localizedDescription isEqualToString:@"原始失败详情"]),@"Real worker readers reject provisional success or other failure codes after timeout and retain a matching timeout diagnostic");
+        else if(pending || missing)Check(!ok && error.code==70,@"Pending or missing terminal state cannot authorize success despite two OK records");
+        else if(failure)Check(!ok && error.code==74 && [error.localizedDescription isEqualToString:@"原始失败详情"],@"A committed ordinary failure preserves its original status and message");
+        else Check(ok && !error,@"Committed completion still permits matching successful records");
+    }
 }
 int main(int argc,const char *argv[]){
     @autoreleasepool {
@@ -123,6 +189,8 @@ int main(int argc,const char *argv[]){
         Check(HDRuntimeSummaryError(@{@"errorCode":@74,@"error":@0}).code==74 && [HDRuntimeSummaryError(@{}).localizedDescription isEqualToString:@"Runtime failed."],@"Missing or non-string failure messages use a stable fallback");
         CheckRuntimeManifests(path);
         CheckCompletionStates(path);
+        CheckTerminalClaims(root);
+        CheckWorkerTerminalPrecedence(root);
         error=nil;
         NSMutableString *payload=[NSMutableString stringWithCapacity:9*1024*1024];
         for(NSUInteger i=0;i<9*1024;i++)[payload appendString:[@"x" stringByPaddingToLength:1024 withString:@"x" startingAtIndex:0]];

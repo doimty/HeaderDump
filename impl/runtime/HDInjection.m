@@ -17,6 +17,7 @@
 #import <dispatch/dispatch.h>
 
 static atomic_bool hdFinished;
+static int hdCompletionState=-1;
 static char *hdOutputEnvironment,*hdImagesEnvironment,*hdTokenEnvironment;
 static BOOL hdContainerEnvironment;
 static double hdLaunchDeadline;
@@ -59,12 +60,17 @@ static void HDFinishInjectedDump(NSString *directory,NSString *nonce,NSArray *re
         if(wrote)wrote=HDWriteJSON(@{@"token":nonce,@"ok":@(results!=nil)},done,NULL);
         // The marker's own serialization/write can consume the remaining time.
         // Withdraw that marker before replacing the summary with timeout state.
-        // Readers racing this publication still require device validation.
+        // Both JSON files remain provisional until the terminal rename below.
         if(completionDeadline>0 && HDInjectionClock()>=completionDeadline){
             if(wrote)unlink(done.fileSystemRepresentation);
             continue;
         }
-        _exit(timedOut?124:(wrote && results?0:70));
+        // Summary/done are provisional until this atomic terminal claim. A
+        // watchdog that already renamed pending -> timeout cannot be undone by
+        // an in-flight success writer, even if both provisional files say OK.
+        if(timedOut){HDExpireRuntimeCompletion(hdCompletionState);_exit(124);}
+        int committed=HDCommitRuntimeCompletion(hdCompletionState);
+        _exit(committed?:((wrote && results)?0:70));
     }
 }
 
@@ -90,12 +96,14 @@ static void HDRunInjectedDump(NSString *output,id requests,NSString *nonce,BOOL 
     }
     if(containerOut)requests=remapped;
     NSArray *plan=[requests copy];NSString *session=[directory copy];
+    hdCompletionState=HDPrepareRuntimeCompletion(session,nonce,&error);
+    if(hdCompletionState<0)_exit(74);
     // This timer is independent of the metadata queue: a runtime API that never
     // returns must not strand the app. The supervisor remains the final backstop.
     dispatch_queue_t timerQueue=dispatch_queue_create("com.doimty.headerdump.deadline",DISPATCH_QUEUE_SERIAL);
     __block BOOL metadataStarted=NO;
     __block double metadataDeadline=0;
-    dispatch_source_t watchdog=HDCreateInjectionWatchdog(timerQueue, ^{
+    dispatch_source_t watchdog=HDCreateInjectionWatchdog(timerQueue, ^BOOL{return HDExpireRuntimeCompletion(hdCompletionState);}, ^{
         HDFinishInjectedDump(session,nonce,nil,HDError(124,metadataStarted?@"Injected metadata export exceeded 25 seconds; retry with --image.":@"Application did not complete launch within 30 seconds."),0);
     });
     if(!watchdog){HDFinishInjectedDump(session,nonce,nil,HDError(71,@"Cannot create injected export deadline monitor."),0);return;}
