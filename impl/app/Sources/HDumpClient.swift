@@ -300,8 +300,10 @@ final class ExportJob {
     func start(target: String, name: String, mode: DumpMode, image: String?) throws {
         guard !running else { throw HDError(L("already_exporting")) }
         guard target != "com.doimty.headerdump", !Paths.isOwnApp("", path: target) else { throw HDError(L("self_export")) }
+        let directory = Preferences.freshOutput(name: name, mode: mode)
+        guard !ExportFiles.isBeingDeleted(Paths.url(directory)) else { throw HDError(L("deletion_in_progress")) }
         running = true; succeeded = false; cancelling = false; warnings = []; fraction = 0; title = name; message = L("preparing")
-        let directory = Preferences.freshOutput(name: name, mode: mode); output = directory
+        output = directory
         var arguments = ["dump", "--mode", mode.rawValue, "-o", directory, "--zip"]
         if let image = image { arguments += ["--image", image] }
         arguments += ["--", target]

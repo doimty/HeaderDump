@@ -13,6 +13,26 @@ enum ExportFiles {
     // Published on the main queue before archive completion; all share-sheet
     // cleanup runs on that queue too. Names alone never establish ownership.
     private static var temporaryShares: [URL: URL] = [:]
+    // Reserved before dispatching a recursive removal and released by its main
+    // queue completion. Export starts use the same queue, so a new job cannot
+    // create files inside a tree that is still being removed in the background.
+    private static var pendingDeletions: [UUID: String] = [:]
+    private static func resolvedPath(_ url: URL) -> String {
+        url.resolvingSymlinksInPath().standardizedFileURL.path
+    }
+    private static func overlaps(_ first: String, _ second: String) -> Bool {
+        first == second || first == "/" || second == "/" || first.hasPrefix(second + "/") || second.hasPrefix(first + "/")
+    }
+    static func isBeingDeleted(_ url: URL) -> Bool {
+        let path = resolvedPath(url)
+        return pendingDeletions.values.contains { overlaps(path, $0) }
+    }
+    static func beginDeletion(_ url: URL) throws -> UUID {
+        guard canDelete(url) else { throw HDError(L("export_in_progress")) }
+        guard !isBeingDeleted(url) else { throw HDError(L("deletion_in_progress")) }
+        let token = UUID(); pendingDeletions[token] = resolvedPath(url); return token
+    }
+    static func finishDeletion(_ token: UUID) { pendingDeletions.removeValue(forKey: token) }
     static func checkShareFile(_ url: URL) throws {
         // The file may have changed since a directory scan or a failed preview.
         // Inspect the current final component without following a link.
@@ -286,12 +306,15 @@ final class ExportsController: HouseTableController, UISearchResultsUpdating {
         let alert = UIAlertController(title: L("delete"), message: LF("delete_confirm", url.lastPathComponent), preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: L("cancel"), style: .cancel))
         alert.addAction(UIAlertAction(title: L("delete"), style: .destructive) { [weak self] _ in
-            guard ExportFiles.canDelete(url) else { return }
+            let deletion: UUID
+            do { deletion = try ExportFiles.beginDeletion(url) }
+            catch { self?.showError(error); return }
             self?.deletionError = nil; self?.displayResults()
             DispatchQueue.global(qos: .userInitiated).async {
                 do {
                     try FileManager.default.removeItem(at: url)
                     DispatchQueue.main.async {
+                        ExportFiles.finishDeletion(deletion)
                         NotificationCenter.default.post(name: .exportsChanged, object: nil)
                         guard let self = self else { return }
                         // Removal may finish after the user opens a child or
@@ -306,6 +329,7 @@ final class ExportsController: HouseTableController, UISearchResultsUpdating {
                 } catch {
                     let message = LF("delete_failed", url.lastPathComponent, error.localizedDescription)
                     DispatchQueue.main.async {
+                        ExportFiles.finishDeletion(deletion)
                         guard let self = self else { return }
                         self.deletionError = message; self.displayResults(); self.reload()
                         // A recursive removal may have made partial progress.

@@ -1,4 +1,9 @@
 # DEVLOG
+## 模块：后台递归删除与新导出的路径互斥（2026-12-18 CST）
+- `31fda64`已deploy key非force推送。继续审查UIKit输出/清理发现canDelete只保护正在运行的export：确认删除后removeItem在后台执行，新导出仍可从其他Tab/详情/设置后的目录启动。若删除对象是输出根或其祖先，递归删除可吞掉刚创建的新导出；反方向的运行中导出保护不能覆盖此时序。
+- 在原ExportFiles内用独立UUID记录已确认删除的解析后路径，主队列登记后才派发后台删除；ExportJob在改running/output或启动CLI前检查新输出与所有删除路径的相等/祖先/后代关系。重叠导出或重复删除显示新增中英文本，兄弟路径不互锁；删除成功/失败两条main回调均在weak self检查前释放自己token，页面释放/切Tab不遗留锁，也不会解除其他并发删除。保留原导出期间拒删/异步移除/失败保留及刷新行为，不宣称覆盖外部工具的文件系统变化。
+- 未为该局部UIKit状态修复新建原生测试入口；检查调用点全在主队列、登记/派发与导出状态变更顺序、成功失败释放及本地化接线，并对生产路径关系表达式做九组纯文本边界检查（相等/双向祖先/兄弟/相同前缀不同组件/根/中文）。全量静态suite通过，双语键现82/字面量调用95，其余5Python/4shell+wrapper/10heredoc/4plist、workflow6脚本/工具链/两分支/3产物、UIKit/字体、8Markdown/链接、十类Mac入口/注入syntax gate、四份生产抽取/38份ObjC括号与diff范围不变。实际大目录删除中切Tab启动导出、失败后重试/双删除/兄弟目录并发仍待设备交互，未编译或运行UI/设备，不合main、未触发构建，goal active。
+
 ## 模块：协议对象setter的独立required/optional状态（2026-12-18 CST）
 - 换机续接先核对feat/v0.1/8b310c2干净，deploy key fetch后与远端一致，main仍9e51db2；未重触发构建。继续审阅生成器确认propertySetters原为跨requirement共享集合：required对象属性拥有optional setter方法时，该方法被直接省略，Clang随后按属性合成required setter，改变元数据约束。只读核对LLVM llvmorg-19.1.7 SemaObjCProperty.cpp的ProcessPropertyDecl：已有setter优先；缺失setter的Required/Optional从property取得。Apple objc4-818.2不支持optional属性描述符，新增用例使用真实可注册的required属性/optional方法，不伪造可选属性。
 - 已接受属性的setter改为保存带属性对象类型的声明，协议按requirement与类/实例两维保留。相同requirement继续由属性隐式声明；不同requirement输出一条带说明的显式setter，沿原方法所在段和required优先去重，warning记录协议/selector/原因。命名对象参数不再退回擦除的id；被省略/readonly/重复属性不产生setter，类头原有属性抑制行为保持。

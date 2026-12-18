@@ -98,6 +98,13 @@ empty state/footer, including after navigation, another presentation or a later
 successful scan. A new confirmed deletion clears the earlier operation error.
 A failed recursive deletion triggers a new scan to show any partial removal;
 only a visible top page without another presentation also shows an alert.
+Confirmed deletions reserve their resolved path on the main queue until background
+removal succeeds or fails. A new export whose output overlaps a reserved tree, or
+another overlapping deletion, reports that the folder is still being deleted.
+This prevents the app's own recursive removal from deleting a newly started export
+after switching tabs or changing the output setting. Each operation releases only
+its own reservation, even if the initiating page has gone away; unrelated paths
+remain available. External filesystem changes are outside this app-local reservation.
 Export-folder searches use the same cancellable background filtering and revision
 checks as app/system catalogs. A large header directory is not compared on the UI
 thread; clearing a query restores the current scan immediately, and results from

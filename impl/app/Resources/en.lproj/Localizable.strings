@@ -65,6 +65,7 @@
 "delete" = "Delete";
 "delete_confirm" = "Delete “%@” and its contents? This cannot be undone.";
 "delete_failed" = "Could not delete “%@”: %@";
+"deletion_in_progress" = "A related folder is being deleted. Wait for it to finish and try again.";
 "export_in_progress" = "Wait for the active export to finish before sharing or deleting its files.";
 "no_exports" = "Your exports will appear here. Pull to refresh after a CLI export.";
 "header_too_large" = "This file exceeds the 8 MB viewer limit. Open it in Filza.";
