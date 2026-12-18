@@ -9,7 +9,10 @@ host-checks.txt 与最新代码的设备/UI 验收仍需归档；功能闭环未
 遵守 SPEC 的本机限制：不在此 Linux 环境构建、不运行设备代码。Codemagic 构建由
 supervising agent 触发；将构建日志和产物信息写入本文件及 DEVLOG 后继续修复。
 
-最新功能提交为`c7d85b4`，本批逐模块推送`31fda64`与`c7d85b4`。前者修复协议对象setter的
+最新功能提交为`f7de2c9`。本批推送`a98c87f`（顶层runtime复制清单异常释放）与`f7de2c9`
+（局部成员表异常释放及copy后预算检查），新增六个顶层/八个局部真实copy/free边界场景，
+沿原generator Mac程序，仅静态核验，尚无对应构建或设备结果。
+前批逐模块推送`31fda64`与`c7d85b4`。前者修复协议对象setter的
 独立requirement：required属性与optional setter不再因跨段去重丢失方法约束，参数从已接受
 属性恢复并诊断；默认/自定义×类/实例四组真实元数据与重复/反向作用域检查沿原generator/
 协议头clang入口。后者补后台删除路径保留：确认移除至成功/失败回调期间，重叠新导出与重复

@@ -1,4 +1,9 @@
 # DEVLOG
+## 接续检查点（2026-12-18 CST，runtime数组资源收尾）
+- 从干净同步403757f继续，逐模块deploy key非force推送a98c87f（顶层三类runtime清单扫描异常释放）与f7de2c9（八类局部member复制表、十处finally与copy后预算检查）。记录前feature与fetch后origin同为f7de2c9c9485c2c2168cb4a01b51c1fad9a83cd7，工作树干净；main仍9e51db2，未合并。
+- 本批完整静态suite通过：5Python AST、4shell/postinst+ipsw wrapper、10Python heredoc、4plist/entitlements、workflow6脚本/指定工具链/两分支/3产物、82双语键/95lookup、UIKit/字体、8Markdown/链接、十类Mac程序入口/真实HDInjection syntax gate、四份生产文本抽取逐字比对、38份ObjC/C括号及diff。专项检查三处顶层/十处局部finally、八类copy seam和unsafe Class参数、系统声明先于宏/fixture解除宏及计数顺序；六个顶层与八个局部新增场景沿现有generator程序，均未在本机编译或执行。
+- 保留已有异步注入/最外层idle/loaded-only/裸Class/期限终态协议、协议setter约束和后台删除互斥，不改成同步dump或从零实现。当前无新增构建ID/两报告/deb/原机结果，未重触发既有成功构建；下一份源码验收须覆盖f7de2c9与前序全部启动修复，再补小红书discover9.59.1原机场景和四页交互。后继优先新CI/设备反馈，否则仅修证据明确的缺口；先核对远端/草稿，/tmp脚本不保证跨换机保留，goal active、不合main。
+
 ## 模块：局部runtime成员表在预算/异常退出时释放（2026-12-18 CST）
 - `a98c87f`已deploy key非force推送。沿同一资源生命周期继续审计，确认property_copyAttributeList、class_copyProtocolList/IvarList/PropertyList/MethodList及protocol_copyProtocolList/PropertyList2/MethodDescriptionList也在解码/递归/拼接内可能抛异常，原循环后的free不可达；外部category方法扫描同样适用。这些是顶层三清单以外的独立分配。
 - 所有上述复制表由局部@try/@finally释放，copy之后的诊断、预算检查与遍历在作用域内。每表复制后先checkpoint，空表/全部成员省略也消耗同一预算；需要跨作用域使用的adopt、flags、seen/declared集合在外部strong持有，Class参数/元素继续unsafe，不主动消息或初始化目标。原超时124、按类/category记录异常与协议fatal策略保持；查询本身仍需先返回，不声称可中断runtime锁或固定内存上限。
