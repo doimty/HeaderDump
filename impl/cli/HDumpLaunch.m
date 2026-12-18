@@ -47,7 +47,7 @@ static pid_t HDFBSPid(id service,NSString *bundleID) {
     return ((pid_t(*)(id,SEL,id))objc_msgSend)(service,sel,bundleID);
 }
 
-BOOL HDLaunchAppViaFBS(NSString *bundleID,NSDictionary<NSString *,NSString *> *environment,pid_t *pid,NSError **error) {
+static BOOL HDLaunchAppViaFBSInternal(NSString *bundleID,NSDictionary<NSString *,NSString *> *environment,BOOL activateSuspended,NSTimeInterval submissionBudget,NSTimeInterval pidBudget,BOOL requirePID,pid_t *pid,NSError **error) {
     *pid=0;
     if(HDInterrupted()){if(error)*error=HDError(HDInterruptionStatus(),@"Export interrupted before FrontBoard launch.");return NO;}
     void *lib=dlopen("/System/Library/PrivateFrameworks/FrontBoardServices.framework/FrontBoardServices",RTLD_NOW);
@@ -73,6 +73,7 @@ BOOL HDLaunchAppViaFBS(NSString *bundleID,NSDictionary<NSString *,NSString *> *e
     NSMutableDictionary *options=[@{
         HDFBSKey(lib,"FBSOpenApplicationOptionKeyUnlockDevice",@"__UnlockDevice"):@YES,
     } mutableCopy];
+    if(activateSuspended)options[HDFBSKey(lib,"FBSOpenApplicationOptionKeyActivateSuspended",@"__ActivateSuspended")]=@YES;
     if(environment.count)options[HDFBSKey(lib,"FBSOpenApplicationOptionKeyDebuggingOptions",@"__DebugOptions")]=@{
         HDFBSKey(lib,"FBSDebugOptionKeyEnvironment",@"__Environment"):environment,
         HDFBSKey(lib,"FBSDebugOptionKeyArguments",@"__Arguments"):@[],
@@ -94,7 +95,7 @@ BOOL HDLaunchAppViaFBS(NSString *bundleID,NSDictionary<NSString *,NSString *> *e
         // time. A stop request received there must not start a fresh app.
         if(HDInterrupted()){if(error)*error=HDError(HDInterruptionStatus(),@"Export interrupted before submitting the FrontBoard launch request.");return NO;}
         if(client==MACH_PORT_NULL && !noPortAPI){if(error)*error=HDError(71,@"Cannot create a FrontBoard launch client port.");return NO;}
-        double deadline=HDFBSClock()+HD_FRONTBOARD_SUBMISSION_BUDGET_SECONDS;
+        double deadline=HDFBSClock()+submissionBudget;
         submitted=YES;
         if(client!=MACH_PORT_NULL)((void(*)(id,SEL,id,id,mach_port_t,id))objc_msgSend)(service,open,bundleID,options,client,result);
         else ((void(*)(id,SEL,id,id,id))objc_msgSend)(service,openNoPort,bundleID,options,result);
@@ -109,12 +110,14 @@ BOOL HDLaunchAppViaFBS(NSString *bundleID,NSDictionary<NSString *,NSString *> *e
             if(error)*error=HDError(HDInterrupted()?HDInterruptionStatus():124,HDInterrupted()?@"Export interrupted during FrontBoard launch.":@"FrontBoard did not answer the launch request.");return NO;
         }
         if(replyError){if(error)*error=HDError(71,[NSString stringWithFormat:@"FrontBoard launch failed: %@",replyError.localizedDescription?:replyError.description]);return NO;}
-        // The injected constructor may finish and _exit before we look; a missing pid is not an error,
-        // the caller waits on the completion marker in the app's data container.
-        for(int i=0;i<40 && !HDInterrupted();i++){pid_t p=HDFBSPid(service,bundleID);if(p>0 && p!=old){*pid=p;break;}HDSleepMS(50);}
+        // Runtime injection may exit before lookup; FairPlay requires a live
+        // suspended process and therefore treats a missing PID as a failure.
+        double pidDeadline=HDFBSClock()+pidBudget;
+        while(!HDInterrupted() && HDFBSClock()<pidDeadline){pid_t p=HDFBSPid(service,bundleID);if(p>0 && p!=old){*pid=p;break;}HDSleepMS(50);}
         if(HDInterrupted()){
             if(error)*error=HDError(HDInterruptionStatus(),@"Export interrupted while locating the FrontBoard application process.");return NO;
         }
+        if(requirePID && *pid<=0){if(error)*error=HDError(124,@"FrontBoard did not provide the suspended application PID.");return NO;}
         return YES;
     }@finally{
         // Error replies and exceptions can arrive after the service has started
@@ -123,4 +126,12 @@ BOOL HDLaunchAppViaFBS(NSString *bundleID,NSDictionary<NSString *,NSString *> *e
         @try{if(submitted && *pid<=0){pid_t current=HDFBSPid(service,bundleID);if(current>0 && current!=old)*pid=current;}}
         @finally{if(client!=MACH_PORT_NULL)mach_port_deallocate(mach_task_self(),client);}
     }
+}
+
+BOOL HDLaunchAppViaFBS(NSString *bundleID,NSDictionary<NSString *,NSString *> *environment,pid_t *pid,NSError **error) {
+    return HDLaunchAppViaFBSInternal(bundleID,environment,NO,HD_FRONTBOARD_SUBMISSION_BUDGET_SECONDS,2.0,NO,pid,error);
+}
+
+BOOL HDLaunchApplicationSuspended(NSString *bundleID,pid_t *pid,NSError **error) {
+    return HDLaunchAppViaFBSInternal(bundleID,nil,YES,15.0,15.0,YES,pid,error);
 }

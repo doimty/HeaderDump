@@ -6,4 +6,5 @@ NS_ASSUME_NONNULL_BEGIN
 NSString *_Nullable HDAppBundleIDForExecutable(NSString *executable);
 NSString *_Nullable HDAppDataContainer(NSString *bundleID);
 BOOL HDLaunchAppViaFBS(NSString *bundleID, NSDictionary<NSString *, NSString *> *environment, pid_t *pid, NSError **error);
+BOOL HDLaunchApplicationSuspended(NSString *bundleID, pid_t *pid, NSError **error);
 NS_ASSUME_NONNULL_END
