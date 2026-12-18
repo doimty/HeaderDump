@@ -38,6 +38,8 @@ typedef enum {Valid,Missing,Duplicate,BadDigest,Premature,Truncated,Timeout,EOFB
 static NSUInteger failures;
 static void Check(BOOL ok,NSString *message){if(!ok){fprintf(stderr,"FAIL %s\n",message.UTF8String);failures++;}}
 static _Atomic long injectionClockOffset;
+// Jump the fixture clock past every injected-job wait so deadline paths fire.
+enum{HDTestClockJump=HD_RUNTIME_JOB_REPLY_WAIT_BUDGET_SECONDS+HD_EXPORT_FINALIZATION_BUDGET_SECONDS+1};
 static BOOL transferClockControlled,transferWriting;
 static double transferClock,transferReturnedAt;
 static int transferDescriptor=-1;
@@ -141,7 +143,7 @@ pid_t HDTestWaitPID(pid_t pid,int *status,int options){
     pid_t result=waitpid(pid,status,options);
     if(helperDeadlinePhase && pid==helperDeadlinePID && result==pid){
         helperDeadlineReaped=YES;helperDeadlineStatus=*status;
-        if(helperDeadlinePhase!=2)atomic_store(&injectionClockOffset,101);
+        if(helperDeadlinePhase!=2)atomic_store(&injectionClockOffset,HDTestClockJump);
         if(helperDeadlinePhase==3)Check(raise(SIGINT)==0,@"Deliver cancellation as the real helper is reaped");
     }
     if(supervisorDeadlinePhase && pid==supervisorDeadlinePID && result==pid && (WIFEXITED(*status) || WIFSIGNALED(*status))){
@@ -198,7 +200,7 @@ ssize_t HDTestRecv(int fd,void *bytes,size_t length,int flags){
         lateReplyDescriptor=-1;DelayFinalizationReply();
     }
     if(fd==injectionReplyDescriptor && length==sizeof(Reply) && flags==MSG_DONTWAIT){
-        injectionReplyDescriptor=-1;atomic_store(&injectionClockOffset,101);
+        injectionReplyDescriptor=-1;atomic_store(&injectionClockOffset,HDTestClockJump);
     }
     ssize_t result=recv(fd,bytes,length,flags);
     if(transferClockControlled && !transferWriting && fd==transferDescriptor && length==sizeof(Reply) && result==(ssize_t)length){transferCalls++;transferClock=transferReturnedAt;}
@@ -222,10 +224,10 @@ static char diagnosticReadPrefix[128];static size_t diagnosticReadPrefixLength;
 ssize_t HDTestRead(int fd,void *bytes,size_t length){
     if(helperDeadlinePhase && length==4096){
         helperDeadlineReadFD=fd;
-        if(helperDeadlinePhase==2 && helperDeadlineReaped)atomic_store(&injectionClockOffset,101);
+        if(helperDeadlinePhase==2 && helperDeadlineReaped)atomic_store(&injectionClockOffset,HDTestClockJump);
     }
     if(injectionProgressLength && length==injectionProgressLength){
-        injectionProgressLength=0;atomic_store(&injectionClockOffset,101);
+        injectionProgressLength=0;atomic_store(&injectionClockOffset,HDTestClockJump);
     }
     // Only HDDrainDiagnostics requests 4096-byte reads during these serial
     // helper scenarios. All other production reads pass through unchanged.
@@ -507,7 +509,7 @@ static void WorkerInjectionTimeout(BOOL progressRead){
     if(!progressRead)injectionReplyDescriptor=channel[0];
     NSDictionary *job=@{@"executable":@"/unused/Fixture.app/Fixture",@"session":session,@"token":@"fixture",@"requests":@[@{}],@"base":@0,@"total":@1};
     NSError *error=nil;BOOL ok=HDRequestInjectedJob(channel[0],0,job,&error);
-    BOOL advanced=atomic_load(&injectionClockOffset)==101;
+    BOOL advanced=atomic_load(&injectionClockOffset)==HDTestClockJump;
     atomic_store(&injectionClockOffset,0);injectionProgressLength=0;injectionReplyDescriptor=-1;
     Check(advanced && !ok && [error.domain isEqualToString:@"HeaderDump"] && error.code==124 && [error.localizedDescription isEqualToString:@"Injection response timed out."],progressRead?@"Reading progress past the injection deadline cannot accept the pending success reply":@"An injection reply-body read past the deadline cannot return success");
     Request request={0};ssize_t received=recv(channel[1],&request,sizeof(request),MSG_DONTWAIT);
@@ -612,7 +614,7 @@ static void HelperCompletionDeadline(unsigned phase){
     helperDeadlinePhase=phase;helperDeadlinePID=0;helperDeadlineReaped=NO;helperDeadlineStatus=0;helperDeadlineReadFD=-1;helperDeadlineLateSignals=0;
     atomic_store(&injectionClockOffset,0);
     NSError *error=nil;int code=HDRunTool(@"/bin/sh",@[@"-c",@"exit 0"],@[@"PATH=/usr/bin:/bin"],5,&error);
-    BOOL advanced=atomic_load(&injectionClockOffset)==101;
+    BOOL advanced=atomic_load(&injectionClockOffset)==HDTestClockJump;
     helperDeadlinePhase=0;atomic_store(&injectionClockOffset,0);
     Check(advanced && helperDeadlineReaped && WIFEXITED(helperDeadlineStatus) && WEXITSTATUS(helperDeadlineStatus)==0,@"Late-result fixture reaps a real successful host shell and advances only the monotonic-clock boundary");
     NSInteger expected=phase==3?130:124;
