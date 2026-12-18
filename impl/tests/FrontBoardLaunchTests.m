@@ -12,12 +12,31 @@
 
 // A host-only service supplies the private selectors used by the production
 // launcher. It never starts or terminates a process; getpid() is only an identity.
-typedef enum {Success,ServiceError,SubmissionException,Cancelled,PIDException,CancelledDuringPortCreation,CancelledDuringPIDQuery,LateSubmission,ReplyBeforeDeadline,ReplyAtDeadline,ReplyAfterDeadline,CancelledLateReply} Scenario;
+typedef enum {Success,ServiceError,SubmissionException,Cancelled,PIDException,CancelledDuringPortCreation,CancelledDuringPIDQuery,LateSubmission,ReplyBeforeDeadline,ReplyAtDeadline,ReplyAfterDeadline,CancelledLateReply,OldExitedDuringKill,OldExitedDuringProbe,OldExitBeforeError,OldInaccessible,CancelledDuringOldExit} Scenario;
 typedef enum {ClientPort,NullClientPort,OnlyNoPort,NoFallback} LaunchAPI;
 static BOOL interrupted;
 static double fixtureClock;
 static NSUInteger killCalls;
-int HDTestKill(pid_t pid,int signal){(void)pid;(void)signal;killCalls++;errno=ESRCH;return -1;}
+static unsigned previousExitPhase;
+static pid_t previousPID;
+static BOOL previousExitObserved,unexpectedPreviousSignal;
+static NSUInteger previousSignals,previousProbes,previousLateProbes;
+int HDTestKill(pid_t pid,int signal){
+    killCalls++;
+    if(!previousExitPhase){errno=ESRCH;return -1;}
+    if(pid!=previousPID || (signal!=SIGKILL && signal!=0)){unexpectedPreviousSignal=YES;errno=EINVAL;return -1;}
+    if(previousExitObserved){previousLateProbes++;return 0;} // The old number now exists again.
+    if(signal==SIGKILL){
+        previousSignals++;
+        if(previousExitPhase==1){previousExitObserved=YES;errno=ESRCH;return -1;}
+        return 0;
+    }
+    previousProbes++;
+    if(previousExitPhase==4){errno=EPERM;return -1;}
+    previousExitObserved=YES;
+    if(previousExitPhase==5)interrupted=YES;
+    errno=ESRCH;return -1;
+}
 BOOL HDInterrupted(void){return interrupted;}
 int HDInterruptionStatus(void){return 143;}
 NSString *HDHostPath(NSString *path){return path;}
@@ -74,7 +93,7 @@ long HDTestFBSSemaphoreWait(dispatch_semaphore_t semaphore,dispatch_time_t timeo
     (void)identifier;
     self.pidQueries++;
     if(self.scenario==CancelledDuringPIDQuery && !self.submitted){interrupted=YES;return getpid();}
-    if(!self.submitted)return 0; // No previous process, so production never calls kill().
+    if(!self.submitted)return previousExitPhase?previousPID:0;
     if(self.scenario==PIDException)@throw [NSException exceptionWithName:@"HDPIDFixture" reason:@"PID query failed" userInfo:nil];
     return getpid();
 }
@@ -83,7 +102,7 @@ long HDTestFBSSemaphoreWait(dispatch_semaphore_t semaphore,dispatch_time_t timeo
     if(self.scenario==SubmissionException)@throw [NSException exceptionWithName:@"HDSubmitFixture" reason:@"Submission failed" userInfo:nil];
     if(self.scenario==Cancelled)interrupted=YES;
     if(self.scenario==LateSubmission)fixtureClock=22;
-    result(self.scenario==ServiceError?HDError(71,@"Service rejected launch"):nil);
+    result(self.scenario==ServiceError || self.scenario==OldExitBeforeError?HDError(71,@"Service rejected launch"):nil);
 }
 - (void)openApplication:(NSString *)identifier options:(NSDictionary *)options withResult:(void (^)(NSError *))result{
     self.usedPortless=YES;
@@ -95,6 +114,9 @@ static NSUInteger failures;
 static void Check(BOOL ok,NSString *message){if(!ok){fprintf(stderr,"FAIL %s\n",message.UTF8String);failures++;}}
 static void Run(Scenario scenario,LaunchAPI api){
     interrupted=NO;fixtureClock=1;killCalls=0;service=[FBSSystemService new];service.scenario=scenario;service.api=api;
+    previousExitPhase=scenario==OldExitedDuringKill?1:scenario==OldExitedDuringProbe?2:scenario==OldExitBeforeError?3:scenario==OldInaccessible?4:scenario==CancelledDuringOldExit?5:0;
+    previousPID=getpid()==4242?4243:4242;
+    previousExitObserved=unexpectedPreviousSignal=NO;previousSignals=previousProbes=previousLateProbes=0;
     NSDictionary *environment=@{@"DYLD_INSERT_LIBRARIES":@"/fixture/libhdumpruntime.dylib"};
     pid_t pid=0;NSError *error=nil;BOOL launched=NO,caught=NO;
     @try{launched=HDLaunchAppViaFBS(@"com.example.fixture",environment,&pid,&error);}
@@ -102,16 +124,20 @@ static void Run(Scenario scenario,LaunchAPI api){
     BOOL throws=scenario==SubmissionException || scenario==PIDException;
     Check(caught==throws,@"Launch exceptions unwind to the caller");
     if(!throws){
-        BOOL success=(scenario==Success || scenario==ReplyBeforeDeadline) && api!=NoFallback;
+        BOOL success=(scenario==Success || scenario==ReplyBeforeDeadline || scenario==OldExitedDuringKill || scenario==OldExitedDuringProbe) && api!=NoFallback;
         Check(launched==success,@"Service reply/cancellation and API availability control success");
-        BOOL cancelled=scenario==Cancelled || scenario==CancelledDuringPortCreation || scenario==CancelledDuringPIDQuery || scenario==CancelledLateReply;
+        BOOL cancelled=scenario==Cancelled || scenario==CancelledDuringPortCreation || scenario==CancelledDuringPIDQuery || scenario==CancelledLateReply || scenario==CancelledDuringOldExit;
         BOOL expired=scenario==LateSubmission || scenario==ReplyAtDeadline || scenario==ReplyAfterDeadline;
         Check(success?error==nil:error.code==(cancelled?143:expired?124:71),@"Service failure, response expiry and cancellation retain their code");
         if(expired)Check([error.localizedDescription isEqualToString:@"FrontBoard did not answer the launch request."],@"Late submission or reply retains the bounded launch-response timeout diagnostic");
     }
-    BOOL expectedSubmission=scenario!=CancelledDuringPortCreation && scenario!=CancelledDuringPIDQuery && api!=NoFallback;
+    BOOL previousRefusal=scenario==OldInaccessible || scenario==CancelledDuringOldExit;
+    BOOL expectedSubmission=scenario!=CancelledDuringPortCreation && scenario!=CancelledDuringPIDQuery && !previousRefusal && api!=NoFallback;
     Check(service.submitted==expectedSubmission,@"Cancellation during PID lookup/port creation and a missing fallback never submit an app launch");
-    Check(killCalls==0,@"Cancellation during the initial PID lookup never terminates or probes the existing application process");
+    if(previousExitPhase){
+        Check(!unexpectedPreviousSignal && previousSignals==1 && previousProbes==(previousExitPhase==1?0u:1u) && previousLateProbes==0 && killCalls==previousSignals+previousProbes,@"The first ESRCH releases the old identity without a second probe, including a later numeric PID reuse");
+        Check(previousExitObserved==(scenario!=OldInaccessible),@"EPERM does not establish the previous app's exit");
+    }else Check(killCalls==0,@"Cancellation during the initial PID lookup never terminates or probes the existing application process");
     if(!expectedSubmission)Check(service.pidQueries==1,@"An unsubmitted launch performs only the initial PID query, never taking ownership of a later unrelated process");
     Check(service.usedPortless==(expectedSubmission && api!=ClientPort),@"Null/missing client-port APIs use the port-less fallback; a valid port keeps the port API");
     if(expectedSubmission){
@@ -125,21 +151,22 @@ static void Run(Scenario scenario,LaunchAPI api){
         Check(foundEnvironment,@"Both FrontBoard selectors preserve the runtime injection environment");
     }
     Check(pid==(!expectedSubmission || scenario==PIDException?0:getpid()),@"Observed new PID reaches caller cleanup only after submission, including error, cancellation and exception");
-    Check(service.portQueries==(api==OnlyNoPort || scenario==CancelledDuringPIDQuery?0u:1u),@"Cancellation during PID lookup returns before any client-port creation, including the null-port API");
+    Check(service.portQueries==(api==OnlyNoPort || scenario==CancelledDuringPIDQuery || previousRefusal?0u:1u),@"Cancellation or an inaccessible previous process returns before client-port creation, including the null-port API");
     mach_port_t port=service.client;mach_port_urefs_t references=0;
-    Check((port!=MACH_PORT_NULL)==(api==ClientPort && scenario!=CancelledDuringPIDQuery),@"Host fixture creates a client port only for the port API after the PID cancellation check");
+    Check((port!=MACH_PORT_NULL)==(api==ClientPort && scenario!=CancelledDuringPIDQuery && !previousRefusal),@"Host fixture creates a client port only for the port API after the previous-process checks");
     if(port!=MACH_PORT_NULL){
         kern_return_t status=mach_port_get_refs(mach_task_self(),port,MACH_PORT_RIGHT_SEND,&references);
         Check(status==KERN_INVALID_RIGHT || (status==KERN_SUCCESS && references==0),@"Launch client send right is released on every exit, including pre-submission cancellation and PID-query exceptions");
         mach_port_destroy(mach_task_self(),port);
     }
-    service=nil;interrupted=NO;fixtureClock=0;
+    service=nil;interrupted=NO;fixtureClock=0;previousExitPhase=0;
 }
 int main(void){
     @autoreleasepool{
         for(LaunchAPI api=ClientPort;api<=OnlyNoPort;api++){
             Run(Success,api);Run(ServiceError,api);Run(SubmissionException,api);Run(Cancelled,api);Run(PIDException,api);Run(CancelledDuringPIDQuery,api);
             Run(LateSubmission,api);Run(ReplyBeforeDeadline,api);Run(ReplyAtDeadline,api);Run(ReplyAfterDeadline,api);Run(CancelledLateReply,api);
+            Run(OldExitedDuringKill,api);Run(OldExitedDuringProbe,api);Run(OldExitBeforeError,api);Run(OldInaccessible,api);Run(CancelledDuringOldExit,api);
         }
         Run(Success,NoFallback);Run(CancelledDuringPIDQuery,NoFallback);Run(CancelledDuringPortCreation,ClientPort);Run(CancelledDuringPortCreation,NullClientPort);Run(CancelledDuringPortCreation,NoFallback);
         fprintf(stderr,"FrontBoard launcher: %s (%lu failures)\n",failures?"FAILED":"passed",(unsigned long)failures);

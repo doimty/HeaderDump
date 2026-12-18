@@ -9,12 +9,14 @@ host-checks.txt 与最新代码的设备/UI 验收仍需归档；功能闭环未
 遵守 SPEC 的本机限制：不在此 Linux 环境构建、不运行设备代码。Codemagic 构建由
 supervising agent 触发；将构建日志和产物信息写入本文件及 DEVLOG 后继续修复。
 
-最近已推送功能提交为`19cbe03`（CLI主入口rc202完整收割）、`fa8cdbd`（App等待CLI实际终止）、
+最近已推送功能提交为`0ac6757`（嵌套数组尺寸下界检查）、`19cbe03`（CLI主入口rc202完整收割）、`fa8cdbd`（App等待CLI实际终止）、
 `cf6ec51`（helper/worker中间wait状态）和`18e80ba`（runtime头文件大小写冲突映射），
 包含此前`875e9ab`（首次确认FrontBoard退出即释放PID）与`7e33d35`（Clang上下文宏名过滤）。
 这些提交均未取得对应构建/deb/设备证据。
 当前续接新增嵌套数组最小字节数检查：可确定已超Clang61位限制时仅回退超限层，
 外围指针/数组及后续方法参数保留；原decoder/generator回归和头检查增量仅静态核验。
+随后补FrontBoard启动前的旧应用退出观察：首次ESRCH结束等待、不重复probe旧PID；
+新PID仍须与旧数字不同，成功/错误交接保持。五场景×三API仅静态接线，待CI/设备。
 续接新增runtime头文件大小写冲突映射：仅冲突项使用摘要别名，父类/协议import与manifest
 统一；真实大小写不同的动态类/协议/category与原clang gate增量仅静态接线，待CI/设备。
 随后补HDWait/HDSupervise仅在WIFEXITED/WIFSIGNALED时结束等待，主动收尾共用helper跳过
@@ -113,6 +115,7 @@ PROT_EXEC映射EPERM；`b16e4d3`的CS_DEBUGGED获取/重试同样未经新构建
 | FrontBoard 请求与输出收集 | `jbroot:/usr/lib/hdump/requests` root:wheel 0755/请求 0644、跨进程锁、mobile collector、Mac production launcher 假服务 fixture | Mac 成功/服务错误/提交异常/取消/PID 查询异常的 PID 交接及 Mach send right 释放回归通过；deb 带请求目录，sandbox 内能读取新路径、并发任务互斥、超时/取消/服务错误后已观察到的新 PID、请求及 tweak 清理，输出归 mobile；复制中 inode/大小变化或提前 EOF/增长报错，不无限跟随新增字节 | 用例/源码已接入；待 CI/设备 |
 | FrontBoard 临时状态文件失败 | HDPrepareFrontBoardJob/HDCleanupFrontBoardJob、请求 JSON 与 filter 编码 | runtime 读取/dylib 与 filter 写入/残留目录读取和文件删除失败为 HeaderDump/74，包含操作/完整路径/底层原因；非法数据为 65，finally 清理不覆盖既有启动错误 | 源码已补，待 CI/设备 |
 | FrontBoard 无端口回退与提交前取消 | 生产 launcher 旧 PID 查询后/提交前复查 HDInterrupted/记录 submitted，原 Mac 假服务 fixture 覆盖正常/空/缺少 port API 与无 fallback；host kill 仅计数不终止进程 | 两条 selector 保留注入环境；成功/错误/异常/取消保留 PID 交接，实际取得的 send right 均释放；旧 PID 查询期间取消不终止/探测旧应用、不创建端口，端口创建期间取消返回 143（包括无 fallback）、不调用 openApplication/不查询接管新 PID、PID 为 0 | 已接入设备反馈回退，新增取消修复/用例仅静态复核，待 CI/设备 |
+| FrontBoard启动前旧应用退出与PID复用 | HDLaunchAppViaFBS首次kill/probe的ESRCH结束原三秒等待；原Mac假服务控制kill返回且不发真实信号 | kill即ESRCH不再probe，probe首次ESRCH后即使数字重现也不再探测/误拒绝；服务成功或错误后新PID仍交caller，保留新旧数字区分；EPERM保持71且无提交，观察退出同时取消143且无端口/提交；三API均释放已取得port，不将观察称原子身份固定 | 五场景×三可用API/生产顺序/原host边界静态核验，未编译执行，待CI/设备 |
 | FrontBoard提交/回复跨20秒期限 | HDLaunchAppViaFBS提交selector前起算，在信号量回复及error快照后复查；原假服务fixture用真实semaphore与host时钟/等待边界 | 同步提交过慢与回复恰好/超过期限均124，期限前成功，跨期同时取消保持143；带端口/空端口/缺少端口API都交接观察到的新PID、释放send right且不向假PID发信号；不把不返回的同步调用称已被此guard中断 | 15个增量组合/host声明先于宏/生产顺序及脚本静态复核，未编译执行，待CI/设备 |
 | FrontBoard完成后的收集时点 | HDRunFrontBoardJob复用HDFrontBoardOutputSettled；原supervisor fixture精确抽取生产判断函数，仅替换PID probe/显式时间输入 | 已知PID仍活着或EPERM时不提前kill/收集；首次ESRCH立即清PID并以独立exitObserved保留一秒宽限，后续PID复用或缺marker不再probe/kill旧PID，宽限后交worker验证；从未取得PID时complete/timeout终态连续一秒，消失重置；退出无终态仍能结束等待交worker报错；终态先于头文件收集 | 生产抽取/调用链/独立退出状态及模拟PID复用边界静态核验，未编译执行host或FrontBoard，待CI/设备 |
 | FrontBoard收集判断跨60秒期限 | HDFrontBoardWaitStep在容器读取与PID/marker判断后复查原期限，沿原supervisor生产文本抽取 | 期限前完整宽限可收集，恰好/超过60秒及PID probe期间跨期均失败124，同时取消仍130/143；首次退出观察即清PID，宽限中取消/到期也不恢复旧PID，未观察退出的PID保留供既有终止路径；首次退出后仍需一秒grace | 原10类边界加宽限期间取消/到期、host宏隔离/实际调用与抽取静态核验，未编译执行，待CI/设备 |

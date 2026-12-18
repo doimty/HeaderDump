@@ -1,4 +1,10 @@
 # DEVLOG
+## 模块：FrontBoard启动前释放已退出的旧PID（2026-12-18 CST）
+- 0ac6757已deploy key非force推送，工作树随后干净、feature与origin一致。继续审阅启动前旧App清理，确认SIGKILL或循环probe已返回ESRCH后仍额外kill(old,0)，数字复用会将真实退出误报为“previous process did not exit”。
+- 启动前保存SIGKILL结果，只在尚未观察退出时有界probe，首次ESRCH即结束；保留最多60×50ms睡眠和最终一次存活观察，取消优先、EPERM不当退出。复核FBS返回值没有进程出生信息后，未保留草稿中同数字新PID接收的改动，提交后正常查询/finally仍要求p!=old；无提交不查询/接管，错误及异常交接/释放client port保持。没有延长20/60/100秒窗口，也不声称观察期间固定了内核进程身份。
+- 原FrontBoardLaunchTests沿现有kill边界和真实Mac假service增加五情形×带port/空port/缺port三API：SIGKILL即ESRCH、首次probe ESRCH后数字复用、旧App退出后服务错误的新PID交接、probe EPERM、观察退出时取消。回归若再probe已释放数字即返回“存活”并计错；检查一次SIGKILL、准确probe数、零释放后探测、不同数字新PID正常/错误交接、71/143/无提交及Mach send-right释放，无真实kill/目标启动，无新程序。
+- CLI说明/VALIDATION同步，五场景及全套脚本/AST/五生产抽取/文案和diff静态复核；未本机构建或执行原生/Go/Swift/UI/设备，当前deb/两报告/原机复验仍待，goal active、不合main、不重触发旧成功构建。
+
 ## 模块：嵌套数组乘积超出Clang声明上限（2026-12-18 CST）
 - 从干净同步的feat/v0.1/e4b8df3接续，deploy key fetch后远端一致、main仍9e51db2。现有decoder仅限单维1048576，三层该数量的int数组为2^62字节仍原样输出；即使作为指针pointee或方法参数，Clang构造该数组类型时也报错。
 - 只读取固定LLVM llvmorg-19.1.7 SemaType.cpp的BuildArrayType及Type.cpp的ConstantArrayType::getNumAddressingBits/getMaxSizeBits：逐层按元素尺寸计算地址位数，64位target上限61位，不能以逐维数量替代乘积检查。ASTContext.cpp确认嵌套数组编码和尺寸相乘。原文在/tmp可重建，本机未运行Clang。

@@ -64,10 +64,17 @@ BOOL HDLaunchAppViaFBS(NSString *bundleID,NSDictionary<NSString *,NSString *> *e
     // terminating an existing app on behalf of an export that has been stopped.
     if(HDInterrupted()){if(error)*error=HDError(HDInterruptionStatus(),@"Export interrupted before terminating the previous application process.");return NO;}
     if(old>0){
-        if(kill(old,SIGKILL)!=0 && errno!=ESRCH){if(error)*error=HDError(71,@"Cannot terminate the previous application process.");return NO;}
-        for(int i=0;i<60 && kill(old,0)==0 && !HDInterrupted();i++)HDSleepMS(50);
+        int terminationError=kill(old,SIGKILL)==0?0:errno;
+        BOOL exited=terminationError==ESRCH;
+        if(terminationError && !exited){if(error)*error=HDError(71,@"Cannot terminate the previous application process.");return NO;}
+        for(int i=0;i<=60 && !exited && !HDInterrupted();i++){
+            if(kill(old,0)<0){exited=errno==ESRCH;break;}
+            if(i<60)HDSleepMS(50);
+        }
         if(HDInterrupted()){if(error)*error=HDError(HDInterruptionStatus(),@"Export interrupted while waiting for the previous application process.");return NO;}
-        if(kill(old,0)==0 || errno!=ESRCH){if(error)*error=HDError(71,@"The previous application process did not exit; refusing to reuse it.");return NO;}
+        if(!exited){if(error)*error=HDError(71,@"The previous application process did not exit; refusing to reuse it.");return NO;}
+        // ESRCH already released the old identity. Do not probe that number
+        // again; a reused PID cannot undo the previous process's observed exit.
     }
     NSMutableDictionary *options=[@{
         HDFBSKey(lib,"FBSOpenApplicationOptionKeyUnlockDevice",@"__UnlockDevice"):@YES,

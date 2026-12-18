@@ -169,6 +169,11 @@ FrontBoard launch waits check cancellation every 100 ms, including the previous-
 and PID waits. Cancellation is checked again after client-port creation and before
 submitting either launch selector. Every return/exception after submission captures an observed new PID
 for cleanup, including a service error reply, and releases the launch client Mach port.
+The first ESRCH while terminating or probing the previous app ends that wait;
+the released PID is never probed again there. EPERM cannot establish exit, and
+an observed cancellation still prevents submission. The existing new-process
+lookup continues to require a positive PID different from that old number;
+these observations do not pin an identity against reuse before its first exit.
 The 20-second response budget starts before invoking the submission selector and
 is checked again after the semaphore reply and its error snapshot. A synchronous
 submission or callback observed at/past that deadline returns 124; cancellation
