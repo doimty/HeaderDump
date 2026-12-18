@@ -78,18 +78,38 @@ enum Glass {
     static func install(on window: UIWindow) {
         window.tintColor = Theme.accent
         window.backgroundColor = base
+        // At the top the large title sits directly on the app background (no band);
+        // once content scrolls under it the bar turns into thin glass with no hairline.
+        let edge = UINavigationBarAppearance()
+        edge.configureWithTransparentBackground()
+        edge.titleTextAttributes = [.foregroundColor: text]
+        edge.largeTitleTextAttributes = [.foregroundColor: text]
         let nav = UINavigationBarAppearance()
         nav.configureWithTransparentBackground()
         nav.backgroundEffect = UIBlurEffect(style: .systemUltraThinMaterial)
+        nav.backgroundColor = dyn(UIColor.white.withAlphaComponent(0.18), UIColor.black.withAlphaComponent(0.12))
         nav.titleTextAttributes = [.foregroundColor: text]
         nav.largeTitleTextAttributes = [.foregroundColor: text]
-        nav.shadowColor = separator
+        nav.shadowColor = .clear
         UINavigationBar.appearance().standardAppearance = nav
-        UINavigationBar.appearance().scrollEdgeAppearance = nav
+        UINavigationBar.appearance().compactAppearance = nav
+        UINavigationBar.appearance().scrollEdgeAppearance = edge
+        UISearchTextField.appearance().backgroundColor = dyn(UIColor.white.withAlphaComponent(0.55), UIColor.white.withAlphaComponent(0.08))
     }
 }
 
 enum Theme {
+    /// Grouped-list surface: system thin material plus a faint wash, light and dark.
+    static func sectionGlass() -> UIBackgroundConfiguration {
+        var background = UIBackgroundConfiguration.listGroupedCell()
+        if UIAccessibility.isReduceTransparencyEnabled {
+            background.backgroundColor = Glass.dyn(.white, Glass.rgb(0x1A1F33))
+        } else {
+            background.visualEffect = UIBlurEffect(style: .systemThinMaterial)
+            background.backgroundColor = Glass.dyn(UIColor.white.withAlphaComponent(0.45), UIColor.white.withAlphaComponent(0.05))
+        }
+        return background
+    }
     // Icon gradient starts at #2C49AE. White on this fill is 7.86:1;
     // #2C49AE on white is 7.86:1; dark-mode #B7C8FF on #151F43 exceeds 9:1.
     static let accent = Glass.dyn(Glass.rgb(0x2C49AE), Glass.rgb(0xB7C8FF))
@@ -222,7 +242,7 @@ class HouseTableController: UITableViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         tableView.backgroundView = GlassBackgroundView(frame: tableView.bounds)
-        tableView.backgroundColor = .clear; tableView.separatorColor = Glass.separator
+        tableView.backgroundColor = .clear; tableView.separatorColor = Glass.dyn(UIColor.black.withAlphaComponent(0.10), UIColor.white.withAlphaComponent(0.10))
         tableView.rowHeight = UITableView.automaticDimension; tableView.estimatedRowHeight = 84
         tableView.cellLayoutMarginsFollowReadableWidth = true
         tableView.register(HouseCell.self, forCellReuseIdentifier: HouseCell.reuseIdentifier)
@@ -253,13 +273,17 @@ class HouseTableController: UITableViewController {
         content.imageProperties.tintColor = Theme.accent
         content.imageProperties.maximumSize = CGSize(width: 44, height: 44)
         content.imageToTextPadding = 14
-        content.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 16, leading: 18, bottom: 16, trailing: 18)
-        cell.backgroundConfiguration = .clear()
+        content.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16)
+        // One frosted surface per section (inset grouped corners come from UIKit),
+        // hairline separators inside: no per-row cards, rims or stacked borders.
+        cell.backgroundView = nil; cell.selectedBackgroundView = nil
         cell.backgroundColor = .clear
-        cell.backgroundView = HDGlassCard(cornerRadius: 18, mode: .frosted, allowsRefraction: false)
-        let selection = UIView(); selection.backgroundColor = Theme.accent.withAlphaComponent(0.10)
-        selection.layer.cornerRadius = 18; selection.layer.cornerCurve = .continuous
-        cell.selectedBackgroundView = selection
+        cell.backgroundConfiguration = Theme.sectionGlass()
+        cell.configurationUpdateHandler = { cell, state in
+            var background = Theme.sectionGlass()
+            if state.isHighlighted || state.isSelected { background.backgroundColor = Theme.accent.withAlphaComponent(0.14) }
+            cell.backgroundConfiguration = background
+        }
         cell.accessoryType = disclosure ? .disclosureIndicator : .none
         if let badge = badge {
             if traitCollection.preferredContentSizeCategory.isAccessibilityCategory {

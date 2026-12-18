@@ -412,7 +412,7 @@ private final class GlassTabItemView: UIView {
         super.init(frame: .zero)
         isUserInteractionEnabled = false
         icon.contentMode = .scaleAspectFit
-        icon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 19, weight: .medium)
+        icon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 22, weight: .medium)
         self.title.text = title
         self.title.font = UIFont.systemFont(ofSize: 11, weight: .medium)
         self.title.textAlignment = .center
@@ -434,14 +434,20 @@ private final class GlassTabItemView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let iconHeight: CGFloat = 22
-        icon.frame = CGRect(x: (bounds.width - 26) / 2, y: 5, width: 26, height: iconHeight)
-        title.frame = CGRect(x: 2, y: 39, width: bounds.width - 4, height: 17)
+        let iconSize: CGFloat = 22
+        let titleHeight: CGFloat = 14
+        let spacing: CGFloat = 2
+        let groupHeight = iconSize + spacing + titleHeight
+        let groupTop = (bounds.height - groupHeight) / 2
+        icon.frame = CGRect(x: (bounds.width - iconSize) / 2, y: groupTop,
+                            width: iconSize, height: iconSize)
+        title.frame = CGRect(x: 2, y: groupTop + iconSize + spacing,
+                             width: bounds.width - 4, height: titleHeight)
     }
 }
 
 final class GlassTabBar: UIView {
-    static let barHeight: CGFloat = 63
+    static let barHeight: CGFloat = 64
     static let contentClearance: CGFloat = barHeight + 12
 
     private let titles: [String]
@@ -451,6 +457,7 @@ final class GlassTabBar: UIView {
     private let rimView = HDRimView()
     private let lens = UIView()
     private let lensBackdrop = HDBackdropView(mode: .lens)
+    private let restingLensBackdrop = HDBackdropView(mode: .lens, allowsRefraction: false)
     private let lensTint = UIView()
     private let lensRim = HDRimView()
     private var itemViews: [GlassTabItemView] = []
@@ -465,6 +472,7 @@ final class GlassTabBar: UIView {
     private var pressed = false
     private var grow: CGFloat = 0
     private var dragging = false
+    private var reducedMotionAnimating = false
     private var activeTouch: UITouch?
     private var touchStartX: CGFloat = 0
     private var dragOffset: CGFloat = 0
@@ -478,6 +486,7 @@ final class GlassTabBar: UIView {
         titles = items.map(\.title)
         super.init(frame: .zero)
         isMultipleTouchEnabled = false
+        clipsToBounds = false
         capsule.isUserInteractionEnabled = false
         capsule.clipsToBounds = true
         capsule.layer.cornerCurve = .continuous
@@ -488,11 +497,18 @@ final class GlassTabBar: UIView {
         lens.clipsToBounds = true
         lens.layer.cornerCurve = .continuous
         lensBackdrop.isUserInteractionEnabled = false
+        restingLensBackdrop.isUserInteractionEnabled = false
         lensTint.isUserInteractionEnabled = false
         lensRim.isUserInteractionEnabled = false
         addSubview(capsule)
         capsule.addSubview(backdrop)
         capsule.addSubview(tintView)
+        capsule.addSubview(rimView)
+        lens.addSubview(restingLensBackdrop)
+        lens.addSubview(lensBackdrop)
+        lens.addSubview(lensTint)
+        lens.addSubview(lensRim)
+        capsule.addSubview(lens)
         for (index, item) in items.enumerated() {
             let view = GlassTabItemView(title: item.title, symbol: item.symbol)
             view.setSelected(index == selectedIndex)
@@ -501,11 +517,7 @@ final class GlassTabBar: UIView {
             let element = GlassTabAccessibilityElement(owner: self, index: index, title: item.title)
             accessibilityItems.append(element)
         }
-        lens.addSubview(lensBackdrop)
-        lens.addSubview(lensTint)
-        lens.addSubview(lensRim)
-        capsule.addSubview(lens)
-        capsule.addSubview(rimView)
+        lensBackdrop.isHidden = true
         accessibilityElements = accessibilityItems
         NotificationCenter.default.addObserver(self, selector: #selector(environmentChanged),
                                                name: UIAccessibility.reduceTransparencyStatusDidChangeNotification,
@@ -540,21 +552,24 @@ final class GlassTabBar: UIView {
 
     private func updateAppearance() {
         let reduce = LiquidGlass.reduceTransparency
-        tintView.backgroundColor = reduce ? LiquidGlass.solidPanel(for: traitCollection) : LiquidGlass.panelTint(for: traitCollection)
+        let dark = traitCollection.userInterfaceStyle == .dark
+        tintView.backgroundColor = dark
+            ? UIColor.black.withAlphaComponent(0.16)
+            : UIColor.white.withAlphaComponent(0.40)
+        lensTint.backgroundColor = dark
+            ? UIColor.white.withAlphaComponent(0.14)
+            : Theme.accent.withAlphaComponent(0.12)
         capsule.layer.borderWidth = reduce ? 0.75 : 0
         capsule.layer.borderColor = LiquidGlass.separator(for: traitCollection)
-        lens.backgroundColor = reduce ? LiquidGlass.solidPanel(for: traitCollection) : UIColor.white.withAlphaComponent(0.025)
+        lens.backgroundColor = .clear
         lens.layer.borderWidth = reduce ? 0.75 : 0
         lens.layer.borderColor = LiquidGlass.separator(for: traitCollection)
         rimView.isHidden = reduce
         lensRim.isHidden = reduce
-        if reduce {
-            capsule.insertSubview(lens, aboveSubview: tintView)
-        } else {
-            capsule.bringSubviewToFront(lens)
-        }
-        capsule.bringSubviewToFront(rimView)
-        if !reduce { capsule.bringSubviewToFront(lens) }
+        layer.shadowColor = UIColor.black.cgColor
+        layer.shadowOpacity = dark ? 0.25 : 0.12
+        layer.shadowRadius = 16
+        layer.shadowOffset = CGSize(width: 0, height: 6)
         setNeedsLayout()
     }
 
@@ -567,6 +582,7 @@ final class GlassTabBar: UIView {
         super.layoutSubviews()
         capsule.frame = bounds
         capsule.layer.cornerRadius = bounds.height / 2
+        layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: bounds.height / 2).cgPath
         backdrop.frame = bounds.insetBy(dx: -LiquidGlass.backdropOutset, dy: -LiquidGlass.backdropOutset)
         backdrop.rimRadius = bounds.height / 2
         tintView.frame = bounds
@@ -584,8 +600,8 @@ final class GlassTabBar: UIView {
             targetX = positionX
             layoutLens()
         }
-        if !LiquidGlass.reduceTransparency { capsule.bringSubviewToFront(lens) }
-        capsule.bringSubviewToFront(rimView)
+        capsule.bringSubviewToFront(lens)
+        for item in itemViews { capsule.bringSubviewToFront(item) }
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -691,13 +707,18 @@ final class GlassTabBar: UIView {
 
     private func animateReducedMotion(to x: CGFloat) {
         targetX = clampedCenter(x)
-        positionX = targetX
         velocity = 0
         grow = 0
+        reducedMotionAnimating = true
+        layoutLens()
+        positionX = targetX
         UIView.animate(withDuration: 0.16, delay: 0,
                        options: [.beginFromCurrentState, .allowUserInteraction, .curveEaseOut], animations: {
-            self.lens.center = CGPoint(x: self.targetX, y: self.bounds.midY - 12.5)
-        }, completion: nil)
+            self.lens.center = CGPoint(x: self.targetX, y: self.bounds.midY)
+        }, completion: { _ in
+            self.reducedMotionAnimating = false
+            self.layoutLens()
+        })
     }
 
     private func startDisplayLink() {
@@ -740,19 +761,34 @@ final class GlassTabBar: UIView {
 
     private func layoutLens() {
         let itemWidth = bounds.width / CGFloat(max(1, itemViews.count))
-        let baseWidth = min(52, max(38, itemWidth - 10))
+        let baseWidth = max(1, itemWidth - 8)
+        let baseHeight = max(1, bounds.height - 10)
         let stretch = UIAccessibility.isReduceMotionEnabled ? 0 : min(0.42, abs(velocity) / 1400)
         let lead = UIAccessibility.isReduceMotionEnabled ? 0 : (velocity < 0 ? -1 : 1) * stretch * baseWidth * 0.08
         let pressedScale: CGFloat = UIAccessibility.isReduceMotionEnabled ? 1 : 1 + 0.22 * grow
         let width = baseWidth * (1 + stretch) * pressedScale
-        let height = 30 * (1 - 0.38 * stretch) * pressedScale
-        let centerY = bounds.midY - 12.5
+        let height = baseHeight * (1 - 0.38 * stretch) * pressedScale
         lens.bounds = CGRect(x: 0, y: 0, width: width, height: height)
-        lens.center = CGPoint(x: clampedCenter(positionX + lead), y: centerY)
+        lens.center = CGPoint(x: clampedCenter(positionX + lead), y: bounds.midY)
         lens.layer.cornerRadius = height / 2
-        lensBackdrop.frame = lens.bounds.insetBy(dx: -LiquidGlass.backdropOutset, dy: -LiquidGlass.backdropOutset)
-        lensBackdrop.rimRadius = height / 2
-        lensBackdrop.refractionZoom = 1 + 0.16 * grow
+        let backdropFrame = lens.bounds.insetBy(dx: -LiquidGlass.backdropOutset, dy: -LiquidGlass.backdropOutset)
+        let shouldRefract = pressed || dragging || reducedMotionAnimating ||
+            abs(targetX - positionX) > 0.15 || abs(velocity) > 2
+        if shouldRefract {
+            restingLensBackdrop.isHidden = true
+            lensBackdrop.isHidden = false
+            lensBackdrop.frame = backdropFrame
+            lensBackdrop.rimRadius = height / 2
+            lensBackdrop.refractionZoom = 1 + 0.16 * grow
+            lensBackdrop.layoutIfNeeded()
+        } else {
+            lensBackdrop.isHidden = true
+            lensBackdrop.frame = .zero
+            lensBackdrop.layoutIfNeeded()
+            restingLensBackdrop.isHidden = false
+            restingLensBackdrop.frame = backdropFrame
+            restingLensBackdrop.rimRadius = height / 2
+        }
         lensTint.frame = lens.bounds
         lensRim.frame = lens.bounds
         lensRim.cornerRadius = height / 2
