@@ -1,4 +1,10 @@
 # DEVLOG
+## 模块：公共头宏名在成员和selector位置展开（2026-12-18 CST）
+- `2d3c7b1`已非force推送。继续对照decoder/generator，确认原HDClassIdentifier只在类位置排除了bool/true/false/YES/NO/nil/Nil，HDDeclarationIdentifier/HDSelectorIdentifier仍让它们用于ivar/property/protocol/category或selector；公共Structs头会导入objc.h，宏随后可把合法runtime名称展开为关键字/表达式或悄悄改成别名。只读核对Apple objc4-818.2的runtime/objc.h，确认导入stdbool.h及YES/NO/nil/Nil定义；未调用编译器。
+- 将这七项宏名纳入公共声明过滤，类过滤单独保留typedef冲突集合。全部selector段、属性名/accessor、ivar、protocol与category沿已有入口复用；宏名成员省略并诊断，非法accessor按原规则回默认。不改变客户宏环境，不将BOOL/SEL/NSZone等typedef在其他合法作用域一并禁用，聚合tag/字段经原前缀/索引后缀后保持可声明。
+- 原decoder fixture新增七项宏的声明/selector/协议限定回退和真实共享头HD_YES/NO_0/nil_1/bool_2安全命名；原generator冲突类子类fixture在注册前添加七类真实ivar/property/单段与第二段selector、宏accessor与合法typedef同名成员，元数据和输出仍走生产代码，不调用这些IMP。核对省略/warning、默认accessor、typedef成员保留，继续沿现有generated.h/HDGeneratorPreambleChild.h clang -Werror gate，无新增独立编译入口。
+- 全量本机静态suite与diff通过，核对宏集合和selector允许关键字集合互不抵消、类过滤前置公共过滤、动态元数据创建/注册顺序与原CI接入；未编译运行原生用例/设备/UI。CLI说明和VALIDATION如实同步，deb/两报告/小红书原机复验仍待证据，不重触发旧成功构建、不合main，goal active。
+
 ## 模块：注入完成状态显式输出JSON布尔值（2026-12-18 CST）
 - 从干净同步`e8793e6`接续并fetch核对。复核生产finalizer与CI真实JSON读回时确认summary/done仍把C比较表达式`results!=nil`直接装箱，ObjC下该表达式是int，生成数值0/1；此前28场景中部分检查使用Python `is True`，会在真实成功摘要处失败，其余`==`又不能区分数值1和Bool。
 - summary与done均按results显式选择@YES/@NO，备用失败summary已有@NO保持。所有有记录的成功/失败/并发超时场景均以Python `is`严格检查布尔身份，不能因1==True掩盖生产差异。已有HDRuntimeCompletionMatches继续接受历史精确0/1，不改变旧会话读取兼容范围，其他数值仍拒绝。

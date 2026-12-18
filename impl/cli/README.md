@@ -329,6 +329,13 @@ umbrella. Classes with an external NSObject/NSProxy superclass and categories on
 those roots import the specific SDK root header as needed; local superclass
 imports continue to use the generated file. Other external owners still need
 their declaring headers.
+The known objc.h/stdbool.h macros bool/true/false/YES/NO/nil/Nil cannot be emitted
+as declaration names or selector keywords: preprocessing would expand them or
+silently change their identity. Such runtime members/protocol/category names are
+omitted with warnings, and macro-named custom accessors use the ordinary accessor
+fallback. Typedef spellings such as BOOL/SEL/NSZone remain legal member names;
+their restriction applies only where a class declaration would conflict. Prefixed
+aggregate tags and suffixed field labels can retain the original macro spelling.
 Merged category properties and runtime-added protocol properties can contain
 duplicate names. Each instance/class scope keeps the first runtime entry (matching
 class_getProperty lookup order) and reports omitted duplicates, so they cannot

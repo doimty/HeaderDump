@@ -176,6 +176,13 @@ int main(int argc,const char *argv[]) {
         HDCheck(HDClassIdentifier(@"NSObject") && HDClassIdentifier(@"Protocol") && HDClassIdentifier(@"class") && !HDClassIdentifier(@"int"),@"Class validation retains ordinary runtime class names and the separate language-keyword rule");
         for(NSString *name in @[@"id",@"Class",@"SEL",@"IMP",@"BOOL",@"NSZone"])
             HDCheck(HDDeclarationIdentifier(name) && HDSelectorIdentifier(name),@"Class-only typedef conflicts do not reject property/ivar/selector identifiers in other namespaces");
+        for(NSString *name in @[@"bool",@"true",@"false",@"YES",@"NO",@"nil",@"Nil"]){
+            HDCheck(HDIdentifier(name) && !HDDeclarationIdentifier(name) && !HDSelectorIdentifier(name),@"Preamble macros cannot expand or rename a declaration, protocol, category or selector piece");
+            HDType *macroProtocol=[decoder decode:[NSString stringWithFormat:@"@\"NSObject<%@><NSCopying>\"",name].UTF8String];
+            HDCheck([[macroProtocol declaration:@"value"] isEqualToString:@"NSObject<NSCopying> * value"] && ![decoder.protocols containsObject:name],@"Object protocol qualifiers omit macro tokens while retaining valid protocol identities");
+        }
+        [decoder decode:"{YES=\"NO\"i\"nil\"i\"bool\"i}"];
+        HDCheck([decoder.structureHeader containsString:@"struct HD_YES {\n    int NO_0;\n    int nil_1;\n    int bool_2;"],@"Prefixed aggregate tags and suffixed fields safely retain macro spellings");
         [decoder decode:"{int=\"return\"i}"];
         HDCheck([decoder.structureHeader containsString:@"struct HD_int {"] && [decoder.structureHeader containsString:@"int return_0;"],@"Prefixed aggregate tags and suffixed fields can retain source keyword labels");
         HDTypeDecoder *qualifiers=[HDTypeDecoder new];

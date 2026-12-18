@@ -270,7 +270,19 @@ static void CheckPreambleClassNames(NSString *root){
     }
     Class __unsafe_unretained child=objc_allocateClassPair(objc_lookUpClass("BOOL"),"HDGeneratorPreambleChild",0);
     Check(child!=Nil,@"Allocate a child whose real superclass name conflicts with BOOL");if(!child)return;
-    Check(class_addMethod(child,sel_registerName("hd_childPreambleValue"),(IMP)HDPreambleValue,"i@:"),@"Register ordinary child metadata beneath a conflicting superclass");objc_registerClassPair(child);
+    Check(class_addMethod(child,sel_registerName("hd_childPreambleValue"),(IMP)HDPreambleValue,"i@:"),@"Register ordinary child metadata beneath a conflicting superclass");
+    NSArray<NSString *> *macros=@[@"bool",@"true",@"false",@"YES",@"NO",@"nil",@"Nil"];
+    objc_property_attribute_t scalarProperty[]={{"T","i"},{"N",""}};
+    for(NSString *name in macros){
+        Check(class_addIvar(child,name.UTF8String,sizeof(int),2,"i"),@"Register a real ivar whose unsuffixed spelling would expand as a preamble macro");
+        Check(class_addProperty(child,name.UTF8String,scalarProperty,2),@"Register macro-spelled property metadata without invoking its accessors");
+        Check(class_addMethod(child,sel_registerName(name.UTF8String),(IMP)HDPreambleValue,"i@:"),@"Register a macro-spelled unary method");
+        Check(class_addMethod(child,sel_registerName([@"hd_macro:" stringByAppendingFormat:@"%@:",name].UTF8String),(IMP)HDInvalidArgument,"v@:ii"),@"Register a macro-spelled second selector keyword");
+    }
+    objc_property_attribute_t macroAccessors[]={{"T","i"},{"N",""},{"G","YES"},{"S","NO:"}};
+    Check(class_addProperty(child,"hd_macroAccessors",macroAccessors,4),@"Register macro getter/setter metadata for default-accessor recovery");
+    Check(class_addIvar(child,"BOOL",sizeof(int),2,"i") && class_addProperty(child,"SEL",scalarProperty,2) && class_addMethod(child,sel_registerName("NSZone"),(IMP)HDPreambleValue,"i@:"),@"Typedef spellings remain legal ivar/property/selector identifiers");
+    objc_registerClassPair(child);
     preambleCategoryMethod=(const void *)(IMP)HDPreambleValue;
     preambleInventory=[names arrayByAddingObject:@"HDGeneratorPreambleChild"];
     NSString *directory=[root stringByAppendingString:@"-PreambleNames"];NSError *error=nil;
@@ -281,6 +293,13 @@ static void CheckPreambleClassNames(NSString *root){
     for(NSString *name in names)Check([skipped containsObject:name],@"The skipped-class manifest retains every conflicting runtime name");
     NSString *header=[NSString stringWithContentsOfFile:[directory stringByAppendingPathComponent:@"HDGeneratorPreambleChild.h"] encoding:NSUTF8StringEncoding error:nil];
     Check([header containsString:@"@interface HDGeneratorPreambleChild\n"] && [header containsString:@"- (int)hd_childPreambleValue;"] && [header containsString:@"// Superclass BOOL cannot be declared as a class in this header."],@"A conflicting superclass is documented instead of becoming an invalid inheritance clause");
+    NSString *warnings=[summary[@"warnings"] componentsJoinedByString:@"\n"];
+    for(NSString *macro in macros){
+        Check(![header containsString:[NSString stringWithFormat:@"    int %@;",macro]] && PropertyCount(header,macro)==0 && ![header containsString:[NSString stringWithFormat:@"- (int)%@;",macro]] && ![header containsString:[NSString stringWithFormat:@" %@:(int)",macro]],@"Unsuffixed macro tokens cannot escape into ivars, properties or any selector keyword");
+        Check([warnings containsString:[NSString stringWithFormat:@"Ivar name '%@'",macro]] && [warnings containsString:[NSString stringWithFormat:@"Property name '%@'",macro]] && [warnings containsString:[NSString stringWithFormat:@"Method selector '%@'",macro]],@"Every omitted macro member retains its original name and reason in warnings");
+    }
+    Check([header containsString:@"@property (nonatomic, readwrite, assign) int hd_macroAccessors;"] && ![header containsString:@"getter=YES"] && ![header containsString:@"setter=NO:"] && [warnings containsString:@"Property hd_macroAccessors has an invalid getter"] && [warnings containsString:@"Property hd_macroAccessors has an invalid setter"],@"Macro accessor attributes fall back to the ordinary property accessors with a diagnostic");
+    Check([header containsString:@"    int BOOL;"] && PropertyCount(header,@"SEL")==1 && [header containsString:@"- (int)NSZone;"],@"Class-only typedef restrictions never erase legal member/selector spellings");
     Check([[summary[@"warnings"] componentsJoinedByString:@"\n"] containsString:@"conflicts with a generated preamble name"],@"Skipped preamble class names carry a concrete warning");
 }
 static void CheckLongHeaderNames(NSString *root) {

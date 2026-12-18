@@ -18,13 +18,17 @@ BOOL HDDeclarationIdentifier(NSString *s) {
     static NSSet<NSString *> *reserved;static dispatch_once_t once;
     dispatch_once(&once, ^{
         // C11 plus Clang's GNU/ObjC spellings in the generated Objective-C
-        // headers. C++-only words such as class/new are identifiers in ObjC.
+        // headers, plus macros provided by their objc.h/stdbool.h preamble.
+        // A macro also expands in member/selector positions, changing the name
+        // or making the declaration invalid. Typedef names remain scope-specific.
+        // C++-only words such as class/new are identifiers in ObjC.
         reserved=[NSSet setWithArray:[@"auto break case char const continue default do double else enum extern float for goto if inline int long register restrict return short signed sizeof static struct switch typedef union unsigned void volatile while "
             "_Alignas _Alignof _Atomic _Bool _Complex _Generic _Imaginary _Noreturn _Static_assert _Thread_local _ExtInt _BitInt _Float16 _Decimal32 _Decimal64 _Decimal128 "
             "asm typeof __alignof __alignof__ __asm __asm__ __attribute __attribute__ __auto_type __bf16 __fp16 __float128 __ibm128 __int128 __complex __complex__ __const __const__ __imag __imag__ __inline __inline__ __label__ __real __real__ __restrict __restrict__ __signed __signed__ __thread __typeof __typeof__ __typeof_unqual __typeof_unqual__ __volatile __volatile__ "
             "__bridge __bridge_transfer __bridge_retained __bridge_retain __covariant __contravariant __kindof __objc_yes __objc_no _Nonnull _Nullable _Nullable_result _Null_unspecified "
             "__func__ __FUNCTION__ __PRETTY_FUNCTION__ __extension__ __private_extern__ __module_private__ __cdecl __stdcall __fastcall __thiscall __regcall __vectorcall __pascal "
-            "__builtin_choose_expr __builtin_offsetof __builtin_FILE __builtin_FILE_NAME __builtin_FUNCTION __builtin_LINE __builtin_COLUMN __builtin_types_compatible_p __builtin_va_arg __builtin_ptrauth_type_discriminator __builtin_omp_required_simd_align __builtin_convertvector __builtin_vectorelements __builtin_bit_cast __builtin_available" componentsSeparatedByString:@" "]];
+            "__builtin_choose_expr __builtin_offsetof __builtin_FILE __builtin_FILE_NAME __builtin_FUNCTION __builtin_LINE __builtin_COLUMN __builtin_types_compatible_p __builtin_va_arg __builtin_ptrauth_type_discriminator __builtin_omp_required_simd_align __builtin_convertvector __builtin_vectorelements __builtin_bit_cast __builtin_available "
+            "bool true false YES NO nil Nil" componentsSeparatedByString:@" "]];
     });
     return ![reserved containsObject:s];
 }
@@ -32,10 +36,10 @@ BOOL HDClassIdentifier(NSString *s) {
     if(!HDDeclarationIdentifier(s))return NO;
     static NSSet<NSString *> *runtimeNames;static dispatch_once_t once;
     dispatch_once(&once, ^{
-        // objc.h defines these types/macros before our @class declarations;
+        // objc.h defines these typedefs before our @class declarations;
         // structureHeader also declares NSZone. A dynamic runtime class with
         // one of these names cannot be redeclared in that generated header.
-        runtimeNames=[NSSet setWithArray:@[@"id",@"Class",@"SEL",@"IMP",@"BOOL",@"objc_objectptr_t",@"NSZone",@"bool",@"true",@"false",@"YES",@"NO",@"nil",@"Nil"]];
+        runtimeNames=[NSSet setWithArray:@[@"id",@"Class",@"SEL",@"IMP",@"BOOL",@"objc_objectptr_t",@"NSZone"]];
     });
     return ![runtimeNames containsObject:s];
 }
