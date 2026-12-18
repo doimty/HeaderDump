@@ -172,6 +172,16 @@ static void *HDMetadataRetain(void *object,SEL selector){(void)selector;metadata
 + (void)initialize { metadataInitializations++; }
 - (int)uninitializedValue { return 1; }
 @end
+// These legal ObjC class names deliberately match the generated C tags for
+// HDGeneratorPoint and HDGeneratorObjectUnion. Never rename or omit either type.
+@interface HD_HDGeneratorPoint : NSObject
+@end
+@implementation HD_HDGeneratorPoint
+@end
+@interface HDUnion_HDGeneratorObjectUnion : NSObject
+@end
+@implementation HDUnion_HDGeneratorObjectUnion
+@end
 @class HDGeneratorDescendant,HDGeneratorUnknownResult;
 @interface HDGeneratorFixture : HDGeneratorBase <HDGeneratorChild, NSCopying> {
     HDGeneratorPoint _point;
@@ -194,6 +204,8 @@ static void *HDMetadataRetain(void *object,SEL selector){(void)selector;metadata
 }
 @property(nonatomic,copy,getter=displayTitle,setter=renameTitle:) NSString *title;
 @property(nonatomic,weak) NSObject *delegate;
+@property(nonatomic,readonly) HD_HDGeneratorPoint *pointObject;
+@property(nonatomic,readonly) HDUnion_HDGeneratorObjectUnion *unionObject;
 @property(class,nonatomic,readonly) NSInteger totalCount;
 @property(nonatomic,assign) id __unsafe_unretained *objectStorage;
 @property(nonatomic,readonly,getter=return) NSInteger keywordValue;
@@ -238,7 +250,7 @@ static void *HDMetadataRetain(void *object,SEL selector){(void)selector;metadata
 + (void)perform:(void (^)(void))completion;
 @end
 @implementation HDGeneratorFixture
-@dynamic initDynamicClass, dynamicClass, initDynamicText, dynamicText, initInvalidClass, invalidText, initQualifiedText, initUninitialized, initUnknownResult, initBase, initPeer, initDescendant, initDynamicAny, initializeText;
+@dynamic pointObject, unionObject, initDynamicClass, dynamicClass, initDynamicText, dynamicText, initInvalidClass, invalidText, initQualifiedText, initUninitialized, initUnknownResult, initBase, initPeer, initDescendant, initDynamicAny, initializeText;
 - (NSString *)initImplementedText{return @"fixture";}
 + (NSString *)initClassText{return @"fixture";}
 - (NSString *)protocolTitle{return self.title;}
@@ -700,9 +712,12 @@ int main(int argc,const char *argv[]){
         Check([classHeader containsString:@"_point;"] && [classHeader containsString:@"_flags : 3;"] && [classHeader containsString:@"_values[3];"],@"Struct, bitfield and array ivars");
         NSString *structs=read([image.lastPathComponent stringByAppendingString:@"-Structs.h"]);
         Check([structs containsString:@"#import <objc/objc.h>"] && [structs containsString:@"typedef struct _NSZone NSZone;"] && ![structs containsString:@"Foundation/Foundation.h"],@"Shared decoded types need only runtime primitives and the known opaque zone identity");
-        Check([classHeader containsString:@"HD_HDGeneratorAligned _aligned;"] && [structs containsString:@"unsigned int : 0;"],@"Compiler-emitted zero-width bitfield survives in the generated layout");
+        Check([classHeader containsString:@"struct HD_HDGeneratorAligned _aligned;"] && [structs containsString:@"unsigned int : 0;"],@"Compiler-emitted zero-width bitfield survives in the generated layout");
         Check([classHeader containsString:@"void * /* function pointer; runtime encoding omits its signature */ _callback;"] && [classHeader containsString:@"setCallback:(void * /* function pointer; runtime encoding omits its signature */)arg1;"],@"Function pointer ivar and method do not acquire a fabricated pointer layer");
-        Check([classHeader containsString:@"move:(HD_HDGeneratorPoint)arg1 context:(void *)arg2"],@"Method argument and struct return decoding");
+        Check([classHeader containsString:@"- (struct HD_HDGeneratorPoint)move:(struct HD_HDGeneratorPoint)arg1 context:(void *)arg2;"],@"Method argument and struct return decoding");
+        Check([files containsObject:@"HD_HDGeneratorPoint.h"] && [files containsObject:@"HDUnion_HDGeneratorObjectUnion.h"] && [read(@"HD_HDGeneratorPoint.h") containsString:@"@interface HD_HDGeneratorPoint : NSObject"] && [read(@"HDUnion_HDGeneratorObjectUnion.h") containsString:@"@interface HDUnion_HDGeneratorObjectUnion : NSObject"],@"Real classes matching generated struct/union tags still have their own interfaces and manifest entries");
+        Check([structs containsString:@"@class HD_HDGeneratorPoint;\n"] && [structs containsString:@"struct HD_HDGeneratorPoint;\n"] && ![structs containsString:@"typedef struct HD_HDGeneratorPoint "] && [structs containsString:@"@class HDUnion_HDGeneratorObjectUnion;\n"] && [structs containsString:@"union HDUnion_HDGeneratorObjectUnion;\n"] && ![structs containsString:@"typedef union HDUnion_HDGeneratorObjectUnion "],@"The real shared header keeps both namespaces without typedef collisions");
+        Check([classHeader containsString:@"HD_HDGeneratorPoint * pointObject;"] && [classHeader containsString:@"HDUnion_HDGeneratorObjectUnion * unionObject;"],@"Named-object properties keep their real class names while value ivars/results use explicit aggregate tags");
         Check([classHeader containsString:@"- (long long)combine:(long long)arg1 :(long long)arg2;"],@"Legal empty selector keyword pieces are exported");
         Check([classHeader containsString:@"- (void)int:(long long)arg1;"] && [classHeader containsString:@"- (long long)return;"] && [classHeader containsString:@"getter=return"] && [classHeader containsString:@"keywordValue;"],@"Legal keyword method names and custom accessors retain their selector spelling");
         Check(![classHeader containsString:@"int return;"],@"A keyword property name cannot become an invalid declaration");
@@ -716,8 +731,8 @@ int main(int argc,const char *argv[]){
         Check([classHeader containsString:@"id __unsafe_unretained /* ARC ownership unavailable */ *objectStorage;"] && [classHeader containsString:@"- (id __unsafe_unretained /* ARC ownership unavailable */ *)objectStorage;"] && [classHeader containsString:@"- (void)readObject:(id __unsafe_unretained /* ARC ownership unavailable */ *)arg1;"] && [structs containsString:@"id __unsafe_unretained /* ARC ownership unavailable */ *items_0;"],@"The same ownership fallback covers properties, method parameters/results and aggregate fields");
         Check([classHeader containsString:@"- (void * /* invalid array return type */)hd_invalidReturn;"] && [classHeader containsString:@"- (void)hd_invalidArgument:(void * /* invalid void argument type */)arg1;"],@"Invalid runtime method types produce annotated declarable signatures");
         Check([classHeader containsString:@"- (void)consumeObjects:(id __unsafe_unretained /* ARC ownership unavailable */ [3])arg1;"],@"Compiler-emitted object array parameters retain bounds and declarable ARC ownership");
-        Check([classHeader containsString:@"HDUnion_HDGeneratorObjectUnion _objectUnion;"] && [classHeader containsString:@"- (HDUnion_HDGeneratorObjectUnion)unionValue:(HDUnion_HDGeneratorObjectUnion)arg1;"] && [structs containsString:@"id __unsafe_unretained /* ARC ownership unavailable */ object_3;"] && [structs containsString:@"id __unsafe_unretained /* ARC ownership unavailable */ objects_1[2];"] && [structs containsString:@"id __unsafe_unretained /* ARC ownership unavailable */ value_0;"],@"Real union ivar and by-value method preserve their layouts without inferred strong union members");
-        Check([classHeader containsString:@"HD_HDGeneratorObjectFields _objectFields;"] && [structs containsString:@"struct HD_HDGeneratorObjectFields {\n    id object_0;\n    int count_1;\n    id second_2;\n    NSString * named_3;\n    id<NSCopying> qualified_4;\n    id __unsafe_unretained /* ARC ownership unavailable */ *storage_5;\n    _Atomic(id) atomicObject_6;\n    NSObject * last_7;"],@"Compiler-emitted plain id, named/protocol objects, pointer and atomic storage preserve adjacent field labels and types");
+        Check([classHeader containsString:@"union HDUnion_HDGeneratorObjectUnion _objectUnion;"] && [classHeader containsString:@"- (union HDUnion_HDGeneratorObjectUnion)unionValue:(union HDUnion_HDGeneratorObjectUnion)arg1;"] && [structs containsString:@"id __unsafe_unretained /* ARC ownership unavailable */ object_3;"] && [structs containsString:@"id __unsafe_unretained /* ARC ownership unavailable */ objects_1[2];"] && [structs containsString:@"id __unsafe_unretained /* ARC ownership unavailable */ value_0;"],@"Real union ivar and by-value method preserve their layouts without inferred strong union members");
+        Check([classHeader containsString:@"struct HD_HDGeneratorObjectFields _objectFields;"] && [structs containsString:@"struct HD_HDGeneratorObjectFields {\n    id object_0;\n    int count_1;\n    id second_2;\n    NSString * named_3;\n    id<NSCopying> qualified_4;\n    id __unsafe_unretained /* ARC ownership unavailable */ *storage_5;\n    _Atomic(id) atomicObject_6;\n    NSObject * last_7;"],@"Compiler-emitted plain id, named/protocol objects, pointer and atomic storage preserve adjacent field labels and types");
         Check(![structs containsString:@"@class count;"] && ![structs containsString:@"@class integer;"] && ![structs containsString:@"@class atomicObject;"] && ![structs containsString:@"@class last;"],@"Real aggregate field labels do not become invented class declarations");
         Check([classHeader containsString:@"- (Class)initClass:(long long)arg1 __attribute__((objc_method_family(none))) /* ARC method family unavailable */;"] && [classHeader containsString:@"- (Class)__initClass __attribute__((objc_method_family(none))) /* ARC method family unavailable */;"],@"Class-returning init names retain a declarable ARC family fallback even after leading underscores");
         Check([classHeader containsString:@"- (Class)initializeFixture;"] && [classHeader containsString:@"+ (Class)initClass;"],@"Lowercase init continuations and class methods do not acquire an instance-init fallback");

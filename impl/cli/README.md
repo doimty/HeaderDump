@@ -427,6 +427,12 @@ runtime classes/categories are skipped and superclass clauses are omitted with
 a reason. Typedef spellings remain valid property/ivar/selector identifiers.
 Keyword selectors such as int: or return remain legal, as do prefixed aggregate
 tags and field labels that are made unique with an index suffix.
+Aggregate values and pointers use explicit C tag spellings such as `struct HD_Point`
+and `union HDUnion_Choice`, including inside arrays and atomic types. The shared
+header forward-declares those tags without adding ordinary typedef aliases, so a
+real ObjC class named HD_Point can still have its own @class/interface and object
+properties. Named and anonymous aggregate identities, layouts and dependency order
+remain distinct; discovering a class later cannot invalidate an earlier declaration.
 Selector validation follows Clang's keyword subset; tokens such as _Atomic and
 __attribute__ cannot become method names or custom getter/setter pieces. Invalid
 methods are omitted with warnings; invalid custom accessors use the property defaults.

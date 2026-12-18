@@ -38,6 +38,8 @@ category 属性被 runtime 合并进主类时，其已有 getter 声明与属性
 
 对象属性的 setter 方法编码通常只剩 `id`，属性本身仍可能保留 `NSString *` 等类型。有效的可写对象属性会声明自己的 setter，导出头避免重复输出类型冲突的独立方法。协议 setter 的 required/optional 状态与属性不同时，保留该方法原来的约束和类/实例范围，参数从属性恢复并记录说明与警告；被省略或只读的属性不影响独立方法保留。
 
+聚合类型使用显式的 `struct HD_…`／`union HDUnion_…` 声明，指针、数组和 atomic 中也使用相同写法；公共头不再为这些 tag 增加同名 typedef。这样可同时保留名为 `HD_…` 的真实 ObjC 类及其对象属性，避免生成器自造的别名与类名冲突。聚合布局和原始类名继续保留。
+
 生成的公共类型头只导入 Objective-C 基础类型，按需导入外部 `NSObject`／`NSProxy` 父类头，避免导出 Foundation 自身时由 umbrella 头提前定义同名类。阅读 SDK 类的导出声明时，请单独导入该组生成文件；与 SDK 中已经定义的同名类一起导入仍会造成接口重定义。
 
 `id *`、`NSObject **` 等指向对象存储的指针，其 ARC ownership 不在 runtime 编码中。导出为显式 `__unsafe_unretained` 并附注释与警告，便于 ARC 下声明和阅读；该限定是回退值，不能据此认定原始源码采用相同的内存管理语义。

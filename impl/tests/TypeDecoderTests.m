@@ -101,10 +101,10 @@ int main(int argc,const char *argv[]) {
         NSString *aggregate=@"{Pair=\"origin\"{Point=dd}\"samples\"[3f]\"flags\"b3\"next\"^{Pair}}";
         HDType *pair=[decoder decode:aggregate.UTF8String];
         NSString *header=decoder.structureHeader;
-        HDCheck([[pair declaration:@"pair"] isEqualToString:@"HD_Pair pair"],@"Named struct declaration");
+        HDCheck([[pair declaration:@"pair"] isEqualToString:@"struct HD_Pair pair"],@"Named struct declaration uses the separate tag namespace");
         NSRange point=[header rangeOfString:@"struct HD_Point {"],outer=[header rangeOfString:@"struct HD_Pair {"];
         HDCheck(point.location!=NSNotFound && outer.location!=NSNotFound && point.location<outer.location,@"Nested value structs are defined before their owner");
-        HDCheck([header containsString:@"HD_Pair *next_3;"],@"Recursive pointers use a forward declaration");
+        HDCheck([header containsString:@"struct HD_Pair *next_3;"],@"Recursive pointers use a forward declaration");
         [decoder decode:"{WideIntegers=tT[2T]}"];
         HDCheck([decoder.structureHeader containsString:@"__int128 field0;"] && [decoder.structureHeader containsString:@"unsigned __int128 field2[2];"],@"128-bit integers keep their scalar width in aggregate fields and arrays");
         [decoder decode:"{ComplexIntegers=jc[2jQ]}"];
@@ -116,27 +116,27 @@ int main(int argc,const char *argv[]) {
         [decoder decode:"{AtomicValue=ii}"];
         header=decoder.structureHeader;
         NSRange atomicValue=[header rangeOfString:@"struct HD_AtomicValue {"],atomicOwner=[header rangeOfString:@"struct HD_AtomicOwner {"];
-        HDCheck(atomicValue.location!=NSNotFound && atomicOwner.location!=NSNotFound && atomicValue.location<atomicOwner.location && [header containsString:@"_Atomic(HD_AtomicValue) field0;"],@"Atomic aggregate requires its complete value layout before its owner");
+        HDCheck(atomicValue.location!=NSNotFound && atomicOwner.location!=NSNotFound && atomicValue.location<atomicOwner.location && [header containsString:@"_Atomic(struct HD_AtomicValue) field0;"],@"Atomic aggregate requires its complete value layout before its owner");
         [decoder decode:"{AtomicPointerOwner=^A{AtomicPointerValue}}"];
         [decoder decode:"{AtomicPointerValue=ii}"];
         header=decoder.structureHeader;
         NSRange atomicPointerValue=[header rangeOfString:@"struct HD_AtomicPointerValue {"],atomicPointerOwner=[header rangeOfString:@"struct HD_AtomicPointerOwner {"];
-        HDCheck(atomicPointerValue.location!=NSNotFound && atomicPointerOwner.location!=NSNotFound && atomicPointerValue.location<atomicPointerOwner.location && [header containsString:@"_Atomic(HD_AtomicPointerValue) *field0;"],@"Pointer to an atomic aggregate still requires a complete atomic value layout");
+        HDCheck(atomicPointerValue.location!=NSNotFound && atomicPointerOwner.location!=NSNotFound && atomicPointerValue.location<atomicPointerOwner.location && [header containsString:@"_Atomic(struct HD_AtomicPointerValue) *field0;"],@"Pointer to an atomic aggregate still requires a complete atomic value layout");
         [decoder decode:"{ArrayPointerOwner=^[2{ArrayPointerValue}]}"];
         [decoder decode:"{ArrayPointerValue=i}"];
         header=decoder.structureHeader;
         NSRange arrayPointerValue=[header rangeOfString:@"struct HD_ArrayPointerValue {"],arrayPointerOwner=[header rangeOfString:@"struct HD_ArrayPointerOwner {"];
-        HDCheck(arrayPointerValue.location!=NSNotFound && arrayPointerOwner.location!=NSNotFound && arrayPointerValue.location<arrayPointerOwner.location && [header containsString:@"HD_ArrayPointerValue (*field0)[2];"],@"Pointer to an array also requires its complete element layout");
+        HDCheck(arrayPointerValue.location!=NSNotFound && arrayPointerOwner.location!=NSNotFound && arrayPointerValue.location<arrayPointerOwner.location && [header containsString:@"struct HD_ArrayPointerValue (*field0)[2];"],@"Pointer to an array also requires its complete element layout");
         [decoder decode:"{AtomicPointerCycle=^A{AtomicPointerCycle}}"];
         HDCheck([decoder.structureHeader containsString:@"void * field0; /* aggregate has a recursive value dependency: HD_AtomicPointerCycle"],@"Atomic pointer cannot conceal an impossible recursive value layout");
         HDType *anonymous=[decoder decode:"{?=i^v}"];
-        HDCheck([anonymous.base hasPrefix:@"HDAnonymous_"],@"Anonymous aggregate name");
+        HDCheck([anonymous.aggregateTag hasPrefix:@"HDAnonymous_"] && [anonymous.base hasPrefix:@"struct HDAnonymous_"],@"Anonymous aggregate uses an explicit struct tag");
         HDCheck([anonymous.base isEqualToString:[decoder decode:"{?=i^v}"].base],@"Anonymous aggregate naming is stable");
         HDType *quotedStructInt=[decoder decode:"{?=\"}\"i}"],*quotedStructDouble=[decoder decode:"{?=\"}\"d}"];
         HDType *quotedUnionInt=[decoder decode:"(?=\")\"i)"],*quotedUnionDouble=[decoder decode:"(?=\")\"d)"];
         HDCheck(![quotedStructInt.base isEqualToString:quotedStructDouble.base] && ![quotedUnionInt.base isEqualToString:quotedUnionDouble.base],@"Quoted closing delimiters cannot truncate anonymous type identity before the field type");
         header=decoder.structureHeader;
-        HDCheck([header containsString:[NSString stringWithFormat:@"struct %@ {\n    int field0;",quotedStructInt.base]] && [header containsString:[NSString stringWithFormat:@"struct %@ {\n    double field0;",quotedStructDouble.base]] && [header containsString:[NSString stringWithFormat:@"union %@ {\n    int field0;",quotedUnionInt.base]] && [header containsString:[NSString stringWithFormat:@"union %@ {\n    double field0;",quotedUnionDouble.base]],@"Distinct anonymous layouts retain their own definitions after quoted-label recovery");
+        HDCheck([header containsString:[NSString stringWithFormat:@"struct %@ {\n    int field0;",quotedStructInt.aggregateTag]] && [header containsString:[NSString stringWithFormat:@"struct %@ {\n    double field0;",quotedStructDouble.aggregateTag]] && [header containsString:[NSString stringWithFormat:@"union %@ {\n    int field0;",quotedUnionInt.aggregateTag]] && [header containsString:[NSString stringWithFormat:@"union %@ {\n    double field0;",quotedUnionDouble.aggregateTag]],@"Distinct anonymous layouts retain their own definitions after quoted-label recovery");
         HDType *quotedOpen=[decoder decode:"{?=\"{\"i}"];
         NSArray<HDType *> *quotedMethod=[decoder decodeMethod:"v@:{?=\"{\"i}i"];
         HDCheck(quotedMethod.count==5 && [quotedOpen.base isEqualToString:quotedMethod[3].base],@"A quoted opening delimiter cannot extend an anonymous parameter's identity into the next parameter");
@@ -156,11 +156,28 @@ int main(int argc,const char *argv[]) {
         [decoder decode:"{ObjectContainers=\"objects\"[2@]\"atomicObject\"A@\"pointer\"^^@\"nested\"[2{ObjectElement=\"value\"@\"count\"i}]\"tail\"i\"last\"@\"NSObject\"}"];
         header=decoder.structureHeader;
         HDCheck([header containsString:@"struct HD_ObjectFields {\n    id object_0;\n    int count_1;\n    id second_2;\n    NSString * named_3;\n    id<NSCopying> qualified_4;\n    id __unsafe_unretained /* ARC ownership unavailable */ *storage_5;\n    long long tail_6;"],@"A plain id or object-storage pointer cannot consume the following field name as a class name");
-        HDCheck([header containsString:@"id objects_0[2];\n    _Atomic(id) atomicObject_1;\n    id __unsafe_unretained /* ARC ownership unavailable */ **pointer_2;\n    HD_ObjectElement nested_3[2];\n    int tail_4;\n    NSObject * last_5;"] && [header containsString:@"struct HD_ObjectElement {\n    id value_0;\n    int count_1;"],@"Array delimiters, atomic/pointer leaves, nested fields and a final named object keep their quote boundaries");
+        HDCheck([header containsString:@"id objects_0[2];\n    _Atomic(id) atomicObject_1;\n    id __unsafe_unretained /* ARC ownership unavailable */ **pointer_2;\n    struct HD_ObjectElement nested_3[2];\n    int tail_4;\n    NSObject * last_5;"] && [header containsString:@"struct HD_ObjectElement {\n    id value_0;\n    int count_1;"],@"Array delimiters, atomic/pointer leaves, nested fields and a final named object keep their quote boundaries");
         HDCheck(![decoder.classes containsObject:@"count"] && ![decoder.classes containsObject:@"pointer"] && ![decoder.classes containsObject:@"tail"] && ![decoder.classes containsObject:@"named"],@"Field labels never leak into object forward declarations");
-        NSString *anonymousRaw=[@"Anonymous_" stringByAppendingString:[anonymous.base substringFromIndex:@"HDAnonymous_".length]];
+        NSString *anonymousRaw=[@"Anonymous_" stringByAppendingString:[anonymous.aggregateTag substringFromIndex:@"HDAnonymous_".length]];
         HDType *anonymousCollision=[decoder decode:[NSString stringWithFormat:@"{%@=d}",anonymousRaw].UTF8String];
         HDCheck(![anonymous.base isEqualToString:anonymousCollision.base],@"A named tag cannot alias an anonymous layout's generated name");
+        // ObjC classes and C tags can share a spelling. A typedef alias for
+        // either aggregate would instead collide with these @class names,
+        // even when the named object is only discovered after its value type.
+        for(HDType *type in @[pair,choice,anonymous]){
+            NSString *name=type.aggregateTag;
+            HDType *object=[decoder decode:[NSString stringWithFormat:@"@\"%@\"",name].UTF8String];
+            HDCheck([decoder.classes containsObject:name] && [[object declaration:@"object"] isEqualToString:[name stringByAppendingString:@" * object"]],@"A same-spelled class remains an ObjC object while the existing aggregate keeps its tag namespace");
+        }
+        [decoder decode:"@\"HD_ClassBeforeTag\""];
+        HDType *lateTag=[decoder decode:"{ClassBeforeTag=i}"];
+        HDCheck([[lateTag declaration:@"value"] isEqualToString:@"struct HD_ClassBeforeTag value"],@"Discovering the ObjC class first also leaves a declarable aggregate value");
+        [decoder decode:"{TagClassOwner=^{Pair}[2{ClassBeforeTag}]A{Pair}(Choice)@\"HD_Pair\"}"];
+        header=decoder.structureHeader;
+        HDCheck([header containsString:@"@class HD_Pair;\n"] && [header containsString:@"struct HD_Pair;\n"] && ![header containsString:@"typedef struct HD_Pair "],@"Shared types keep both class and struct forward declarations without a conflicting typedef");
+        HDCheck([header containsString:@"@class HDUnion_Choice;\n"] && [header containsString:@"union HDUnion_Choice;\n"] && ![header containsString:@"typedef union HDUnion_Choice "],@"Same-spelled union and ObjC class also retain separate declarations");
+        HDCheck([header containsString:@"struct HD_TagClassOwner {\n    struct HD_Pair *field0;\n    struct HD_ClassBeforeTag field1[2];\n    _Atomic(struct HD_Pair) field2;\n    union HDUnion_Choice field3;\n    HD_Pair * field4;"],@"Nested pointer, array, atomic and union values use explicit tag kinds while the same-spelled object field remains a class");
+        HDCheck([decoder.structureHeader isEqualToString:header],@"Repeated type snapshots preserve tag and class identities");
         [decoder decode:"@\"NSObject<NSCopying><NSSecureCoding>\""];
         HDCheck([decoder.classes containsObject:@"NSObject"] && [decoder.protocols containsObject:@"NSSecureCoding"],@"Object and protocol references");
         HDType *keywordObject=[decoder decode:"@\"int<return><NSCopying>\""];
@@ -207,7 +224,7 @@ int main(int argc,const char *argv[]) {
         header=decoder.structureHeader;
         HDCheck([header containsString:@"void * self_0; /* aggregate has a recursive value dependency"],@"Recursive value layout is annotated rather than emitted illegally");
         HDCheck([header containsString:@"void * value_0; /* opaque aggregate has no complete layout"],@"Opaque value field is annotated");
-        HDCheck([header containsString:@"HD_Pair *next_3;"],@"Pointer recursion retains its original declaration");
+        HDCheck([header containsString:@"struct HD_Pair *next_3;"],@"Pointer recursion retains its original declaration");
 
         // These used to emit unterminated/invalid arrays or fabricated pointer layers.
         for(NSString *encoding in @[@"",@"^",@"^b3",@"r",@"[3i",@"[0i]",@"[i]",@"[999999999999999999999999999999i]",@"[4v]",@"[4rv]",@"[4b3]",@"{Broken=i",@"b",@"b999999999999999999999999999",@"A",@"Av",@"A[3i]",@"AAi",@"Ari",@"!"]){
@@ -226,13 +243,13 @@ int main(int argc,const char *argv[]) {
         HDType *opaqueArray=[decoder decode:"[2{Missing}]"];
         HDCheck([[opaqueArray declaration:@"opaqueArray"] isEqualToString:@"void * /* opaque aggregate HD_Missing */ opaqueArray"],@"Array of opaque values cannot claim an unknown element size");
         HDType *opaquePointer=[decoder decode:"^{Missing}"];
-        HDCheck([[opaquePointer declaration:@"opaquePointer"] isEqualToString:@"HD_Missing *opaquePointer"],@"Pointer to an opaque aggregate remains representable");
+        HDCheck([[opaquePointer declaration:@"opaquePointer"] isEqualToString:@"struct HD_Missing *opaquePointer"],@"Pointer to an opaque aggregate remains representable");
         HDType *opaqueAtomicPointer=[decoder decode:"^A{Missing}"];
         HDCheck([[opaqueAtomicPointer declaration:@"opaqueAtomicPointer"] isEqualToString:@"void * /* opaque aggregate HD_Missing */ opaqueAtomicPointer"],@"Pointer to an atomic opaque aggregate cannot construct an incomplete atomic value type");
         HDType *atomicOpaquePointer=[decoder decode:"A^{Missing}"];
-        HDCheck([[atomicOpaquePointer declaration:@"atomicOpaquePointer"] isEqualToString:@"_Atomic(HD_Missing *) atomicOpaquePointer"],@"Atomic pointer to an opaque aggregate only needs the ordinary pointer's forward declaration");
+        HDCheck([[atomicOpaquePointer declaration:@"atomicOpaquePointer"] isEqualToString:@"_Atomic(struct HD_Missing *) atomicOpaquePointer"],@"Atomic pointer to an opaque aggregate only needs the ordinary pointer's forward declaration");
         [decoder decode:"{Known=i}"];
-        HDCheck([[[decoder decode:"{Known}"] declaration:@"knownValue"] isEqualToString:@"HD_Known knownValue"],@"Previously discovered complete layout can be used by value");
+        HDCheck([[[decoder decode:"{Known}"] declaration:@"knownValue"] isEqualToString:@"struct HD_Known knownValue"],@"Previously discovered complete layout can be used by value");
         [decoder decode:"{QualifiedVoid=\"item\"rv}"];
         HDCheck([decoder.structureHeader containsString:@"void * /* invalid void field */ item_0;"],@"Qualified void aggregate fields cannot become invalid by-value declarations");
         for(NSString *encoding in @[@"jv",@"j@",@"j^i",@"jAi",@"jB"]){

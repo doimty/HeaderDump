@@ -17,6 +17,9 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 随后补共享缓存路径选择：按原顺序非阻塞只读打开并以fstat确认普通文件，拒绝目录/特殊文件/
 不可读路径/悬空链接，保留有效兼容链接与规范路径；无候选仍66。原inspector入口新增五位置
 隔离、目录/FIFO/链接及优先级边界，纯路径fixture不代表有效缓存格式，未编译执行。
+继续修复公共聚合typedef与真实ObjC类同名：统一用显式struct/union tag声明和引用，保留完整类名、
+布局、指针/数组/atomic及依赖顺序。原decoder新增双向发现顺序/匿名边界，generator加入真实同名
+类和对象属性，两类头沿原独立clang gate；本机仅静态核验，仍待Mac编译与设备样本。
 前批逐模块推送`31fda64`与`c7d85b4`。前者修复协议对象setter的
 独立requirement：required属性与optional setter不再因跨段去重丢失方法约束，参数从已接受
 属性恢复并诊断；默认/自定义×类/实例四组真实元数据与重复/反向作用域检查沿原generator/
@@ -76,6 +79,7 @@ PROT_EXEC映射EPERM；`b16e4d3`的CS_DEBUGGED获取/重试同样未经新构建
 | 头文件语义 | Mac CI production generator fixture + 类/协议/category/ivar/property/method/type decoder，含 combine:: 空标签、动态注册异常签名/缺失属性类型/非法 accessor/重复 T/G/S keys、category/协议重复属性与同名类/实例属性、协议重复方法/required 优先与同名 +/- selector、关键字声明名与合法 int:/return selector、对象存储指针 ARC ownership 回退、Class 返回的 init-family none 回退 | Mac 样本生成头文件 clang 检查通过；与设备元数据/参考输出核对 required/optional、setter/getter、struct/block/pointer/bitfield、空参数标签、重复属性保留首项并警告且类/实例分别计名、重复 T 与 runtime 首项查找一致且非法首项保留注释回退、重复 accessor 保留首个合法项/先非法后合法可恢复并准确诊断、协议方法每范围一声明/required 优先/optional-only 保留，非法名称及不可恢复的 ownership/method family 回退携带具体 warnings，重复诊断不耗尽独立 warning 名额 | 用例已写，待 CI/设备样本 |
 | 防御性解析/Swift 跳过/非法编码 | Mac 主机 `impl/tests/check-type-decoder.sh`，含函数指针/双指针/const 数组指针、struct/union/匿名名称碰撞、零宽 b0 位域对齐屏障、t/T 128 位整数、C11 atomic 值/依赖、j 整数复数、非法方法数组返回/void 参数、qualified void 值/属性、真实 callback ivar/方法 | 正常/畸形/深度/超长回归、指针层级/聚合身份与生成 fixture clang 检查通过，设备不崩溃 | 后续记录已越过 decoder/头检查，完整日志与最新代码对应待归档 |
 | 类名与生成公共头类型名冲突 | HDClassIdentifier共用于decoder命名对象、runtime类清单、父类及外部category；原decoder与generator真实动态类元数据，沿独立generated.h/子类头clang gate | id/Class/SEL/IMP/BOOL/objc_objectptr_t/NSZone及已知公共头宏不成为冲突@class；对象回退id并保留合法协议，冲突类/category跳过且保留原名与原因，子类省略冲突继承且仍产出方法；普通类/typedef同名属性与selector校验不受影响 | Apple objc.h与Clang不同种声明重定义依据、调用链/fixture与脚本静态核验，未编译执行，待CI/设备 |
+| 聚合tag与真实ObjC类同名 | decoder统一显式struct/union引用、公共头仅tag前置声明；原decoder/generator/standalone clang入口 | 先聚合后同名类、先类后聚合均保留两者；普通/匿名/union、嵌套指针/数组/atomic/按值签名和依赖顺序可编译，真实HD_HDGeneratorPoint与HDUnion_HDGeneratorObjectUnion类头/对象属性仍产出且manifest唯一；无普通聚合typedef重定义，NSZone兼容保持 | 固定LLVM名称查找源码/类型模型/真实fixture/clang接线静态核验，未编译执行，待CI/设备 |
 | 公共头宏名在成员与selector位置展开 | HDDeclarationIdentifier排除七个已核对的objc.h/stdbool.h宏，selector沿相同过滤；原decoder协议限定/安全字段后缀与generator动态ivar/property/方法/第二selector/accessor元数据，沿原两类clang gates | bool/true/false/YES/NO/nil/Nil不进入未转义声明及任一selector关键字，省略保留原名/原因；宏getter/setter退回默认accessor，合法BOOL ivar/SEL属性/NSZone方法和HD_YES/NO_0等改名字段仍声明；不靠#undef改变客户代码宏环境 | Apple objc4-818.2头文件文本/生产调用链/fixture与脚本静态复核，未编译执行，待CI/设备 |
 | Clang ownership/Darwin nullability宏名 | 同一HDDeclarationIdentifier再排除7个已核对的编译器宏；沿原decoder和generator真实动态元数据/原clang gates | __strong/__weak/__autoreleasing/__unsafe_unretained与__nonnull/__nullable/__null_unspecified不能成为类/协议/成员/selector名，前置声明和协议限定不含冲突，宏accessor回默认；HD___strong与__weak_0等安全改名仍保留，普通ownership类型输出不受影响 | LLVM llvmorg-19.1.7 InitPreprocessor.cpp宏定义及原fixture增量静态核验，未编译执行，待CI/设备 |
 | readonly 与 setter 冲突元数据 | 原 Mac generator fixture 动态注册 R/S 两种顺序，包含 @dynamic | 生成头 clang 检查通过；只读属性的冲突 setter 留在注释和具体 warning，属性选项中不保留冲突且 @dynamic 注释不丢失 | 用例已写，待 CI |

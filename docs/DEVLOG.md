@@ -1,4 +1,10 @@
 # DEVLOG
+## 模块：聚合类型使用独立C tag名称空间（2026-12-18 CST）
+- 从干净同步8e9e95e继续，deploy key fetch后feature0/0。审阅公共头确认decoder原为每个聚合输出typedef struct HD_Point HD_Point；真实ObjC类也可名HD_Point，@class/接口与该别名在普通名称空间中冲突，聚合prefix无法排除这种合法类名。只读核对固定LLVM llvmorg-19.1.7 SemaDeclObjC的LookupOrdinaryName/err_redefinition_different_kind、SemaDecl的LookupTagName及SemaLookup在非C++时的IDNS_Tag，未调用编译器。
+- 所有聚合的HDType.base改用显式struct/union+原tag，公共头只前置声明tag，不再生成普通聚合typedef。普通/匿名/union、指针/数组/atomic及按值方法共享同一声明树；既有aggregateTag身份/完整布局/依赖拓扑/递归与opaque回退保持，NSZone指针仍使用已知SDK兼容分支。显式tag从解码开始确定，因此先拼出聚合声明后才发现同名类也不会失效；保留实际类名和对象属性，不用省略目标类型绕过冲突。输出头格式变化已同步中文README与CLI文档。
+- 原TypeDecoderTests新增先聚合后同名对象（命名struct/union/匿名）、先对象后聚合、嵌套指针/数组/atomic/union与对象字段、重复公共头快照断言；原generator编译源码增加真实HD_HDGeneratorPoint/HDUnion_HDGeneratorObjectUnion类及@dynamic对象属性，要求类头/manifest/共享头两套名称空间和原按值方法全部保留。两类头追加到原standalone clang命令，普通/Foundation预导入主fixture gate继续。既有聚合预期改为显式tag，匿名身份断言使用aggregateTag，不改变实际源编码/字段布局或新增编译程序。
+- 全量静态suite通过：5Python AST、4shell/postinst+wrapper、10Python heredoc、4plist/entitlements、workflow6脚本/工具链/两分支/3产物、82双语键/95lookup、UIKit/字体、8Markdown/链接、十类Mac入口/HDInjection syntax gate、四份生产抽取逐字比对、38份ObjC/C括号与diff；另核对生产类型构造/前置声明、NSZone、两种发现顺序/匿名tag、真实类与属性接线及固定LLVM lookup规则。未编译或执行原生/UI/设备代码，新增头检查与设备元数据仍待对应CI/deb/报告，不重触发已有成功构建、不合main，goal active。
+
 ## 模块：静态共享缓存候选跳过目录与特殊文件（2026-12-18 CST）
 - 换机续接后核对feat/v0.1/cac1ddb干净，deploy key fetch后feature与origin一致0/0，main仍9e51db2。继续原实现，发现HDSharedCachePath仅fileExistsAtPath，排前目录/FIFO/其他特殊文件会遮住后续可用缓存，FIFO还可能在下游打开时阻塞。
 - 保留五个系统/Cryptex候选及顺序，逐项O_RDONLY|O_CLOEXEC|O_NONBLOCK打开、fstat确认普通文件、close后返回规范路径；不可打开/非普通文件继续找，指向普通文件的兼容链接仍可用。无可用候选保持ERR/66并说明需要可读普通文件。仅检查当前CLI凭据下的打开与文件类型，不证明缓存格式、文件后续不变或mobile helper拥有同样权限，ipsw仍负责实际读取/解析。
