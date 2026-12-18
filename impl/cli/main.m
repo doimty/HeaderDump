@@ -118,7 +118,7 @@ static NSError *HDInjectedMissingCompletion(NSDictionary *job,NSString *path,NSE
     // absent result. Keep parse, permissions and other I/O diagnostics intact.
     struct stat st;
     if(lstat(path.fileSystemRepresentation,&st)==0 || errno!=ENOENT)return fallback;
-    return HDError(70,[NSString stringWithFormat:@"%@ exited without a runtime completion record; the injected dump did not run or the app crashed during launch. Check the device crash log and confirm that the CLI and runtime come from the same deb.",job[@"executable"].lastPathComponent?:@"Application"]);
+    return HDError(70,[NSString stringWithFormat:@"%@ exited without a runtime completion record; the injected dump did not run or the app crashed during launch. Check the device crash log and confirm that the CLI and runtime come from the same deb.",((NSString *)job[@"executable"]).lastPathComponent?:@"Application"]);
 }
 static BOOL HDInjectedResults(NSDictionary *job,NSMutableArray *results,NSError **error) {
     NSString *session=HDHostPath(job[@"session"]);
