@@ -91,7 +91,8 @@ int main(void){
     @autoreleasepool {
         // Raw statuses supplied by the host boundary must represent the Darwin
         // wait states that exercise the production WIF* decisions.
-        Check(WIFEXITED(0) && WIFEXITED(1<<8) && WIFSIGNALED(SIGTERM) && WIFSTOPPED((SIGSTOP<<8)|0x7f),@"Host wait status fixtures represent exit, signal and stop");
+        int hdExit0=0,hdExit1=1<<8,hdSignal=SIGTERM,hdStop=(SIGSTOP<<8)|0x7f;
+        Check(WIFEXITED(hdExit0) && WIFEXITED(hdExit1) && WIFSIGNALED(hdSignal) && WIFSTOPPED(hdStop),@"Host wait status fixtures represent exit, signal and stop");
         for(scenario=AlreadyDebugged;scenario<=PermissionDenied;scenario++){
             fixtureClock=10;interrupted=scenario==CancelledInitially;
             statusCalls=forkCalls=waitCalls=killCalls=sleepCalls=0;errno=0;
