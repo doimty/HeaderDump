@@ -435,6 +435,15 @@ static BOOL HDFrontBoardOutputSettled(pid_t pid,BOOL marker,double now,double *s
     if(!*settledAt)*settledAt=now;
     return now-*settledAt>=1;
 }
+// -1 stops waiting (cancelled/expired), 0 waits again, 1 permits collection.
+static int HDFrontBoardWaitStep(pid_t *pid,BOOL marker,double deadline,double *settledAt){
+    BOOL settled=HDFrontBoardOutputSettled(*pid,marker,HDClock(),settledAt);
+    // A completed exit observation relinquishes the old PID even when the
+    // observation itself crossed the deadline. Never kill that stale identity.
+    if(settled)*pid=0;
+    if(HDInterrupted() || HDClock()>=deadline)return -1;
+    return settled?1:0;
+}
 static BOOL HDRunFrontBoardJob(NSString *bundleID,NSDictionary *job,NSString *runtime,NSString *json,NSError **error){
     int lock=HDLockFrontBoard(error);if(lock<0)return NO;
     pid_t pid=0;BOOL ok=NO;
@@ -457,9 +466,11 @@ static BOOL HDRunFrontBoardJob(NSString *bundleID,NSDictionary *job,NSString *ru
                 NSString *terminal=[base stringByAppendingPathComponent:@"session/.terminal"];
                 marker=([NSFileManager.defaultManager fileExistsAtPath:[terminal stringByAppendingPathComponent:@"complete.json"]] && [NSFileManager.defaultManager fileExistsAtPath:[terminal stringByAppendingPathComponent:@"checked.json"]]) || [NSFileManager.defaultManager fileExistsAtPath:[terminal stringByAppendingPathComponent:@"timeout.json"]];
             }
-            double now=HDClock();
-            if(HDFrontBoardOutputSettled(pid,marker,now,&exitedAt)){finished=YES;pid=0;break;}
-            if(now>=end)break;
+            // Container reads, the PID probe and scheduling all consume this
+            // same 60 s window. Do not accept a late stable completion first.
+            int state=HDFrontBoardWaitStep(&pid,marker,end,&exitedAt);
+            if(state<0)break;
+            if(state>0){finished=YES;break;}
             struct timespec delay={.tv_sec=0,.tv_nsec=50000000};nanosleep(&delay,NULL);
         }
         if(pid>0){kill(pid,SIGKILL);pid=0;}

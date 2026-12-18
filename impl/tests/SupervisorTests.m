@@ -44,15 +44,24 @@ int HDTestClockGettime(clockid_t clock,struct timespec *time){
 static BOOL frontBoardAlive;
 static int frontBoardProbeError;
 static NSUInteger frontBoardProbes;
+static double frontBoardClock,frontBoardProbeClock;
+static BOOL frontBoardInterrupted;
+static double HDCompletionClock(void){return frontBoardClock;}
+static BOOL HDCompletionInterrupted(void){return frontBoardInterrupted;}
 static int HDCompletionProbe(pid_t pid,int signal){
     Check(pid==4242 && signal==0,@"Completion readiness only probes the observed PID; no process is signalled");frontBoardProbes++;
+    if(frontBoardProbeClock)frontBoardClock=frontBoardProbeClock;
     if(frontBoardAlive)return 0;
     errno=frontBoardProbeError;return -1;
 }
 // The exact production decision is compiled here as well as in HDumpProcess.m.
 // Only process liveness is controlled; times are explicit deterministic inputs.
 #define kill HDCompletionProbe
+#define HDClock HDCompletionClock
+#define HDInterrupted HDCompletionInterrupted
 #include "HDFrontBoardCompletion.inc"
+#undef HDInterrupted
+#undef HDClock
 #undef kill
 static void FrontBoardCompletion(void){
     double settled=0;frontBoardProbes=0;frontBoardAlive=YES;frontBoardProbeError=ESRCH;
@@ -76,6 +85,29 @@ static void FrontBoardCompletion(void){
     Check(!HDFrontBoardOutputSettled(0,NO,121.5,&settled) && settled==0,@"A withdrawn marker resets the unavailable-PID grace");
     Check(!HDFrontBoardOutputSettled(0,YES,122,&settled) && !HDFrontBoardOutputSettled(0,YES,122.999,&settled) && HDFrontBoardOutputSettled(0,YES,123,&settled),@"A replacement marker needs its own complete grace before collection");
     Check(frontBoardProbes==probes,@"Missing-PID fallback never sends a process-group probe to PID zero");
+}
+static void FrontBoardWaitDeadline(void){
+    frontBoardAlive=NO;frontBoardProbeError=ESRCH;
+    for(unsigned hasPID=0;hasPID<2;hasPID++)for(unsigned boundary=0;boundary<3;boundary++){
+        pid_t pid=hasPID?4242:0;double settled=158;
+        frontBoardClock=boundary==0?159.999:boundary==1?160:161;
+        frontBoardProbeClock=0;frontBoardInterrupted=NO;
+        int state=HDFrontBoardWaitStep(&pid,YES,160,&settled);
+        Check(state==(boundary==0?1:-1) && pid==0,@"Only a stable exit/marker observed before the original deadline permits collection");
+    }
+    // A PID probe can itself consume the remaining time. Check the production
+    // clock again after the real readiness decision, and drop the exited PID.
+    for(unsigned cancelled=0;cancelled<2;cancelled++){
+        pid_t pid=4242;double settled=158;
+        frontBoardClock=159;frontBoardProbeClock=cancelled?159.5:160;frontBoardInterrupted=cancelled;
+        Check(HDFrontBoardWaitStep(&pid,YES,160,&settled)==-1 && pid==0,@"A slow exit probe or simultaneous cancellation rejects completion without retaining a stale PID");
+    }
+    frontBoardProbeClock=0;frontBoardInterrupted=NO;frontBoardClock=159;
+    pid_t pid=4242;double settled=0;
+    Check(HDFrontBoardWaitStep(&pid,NO,160,&settled)==0 && pid==4242 && settled==159,@"A timely first exit observation keeps the existing one-second collection grace");
+    frontBoardAlive=YES;settled=158;frontBoardClock=160;
+    Check(HDFrontBoardWaitStep(&pid,YES,160,&settled)==-1 && pid==4242 && settled==0,@"Expiry keeps a known-live target available for the caller's existing termination path");
+    frontBoardAlive=NO;
 }
 static const char *const cancelledSpawnPath="/fixture/HeaderDumpCancelled.app/HeaderDumpCancelled";
 static pid_t cancelledSpawnPID;
@@ -598,6 +630,7 @@ int main(int argc,const char *argv[]){
         struct sigaction childDisposition={0};
         Check(sigaction(SIGCHLD,NULL,&childDisposition)==0 && childDisposition.sa_handler==SIG_DFL && !(childDisposition.sa_flags&SA_NOCLDWAIT),@"Cleanup setup restores waitable children after inherited SIGCHLD ignore");
         FrontBoardCompletion();
+        FrontBoardWaitDeadline();
         Run(Valid,0,@"Finalize then exit");Run(Missing,71,@"Zero exit without finalization");
         Run(Duplicate,77,@"Repeated finalization");Run(BadDigest,77,@"Nonzero finalization digest");
         Run(Premature,77,@"Pending injection jobs");Run(Truncated,71,@"Truncated request");

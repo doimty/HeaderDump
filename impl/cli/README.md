@@ -169,6 +169,13 @@ Normal confirmed completion sends no further kill to the old PID. Cancellation
 and the 60-second export deadline still terminate a known-live target. The mobile
 worker validates terminal status before summary/done; runtime and collection
 timing still require device validation.
+The FrontBoard collection wait checks its original 60-second deadline after
+container reads and the PID/marker readiness decision. A stable completion at or
+past the deadline cannot become success. An observed exited PID is relinquished
+even on that failure path; a known-live target remains available for termination.
+The Mac supervisor fixture extracts this exact wait step, covering timely/exact/
+late observations with and without a PID, a slow exit probe, cancellation and the
+existing collection grace; it does not call FrontBoard or signal a real target.
 A separate Mac fixture drives this production launcher with a fake FBSSystemService:
 success, NSError, submission/PID exceptions and cancellation check PID handoff and
 Mach send-right release through both selectors. Valid/null/missing port APIs and

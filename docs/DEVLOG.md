@@ -1,4 +1,9 @@
 # DEVLOG
+## 模块：FrontBoard完成观察后的60秒期限（2026-12-18 CST）
+- 从干净同步484331f接续，deploy key fetch无远端新增。审阅现有FrontBoard loop确认它先接受HDFrontBoardOutputSettled，再比较now>=end；容器读取或PID probe消耗剩余时间时，跨期稳定结果仍可结束为成功，独立于FBS提交20秒与worker IPC100秒guard。
+- 抽出小型HDFrontBoardWaitStep供原loop调用，在容器读取、PID/marker就绪判断之后复查同一60秒deadline与取消。判断稳定退出后先清零旧PID，再决定是否超时，避免迟到失败向已退出身份发信号；存活目标继续由既有kill/finally清理，无PID终态fallback和一秒稳定grace保持。没有延长窗口或把私有/内核调用称为可中断。
+- 原Mac supervisor fixture的生产片段抽取自然包含此wait step，仅在include范围替换HDClock/HDInterrupted与已有kill probe；10类边界覆盖有/无PID的及时/恰好/过期、probe自身跨期/同时取消、首次观察grace、过期仍存活PID。检查-1/0/1状态与PID所有权，不发真实信号/不启动FrontBoard。仅shell/Python AST/抽取逐字比对/生产调用顺序/宏范围与diff静态检查，新增原生用例未编译执行；CLI/验收表同步，待对应deb/两报告与原机，goal active，不重触发旧成功构建、不合main。
+
 ## 接续检查点（2026-12-18 CST，feat/v0.1）
 - 从干净b08bfd7恢复，deploy key fetch后ff-only接入远端b16e4d3（旧b0351e3设备日志/解密权限初稿），保留原提交。本轮逐模块非force推送8f10b38（无terminal时可达缺记录诊断、链接与timeout分类）、5552357（移除iOS缺失ptrace头、权限准备两秒/取消/私有child收尾与errno）、cbf171f（输出worker实际收割后复查当前metadata/finalization期限）。记录前feature远端精确为cbf171ff07501fa228a30f723a69cdd9f7de4f17，main仍9e51db2未合。
 - /tmp/headerdump-static-audit.py已按需重建并通过：5Python AST、4shell/postinst+内嵌wrapper、10Python heredoc、4plist、workflow6脚本/指定机型Xcode16.4/两分支/3产物、81双语键/92lookup、UIKit/字体、8Markdown/链接、十类native程序入口与HDInjection语法gate、括号与b16e4d3..HEAD diff。四份CI生产文本抽取实际执行并逐字比对。新增11缺记录状态/19权限边界/4supervisor迟到收割场景仅源码与接线静态检查，未编译或运行原生/UI/设备程序；README同步十类回归范围。
