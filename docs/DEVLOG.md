@@ -1,4 +1,10 @@
 # DEVLOG
+## 模块：Clang上下文宏名的声明过滤（2026-12-18 CST）
+- 从干净d90cc2a恢复，deploy key fetch确认feat/v0.1本地/远端0/0，main仍9e51db2，未切分支或丢弃内容。公开当前SHA的check-runs/Actions均0，status pending但statuses空，无可确认的live构建handle/终态；未重触发已有成功构建。已完整重读SPEC/MATERIALS并接续现有实现。
+- 审计确认HDDeclarationIdentifier已排除ownership和objc.h宏，但仍接受__LINE__/__FILE__等上下文宏，动态注册的同名类/ivar/property/selector输出后会被预处理器展开成数字或字符串，形成非法声明。只读核对固定LLVM llvmorg-19.1.7 clang/lib/Lex/PPMacroExpansion.cpp的RegisterBuiltinMacros；在原精确名称集加11个object-like上下文宏（包含条件__MODULE__），共用现有类/协议/成员/selector分类，不使用#undef、不按双下划线一概过滤，不宣称穷举所有编译器/客户端宏。
+- 原TypeDecoderTests增加11名对象回退/协议限定拒绝与前置声明检查、前缀tag/字段编号及相似普通名保留；原HeaderGeneratorTests在PreambleNames中真实动态注册同名类及ivar/property/方法/第二selector，另补__LINE__/__COUNTER__自定义getter/setter恢复。生产仍读取真实runtime表，类别归属沿原dladdr边界；skipped/warnings保留原名与原因，原独立generated.h/子类头clang gate沿用，无新编译入口或目标初始化。
+- 本机仅做静态检查：同范围全套suite及11名固定上游注册/生产白名单边界/两fixture接线专项核对；未构建、编译或执行原生/Swift/UI/设备代码。README/CLI说明与VALIDATION同步范围，新增回归仍待对应Mac CI、deb/两报告和原机验证，旧包日志不代表当前修复复验；不合main，goal active。
+
 ## 接续检查点（2026-12-18 CST，换机后扩展分类）
 - 换机恢复先核对a12c2e9干净且fetch后feature0/0；保留225ed20/84469ae/ec864dd前序修复。新增单模块f544d21（直接父bundle大小写不敏感扩展分类、supervisor/worker共用及六组拒绝IPC回归）已deploy key非force推送。记录前本地/origin feature同为f544d21d29998bc22bddab5e309eb47d29a5df75、工作树干净，main仍9e51db2，未合并；独立UI分支未触碰。
 - /tmp静态脚本已重建并通过同范围全套与扩展分类专项复核；新增用例沿原supervisor入口，未编译执行，不把六组IPC接线视为真机扩展成功。后续只读复核固定LLVM19.1.7的SemaType/SemaDeclObjC/InitPreprocessor以及当前decoder/输出/UI，未对未证实的instancetype/atomic组合增加推测回退；没有其他未提交代码。

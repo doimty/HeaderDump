@@ -348,7 +348,8 @@ static void HDInvalidArgument(id object,SEL selector,void *value){(void)object;(
 static void HDLongCategory(id object,SEL selector){(void)object;(void)selector;}
 static int HDPreambleValue(void *object,SEL selector){(void)object;(void)selector;return 1;}
 static void CheckPreambleClassNames(NSString *root){
-    NSArray<NSString *> *names=@[@"id",@"Class",@"SEL",@"IMP",@"BOOL",@"objc_objectptr_t",@"NSZone"];
+    NSArray<NSString *> *contextMacros=@[@"__LINE__",@"__FILE__",@"__DATE__",@"__TIME__",@"__COUNTER__",@"__FLT_EVAL_METHOD__",@"__BASE_FILE__",@"__INCLUDE_LEVEL__",@"__TIMESTAMP__",@"__FILE_NAME__",@"__MODULE__"];
+    NSArray<NSString *> *names=[@[@"id",@"Class",@"SEL",@"IMP",@"BOOL",@"objc_objectptr_t",@"NSZone"] arrayByAddingObjectsFromArray:contextMacros];
     for(NSString *name in names){
         Class __unsafe_unretained cls=objc_lookUpClass(name.UTF8String);
         if(!cls){
@@ -361,7 +362,7 @@ static void CheckPreambleClassNames(NSString *root){
     Class __unsafe_unretained child=objc_allocateClassPair(objc_lookUpClass("BOOL"),"HDGeneratorPreambleChild",0);
     Check(child!=Nil,@"Allocate a child whose real superclass name conflicts with BOOL");if(!child)return;
     Check(class_addMethod(child,sel_registerName("hd_childPreambleValue"),(IMP)HDPreambleValue,"i@:"),@"Register ordinary child metadata beneath a conflicting superclass");
-    NSArray<NSString *> *macros=@[@"bool",@"true",@"false",@"YES",@"NO",@"nil",@"Nil",@"__strong",@"__weak",@"__autoreleasing",@"__unsafe_unretained",@"__nonnull",@"__nullable",@"__null_unspecified"];
+    NSArray<NSString *> *macros=[@[@"bool",@"true",@"false",@"YES",@"NO",@"nil",@"Nil",@"__strong",@"__weak",@"__autoreleasing",@"__unsafe_unretained",@"__nonnull",@"__nullable",@"__null_unspecified"] arrayByAddingObjectsFromArray:contextMacros];
     objc_property_attribute_t scalarProperty[]={{"T","i"},{"N",""}};
     for(NSString *name in macros){
         Check(class_addIvar(child,name.UTF8String,sizeof(int),2,"i"),@"Register a real ivar whose unsuffixed spelling would expand as a preamble macro");
@@ -373,6 +374,8 @@ static void CheckPreambleClassNames(NSString *root){
     Check(class_addProperty(child,"hd_macroAccessors",macroAccessors,4),@"Register macro getter/setter metadata for default-accessor recovery");
     objc_property_attribute_t ownershipAccessors[]={{"T","i"},{"N",""},{"G","__strong"},{"S","__weak:"}};
     Check(class_addProperty(child,"hd_ownershipAccessors",ownershipAccessors,4),@"Register ownership-macro accessors without invoking them");
+    objc_property_attribute_t contextAccessors[]={{"T","i"},{"N",""},{"G","__LINE__"},{"S","__COUNTER__:"}};
+    Check(class_addProperty(child,"hd_contextAccessors",contextAccessors,4),@"Register context-macro accessors as literal metadata without expanding or invoking them");
     Check(class_addIvar(child,"BOOL",sizeof(int),2,"i") && class_addProperty(child,"SEL",scalarProperty,2) && class_addMethod(child,sel_registerName("NSZone"),(IMP)HDPreambleValue,"i@:"),@"Typedef spellings remain legal ivar/property/selector identifiers");
     objc_registerClassPair(child);
     preambleCategoryMethod=(const void *)(IMP)HDPreambleValue;
@@ -392,6 +395,7 @@ static void CheckPreambleClassNames(NSString *root){
     }
     Check([header containsString:@"@property (nonatomic, readwrite, assign) int hd_macroAccessors;"] && ![header containsString:@"getter=YES"] && ![header containsString:@"setter=NO:"] && [warnings containsString:@"Property hd_macroAccessors has an invalid getter"] && [warnings containsString:@"Property hd_macroAccessors has an invalid setter"],@"Macro accessor attributes fall back to the ordinary property accessors with a diagnostic");
     Check([header containsString:@"@property (nonatomic, readwrite, assign) int hd_ownershipAccessors;"] && ![header containsString:@"getter=__strong"] && ![header containsString:@"setter=__weak:"] && [warnings containsString:@"Property hd_ownershipAccessors has an invalid getter"] && [warnings containsString:@"Property hd_ownershipAccessors has an invalid setter"],@"Compiler ownership macros cannot expand inside generated custom accessor attributes");
+    Check([header containsString:@"@property (nonatomic, readwrite, assign) int hd_contextAccessors;"] && ![header containsString:@"getter=__LINE__"] && ![header containsString:@"setter=__COUNTER__:"] && [warnings containsString:@"Property hd_contextAccessors has an invalid getter"] && [warnings containsString:@"Property hd_contextAccessors has an invalid setter"],@"Compiler context macros cannot expand inside generated custom accessor attributes");
     Check([header containsString:@"    int BOOL;"] && PropertyCount(header,@"SEL")==1 && [header containsString:@"- (int)NSZone;"],@"Class-only typedef restrictions never erase legal member/selector spellings");
     Check([[summary[@"warnings"] componentsJoinedByString:@"\n"] containsString:@"conflicts with a generated preamble name"],@"Skipped preamble class names carry a concrete warning");
 }

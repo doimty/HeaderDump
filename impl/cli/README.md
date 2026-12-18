@@ -392,6 +392,13 @@ omitted with warnings, and macro-named custom accessors use the ordinary accesso
 fallback. Typedef spellings such as BOOL/SEL/NSZone remain legal member names;
 their restriction applies only where a class declaration would conflict. Prefixed
 aggregate tags and suffixed field labels can retain the original macro spelling.
+The same exact-name filter covers Clang's object-like context macros __LINE__,
+__FILE__, __DATE__, __TIME__, __COUNTER__, __FLT_EVAL_METHOD__, __BASE_FILE__,
+__INCLUDE_LEVEL__, __TIMESTAMP__, __FILE_NAME__ and the module-dependent __MODULE__.
+They expand without parentheses even in a member or selector position. Named
+object types use id while retaining valid protocols; similar ordinary names
+with additional prefix/suffix characters remain available. This is a known-name
+filter, not a complete inventory of macros a client may define before importing.
 Merged category properties and runtime-added protocol properties can contain
 duplicate names. Each instance/class scope keeps the first runtime entry (matching
 class_getProperty lookup order) and reports omitted duplicates, so they cannot

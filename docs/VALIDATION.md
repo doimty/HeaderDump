@@ -9,7 +9,9 @@ host-checks.txt 与最新代码的设备/UI 验收仍需归档；功能闭环未
 遵守 SPEC 的本机限制：不在此 Linux 环境构建、不运行设备代码。Codemagic 构建由
 supervising agent 触发；将构建日志和产物信息写入本文件及 DEVLOG 后继续修复。
 
-最近已推送功能提交为`f544d21`（统一扩展拒绝分类），并含`84469ae`（目录发现的协作取消与
+当前源码续接补齐Clang上下文宏名过滤：11个object-like builtin不再进入未改名的类/协议/
+成员/selector声明；原decoder/generator增加真实动态元数据及既有clang gate覆盖，尚未编译执行。
+此前已推送功能提交为`f544d21`（统一扩展拒绝分类），并含`84469ae`（目录发现的协作取消与
 dump监听前移）、`225ed20`（分享入口的后台删除检查）；三项暂无对应构建结果。
 本批还包含`ec864dd`（省略成员的逐项预算）、`1da4626`（list取消监听）、
 `25c2399`（聚合tag与同名类）、`8e9e95e`（缓存候选筛选）
@@ -105,6 +107,7 @@ PROT_EXEC映射EPERM；`b16e4d3`的CS_DEBUGGED获取/重试同样未经新构建
 | 聚合tag与真实ObjC类同名 | decoder统一显式struct/union引用、公共头仅tag前置声明；原decoder/generator/standalone clang入口 | 先聚合后同名类、先类后聚合均保留两者；普通/匿名/union、嵌套指针/数组/atomic/按值签名和依赖顺序可编译，真实HD_HDGeneratorPoint与HDUnion_HDGeneratorObjectUnion类头/对象属性仍产出且manifest唯一；无普通聚合typedef重定义，NSZone兼容保持 | 固定LLVM名称查找源码/类型模型/真实fixture/clang接线静态核验，未编译执行，待CI/设备 |
 | 公共头宏名在成员与selector位置展开 | HDDeclarationIdentifier排除七个已核对的objc.h/stdbool.h宏，selector沿相同过滤；原decoder协议限定/安全字段后缀与generator动态ivar/property/方法/第二selector/accessor元数据，沿原两类clang gates | bool/true/false/YES/NO/nil/Nil不进入未转义声明及任一selector关键字，省略保留原名/原因；宏getter/setter退回默认accessor，合法BOOL ivar/SEL属性/NSZone方法和HD_YES/NO_0等改名字段仍声明；不靠#undef改变客户代码宏环境 | Apple objc4-818.2头文件文本/生产调用链/fixture与脚本静态复核，未编译执行，待CI/设备 |
 | Clang ownership/Darwin nullability宏名 | 同一HDDeclarationIdentifier再排除7个已核对的编译器宏；沿原decoder和generator真实动态元数据/原clang gates | __strong/__weak/__autoreleasing/__unsafe_unretained与__nonnull/__nullable/__null_unspecified不能成为类/协议/成员/selector名，前置声明和协议限定不含冲突，宏accessor回默认；HD___strong与__weak_0等安全改名仍保留，普通ownership类型输出不受影响 | LLVM llvmorg-19.1.7 InitPreprocessor.cpp宏定义及原fixture增量静态核验，未编译执行，待CI/设备 |
+| Clang上下文宏名 | HDDeclarationIdentifier精确排除PPMacroExpansion.cpp登记的11个object-like上下文宏；原decoder与generator动态类/成员/selector/accessor元数据，沿原clang gates | __LINE__/__FILE__/__DATE__/__TIME__/__COUNTER__/__FLT_EVAL_METHOD__/__BASE_FILE__/__INCLUDE_LEVEL__/__TIMESTAMP__/__FILE_NAME__/条件__MODULE__不被写成会展开的声明；命名对象回退id并保留合法协议，冲突类/category跳过且manifest/warnings保留原名，宏accessor回默认；前缀tag/编号字段和相似普通名称仍可声明 | 固定LLVM19.1.7注册源码、生产调用链和原fixture增量静态核验，未编译执行，待CI/设备；不声称穷举所有客户端宏 |
 | readonly 与 setter 冲突元数据 | 原 Mac generator fixture 动态注册 R/S 两种顺序，包含 @dynamic | 生成头 clang 检查通过；只读属性的冲突 setter 留在注释和具体 warning，属性选项中不保留冲突且 @dynamic 注释不丢失 | 用例已写，待 CI |
 | 对象属性 setter 的有效声明 | HDProperty 只从实际输出属性记录 setter，原 Mac generator fixture 动态 class/protocol 元数据与独立协议 clang gate | 命名对象属性不再与 erased id setter 冲突；非法名称/dealloc 注释/readonly/重复属性不隐藏真实方法，首个合法 S 与默认 S 回退一致，被忽略 S 的独立方法保留，类/实例与 requirement 分区保持 | 源码/用例已补，仅静态检查，待 CI |
 | 协议对象setter与属性的requirement不同 | HDProperty保存typed setter；HDProtocolHeader按requirement/类实例分区，沿原setter协议真实动态元数据和独立clang gate | required对象属性/optional setter保留一个显式optional方法，默认/自定义与类/实例四组参数为NSString *；重复只留首项，反向作用域同名id方法独立，省略/readonly/同段行为保持，warning携带协议/selector/原因 | 固定Clang/objc4源码与生产/fixture接线静态核验，未编译执行，待CI/设备 |

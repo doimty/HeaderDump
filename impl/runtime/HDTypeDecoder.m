@@ -28,6 +28,9 @@ BOOL HDDeclarationIdentifier(NSString *s) {
             "__bridge __bridge_transfer __bridge_retained __bridge_retain __covariant __contravariant __kindof __objc_yes __objc_no _Nonnull _Nullable _Nullable_result _Null_unspecified "
             "__func__ __FUNCTION__ __PRETTY_FUNCTION__ __extension__ __private_extern__ __module_private__ __cdecl __stdcall __fastcall __thiscall __regcall __vectorcall __pascal "
             "__builtin_choose_expr __builtin_offsetof __builtin_FILE __builtin_FILE_NAME __builtin_FUNCTION __builtin_LINE __builtin_COLUMN __builtin_types_compatible_p __builtin_va_arg __builtin_ptrauth_type_discriminator __builtin_omp_required_simd_align __builtin_convertvector __builtin_vectorelements __builtin_bit_cast __builtin_available "
+            // Object-like context macros registered by Clang's preprocessor.
+            // They expand even without parentheses in class/member/selector names.
+            "__LINE__ __FILE__ __DATE__ __TIME__ __COUNTER__ __FLT_EVAL_METHOD__ __BASE_FILE__ __INCLUDE_LEVEL__ __TIMESTAMP__ __FILE_NAME__ __MODULE__ "
             "bool true false YES NO nil Nil __strong __weak __autoreleasing __unsafe_unretained __nonnull __nullable __null_unspecified" componentsSeparatedByString:@" "]];
     });
     return ![reserved containsObject:s];
