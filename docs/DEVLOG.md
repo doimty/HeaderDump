@@ -1,4 +1,10 @@
 # DEVLOG
+## 模块：worker 收尾回复超时分类与迟到拒绝（2026-12-17 CST）
+- 从已推送的 `2b9e351` 接续，换机后重新fetch确认本地/远端一致且工作树干净。复核HDRequestFinalization发现两秒回复期限结束统一返回71；poll或完整回复读取消耗剩余时间后仍能接受成功，和注入等待的124语义不一致。
+- 继续使用原两秒绝对期限，在poll成功后与HDReadReply返回后复查；超时返回HeaderDump/124与明确timeout原因，已观察信号仍优先130/143，正常断连/永久poll错误为71。正文不完整的原一秒stream边界和caller-owned channel收尾规则保留，没有延长runtime预算或调整注入发布协议。
+- 原Mac supervisor fixture新增三个真实socket场景：无回复等待两秒，预置成功回复但poll期间延迟2.1秒，预置成功回复但recv正文期间延迟2.1秒；只在既有host seam延迟，不替换时钟/字节/生产等待函数。检查124/具体原因、真实UINT32_MAX请求、未消费的poll迟到回复与描述符仍打开；原EINTR/ENOMEM/取消场景保持。本机仅完成源码/时序/调用与脚本接入静态复核，未编译执行这些用例或设备代码；本模块仍待对应host-checks/deb/包检查和原机验收，不重触发旧成功构建、不合main。
+- 重建/tmp静态检查脚本后全量通过5 Python AST、4 shell/postinst、8 Python heredoc、4 plist、workflow6脚本/工具链/分支/3产物、81双语键/92引用、UIKit/字体、8 Markdown/本地链接、九类native接入、Objective-C括号与diff；另核对单一期限/读前后guard/退出码优先及三场景接入，仍只是静态证据。
+
 ## 模块：CLI 默认点号名称在已导出页的可见性（2026-12-17 CST）
 - 从干净同步 `51b3f65` 接续，fetch 确认 feat/v0.1 与 origin 一致，main 未合。继续审计确认 UIKit freshOutput 已为前导点自动名称补 `_`，但 CLI HDDefaultOutputPath 仍保留点号；合法 `.Example` 镜像的默认导出及同级 ZIP 会被已导出页 skipsHiddenFiles 隐藏。
 - CLI 默认命名复用相同前缀规则，仅影响未指定 -o 的自动输出；显式输出路径和原清理/空目录/归属/不覆盖规则保持。清理名称最多160 ASCII字节，加 `_`、`-runtime` 和 `.zip.UUID.tmp` 最多214字节，仍在255字节预算内。README/CLI用法与VALIDATION同步。

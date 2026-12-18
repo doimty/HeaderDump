@@ -505,10 +505,19 @@ BOOL HDRequestFinalization(int channel,NSError **error){
         if(ready<0 && errno==EINTR)continue;
         if(hdSignal)break;
         if(ready<0){int saved=errno;if(error)*error=HDError(71,[NSString stringWithFormat:@"Cannot wait for export finalization response: %s",strerror(saved)]);return NO;}
-        if(event.revents&POLLIN)return HDReadReply(channel,error);
+        // A reply can become readable after this poll consumed the last of the
+        // budget. Check before accepting it, just as injection replies do.
+        if(HDClock()>=deadline)break;
+        if(event.revents&POLLIN){
+            BOOL ok=HDReadReply(channel,error);
+            // Completing a stream reply can itself wait after poll readiness.
+            if(hdSignal || HDClock()>=deadline)break;
+            return ok;
+        }
         if(event.revents&(POLLHUP|POLLERR|POLLNVAL))break;
     }
-    if(error)*error=HDError(hdSignal?128+hdSignal:71,@"Export finalization response interrupted or disconnected.");return NO;
+    BOOL timedOut=HDClock()>=deadline;
+    if(error)*error=HDError(hdSignal?128+hdSignal:(timedOut?124:71),hdSignal?@"Export finalization response interrupted.":(timedOut?@"Export finalization response timed out.":@"Export finalization response disconnected."));return NO;
 }
 BOOL HDRequestInjectedJob(int channel,NSUInteger index,NSDictionary *job,NSError **error){
     HDJobRequest request={.index=(uint32_t)index};

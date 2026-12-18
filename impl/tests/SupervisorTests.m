@@ -97,12 +97,20 @@ int HDTestPosixSpawn(pid_t *pid,const char *path,const posix_spawn_file_actions_
 // dispatch source/socket still drives cancellation; other supervisor reads pass
 // through unchanged. Transient faults happen once; reset persists until exit.
 static _Atomic int receiveFault,receiveCalls,receiveDescriptor=-1;
+static int lateReplyDescriptor=-1;
+static void DelayFinalizationReply(void){
+    struct timespec remaining={.tv_sec=2,.tv_nsec=100000000};
+    while(nanosleep(&remaining,&remaining)!=0 && errno==EINTR){}
+}
 ssize_t HDTestRecv(int fd,void *bytes,size_t length,int flags){
     atomic_store(&receiveDescriptor,fd);
     atomic_fetch_add(&receiveCalls,1);int code=atomic_load(&receiveFault);
     if(code){
         if(code==EINTR || code==EAGAIN)atomic_store(&receiveFault,0);
         errno=code;return -1;
+    }
+    if(fd==lateReplyDescriptor && length==sizeof(Reply) && flags==MSG_DONTWAIT){
+        lateReplyDescriptor=-1;DelayFinalizationReply();
     }
     return recv(fd,bytes,length,flags);
 }
@@ -336,6 +344,32 @@ static void WorkerReplyPolling(BOOL finalization,int fault){
     Check(fcntl(channel[0],F_GETFD)>=0,@"Worker wait leaves its caller-owned channel open for cleanup");
     close(channel[0]);close(channel[1]);
 }
+static void WorkerFinalizationTimeout(unsigned delayPhase){
+    int channel[2];if(socketpair(AF_UNIX,SOCK_STREAM,0,channel)!=0){failures++;return;}
+    if(delayPhase){
+        Reply reply={0};
+        Check(Transfer(channel[1],&reply,sizeof(reply),YES),@"Queue a real finalization reply before delaying its poll delivery");
+        if(delayPhase==1){
+            pollDescriptor=channel[0];pollFault=0;pollCalls=0;
+            // Model descheduling while poll is in progress. No clock/socket
+            // result is forged: the real reply stays queued throughout.
+            pollStep=^{DelayFinalizationReply();};
+        }else lateReplyDescriptor=channel[0];
+    }
+    NSError *error=nil;BOOL ok=HDRequestFinalization(channel[0],&error);
+    BOOL delayedRead=delayPhase==2 && lateReplyDescriptor<0;
+    pollStep=nil;pollDescriptor=-1;pollFault=0;lateReplyDescriptor=-1;
+    Check(!ok && [error.domain isEqualToString:@"HeaderDump"] && error.code==124 && [error.localizedDescription isEqualToString:@"Export finalization response timed out."],delayPhase?@"A finalization success reply delivered after its deadline remains timeout 124":@"A missing finalization reply returns timeout 124 instead of IPC error 71");
+    Request request={0};ssize_t received=recv(channel[1],&request,sizeof(request),MSG_DONTWAIT);
+    Check(received==(ssize_t)sizeof(request) && request.index==UINT32_MAX,@"Finalization timeout still sends the real transition request");
+    Check(fcntl(channel[0],F_GETFD)>=0,@"Finalization timeout preserves the caller-owned channel for cleanup");
+    if(delayPhase==1){
+        Reply reply={0};ssize_t pending=recv(channel[0],&reply,sizeof(reply),MSG_DONTWAIT);
+        Check(pollCalls==1 && pending==(ssize_t)sizeof(reply),@"The late queued reply is rejected before it can be consumed as successful finalization");
+    }
+    if(delayPhase==2)Check(delayedRead,@"The production reply-body read crosses the same finalization deadline");
+    close(channel[0]);close(channel[1]);
+}
 static void WorkerProgressItems(NSUInteger total){
     NSString *session=[NSTemporaryDirectory() stringByAppendingPathComponent:[@"headerdump-progress-" stringByAppendingString:NSUUID.UUID.UUIDString]];
     NSFileManager *fm=NSFileManager.defaultManager;NSError *error=nil;
@@ -450,6 +484,7 @@ int main(int argc,const char *argv[]){
             WorkerReplyPolling(finalization,EINTR);
             WorkerReplyPolling(finalization,ENOMEM);
         }
+        WorkerFinalizationTimeout(0);WorkerFinalizationTimeout(1);WorkerFinalizationTimeout(2);
         WorkerProgressItems(1);WorkerProgressItems(2);
         LongErrorReply();
         ExceptionCleanup();
