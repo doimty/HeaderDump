@@ -1,4 +1,9 @@
 # DEVLOG
+## 接续检查点补充（2026-12-18 CST，feat/v0.1）
+- 从同步484331f继续，逐模块deploy key非force推送cb2bf51（FrontBoard完成观察后复查60秒期限/退出旧PID清零）与59fe8c4（Clang ownership/Darwin nullability七宏名过滤）。两模块细节及未运行回归见下；README/CLI与验收表保持当前边界。
+- 59fe8c4后同范围全量静态suite再次通过：5Python/4shell+wrapper/10heredoc/4plist、workflow6脚本与工具链/两分支/3产物、81双语键/92lookup、UIKit/字体、8Markdown/链接、十类Mac入口/注入syntax gate、四份生产抽取逐字比对、括号与diff。FrontBoard10类新增边界和原preamble动态元数据增量仅静态核验，未编译或执行原生/UI/设备代码。现有四页异步/预览/分享、固定ipsw writer与打包来源继续审阅，未为尚无证据的疑虑改动。
+- 后继从当前feature接续并先核对远端，优先处理新CI/原机证据；交付构建须覆盖59fe8c4及全部前序修复，按VALIDATION收齐完整build ID/对应SHA、deb/SHA256、host-checks/package-check和discover原机场景。goal active；未合main、未触发旧成功构建，没有丢弃或从零重建。
+
 ## 模块：生成声明过滤Clang所有权和Darwin空值宏（2026-12-18 CST）
 - `cb2bf51`已deploy key非force推送。继续读decoder/generator与固定ipsw后，对照LLVM llvmorg-19.1.7的clang/lib/Frontend/InitPreprocessor.cpp确认ObjC预定义__strong/__weak/__autoreleasing/__unsafe_unretained，Darwin还定义__nonnull/__nullable/__null_unspecified；现有过滤仅包含对应关键字与objc.h七宏，仍允许这七个名称用于成员/selector或@class而被预处理器展开。
 - 把这七项已知宏加入现有公共声明过滤，selector/class/protocol/accessor沿原入口复用，不改变客户宏或合法类型限定。decoder的类名/协议限定回退与prefixed tag/suffixed field断言扩展；generator原preamble child注册前再添加七类真实ivar/property/单段与第二段selector，并加入ownership宏accessor恢复断言。继续使用原generated.h与HDGeneratorPreambleChild.h两类clang检查入口，不新增独立编译任务，不调用元数据IMP。
