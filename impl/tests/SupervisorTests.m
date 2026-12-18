@@ -3,6 +3,7 @@
 #undef read
 #undef posix_spawn
 #undef kill
+#undef clock_gettime
 #import <Foundation/Foundation.h>
 #import "HDumpProcess.h"
 #import "HDumpFiles.h"
@@ -33,6 +34,12 @@ typedef struct {int32_t code;uint32_t flags;char message[1024];} Reply;
 typedef enum {Valid,Missing,Duplicate,BadDigest,Premature,Truncated,Timeout,EOFBeforeExit,ErrorBeforeExit,ClosedWithoutExit,PollInterrupted,PollFailure} Scenario;
 static NSUInteger failures;
 static void Check(BOOL ok,NSString *message){if(!ok){fprintf(stderr,"FAIL %s\n",message.UTF8String);failures++;}}
+static _Atomic long injectionClockOffset;
+int HDTestClockGettime(clockid_t clock,struct timespec *time){
+    int result=clock_gettime(clock,time);
+    if(result==0 && clock==CLOCK_MONOTONIC)time->tv_sec+=atomic_load(&injectionClockOffset);
+    return result;
+}
 static BOOL frontBoardAlive;
 static int frontBoardProbeError;
 static NSUInteger frontBoardProbes;
@@ -98,6 +105,7 @@ int HDTestPosixSpawn(pid_t *pid,const char *path,const posix_spawn_file_actions_
 // through unchanged. Transient faults happen once; reset persists until exit.
 static _Atomic int receiveFault,receiveCalls,receiveDescriptor=-1;
 static int lateReplyDescriptor=-1;
+static int injectionReplyDescriptor=-1;
 static void DelayFinalizationReply(void){
     struct timespec remaining={.tv_sec=2,.tv_nsec=100000000};
     while(nanosleep(&remaining,&remaining)!=0 && errno==EINTR){}
@@ -112,6 +120,9 @@ ssize_t HDTestRecv(int fd,void *bytes,size_t length,int flags){
     if(fd==lateReplyDescriptor && length==sizeof(Reply) && flags==MSG_DONTWAIT){
         lateReplyDescriptor=-1;DelayFinalizationReply();
     }
+    if(fd==injectionReplyDescriptor && length==sizeof(Reply) && flags==MSG_DONTWAIT){
+        injectionReplyDescriptor=-1;atomic_store(&injectionClockOffset,101);
+    }
     return recv(fd,bytes,length,flags);
 }
 static int pollFault,pollDescriptor=-1,pollCalls;
@@ -125,10 +136,14 @@ int HDTestPoll(struct pollfd *descriptors,nfds_t count,int timeout){
     return poll(descriptors,count,timeout);
 }
 static BOOL trackDiagnosticReads,diagnosticReadStarted;
+static size_t injectionProgressLength;
 static int diagnosticReadFault,diagnosticReadCalls,diagnosticReadDescriptor=-1;
 static pid_t diagnosticReadPID;
 static char diagnosticReadPrefix[128];static size_t diagnosticReadPrefixLength;
 ssize_t HDTestRead(int fd,void *bytes,size_t length){
+    if(injectionProgressLength && length==injectionProgressLength){
+        injectionProgressLength=0;atomic_store(&injectionClockOffset,101);
+    }
     // Only HDDrainDiagnostics requests 4096-byte reads during these serial
     // helper scenarios. All other production reads pass through unchanged.
     if(!trackDiagnosticReads || length!=4096)return read(fd,bytes,length);
@@ -370,6 +385,33 @@ static void WorkerFinalizationTimeout(unsigned delayPhase){
     if(delayPhase==2)Check(delayedRead,@"The production reply-body read crosses the same finalization deadline");
     close(channel[0]);close(channel[1]);
 }
+static void WorkerInjectionTimeout(BOOL progressRead){
+    NSString *session=[NSTemporaryDirectory() stringByAppendingPathComponent:[@"headerdump-injection-deadline-" stringByAppendingString:NSUUID.UUID.UUIDString]];
+    NSFileManager *fm=NSFileManager.defaultManager;
+    if(![fm createDirectoryAtPath:session withIntermediateDirectories:NO attributes:nil error:nil]){Check(NO,@"Create injection deadline fixture directory");return;}
+    NSString *progressPath=[session stringByAppendingPathComponent:@"progress.json"];
+    if(progressRead){
+        Check(HDWriteJSON(@{@"done":@0,@"total":@1,@"item":@"期限样本"},progressPath,NULL),@"Write the real progress snapshot before its deadline");
+        injectionProgressLength=[NSData dataWithContentsOfFile:progressPath].length;
+        Check(injectionProgressLength>0,@"Arm the deadline seam for the exact real JSON read length");
+    }
+    int channel[2];if(socketpair(AF_UNIX,SOCK_STREAM,0,channel)!=0){Check(NO,@"Create injection deadline IPC pair");injectionProgressLength=0;[fm removeItemAtPath:session error:nil];return;}
+    Reply reply={0};Check(Transfer(channel[1],&reply,sizeof(reply),YES),@"Queue the real injection reply before observing its delayed delivery");
+    if(!progressRead)injectionReplyDescriptor=channel[0];
+    NSDictionary *job=@{@"executable":@"/unused/Fixture.app/Fixture",@"session":session,@"token":@"fixture",@"requests":@[@{}],@"base":@0,@"total":@1};
+    NSError *error=nil;BOOL ok=HDRequestInjectedJob(channel[0],0,job,&error);
+    BOOL advanced=atomic_load(&injectionClockOffset)==101;
+    atomic_store(&injectionClockOffset,0);injectionProgressLength=0;injectionReplyDescriptor=-1;
+    Check(advanced && !ok && [error.domain isEqualToString:@"HeaderDump"] && error.code==124 && [error.localizedDescription isEqualToString:@"Injection response timed out."],progressRead?@"Reading progress past the injection deadline cannot accept the pending success reply":@"An injection reply-body read past the deadline cannot return success");
+    Request request={0};ssize_t received=recv(channel[1],&request,sizeof(request),MSG_DONTWAIT);
+    Check(received==(ssize_t)sizeof(request) && request.index==0,@"Injection deadline checks retain the real job request");
+    if(progressRead){
+        ssize_t pending=recv(channel[0],&reply,sizeof(reply),MSG_DONTWAIT);
+        Check(pending==(ssize_t)sizeof(reply),@"Progress expiry is detected before consuming the queued success reply");
+    }
+    Check(fcntl(channel[0],F_GETFD)>=0,@"Injection deadline leaves the caller-owned IPC channel open");
+    close(channel[0]);close(channel[1]);[fm removeItemAtPath:session error:nil];
+}
 static void WorkerProgressItems(NSUInteger total){
     NSString *session=[NSTemporaryDirectory() stringByAppendingPathComponent:[@"headerdump-progress-" stringByAppendingString:NSUUID.UUID.UUIDString]];
     NSFileManager *fm=NSFileManager.defaultManager;NSError *error=nil;
@@ -485,6 +527,7 @@ int main(int argc,const char *argv[]){
             WorkerReplyPolling(finalization,ENOMEM);
         }
         WorkerFinalizationTimeout(0);WorkerFinalizationTimeout(1);WorkerFinalizationTimeout(2);
+        WorkerInjectionTimeout(YES);WorkerInjectionTimeout(NO);
         WorkerProgressItems(1);WorkerProgressItems(2);
         LongErrorReply();
         ExceptionCleanup();

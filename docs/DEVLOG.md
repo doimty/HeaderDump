@@ -1,4 +1,9 @@
 # DEVLOG
+## 模块：worker 注入回复读取跨过期限（2026-12-18 CST）
+- `c69dbf6` 收尾回复超时修复已deploy key非force推送，工作树随后干净。继续核对发现HDRequestInjectedJob只在poll后检查100秒期限，随后进度文件读取和HDReadReply正文读取都能跨期并仍接受已排队成功；因此前一模块未覆盖注入等待的相同问题。
+- 在读取/处理进度快照后及完整回复返回后复查原绝对期限，超时保持HeaderDump/124与Injection response timed out；回复返回后取消仍优先实际信号码。原100秒/一秒stream边界与进度去重规则保持，没有重新授予预算。
+- 原Mac supervisor fixture加两个真实JSON/socket场景，在实际进度read或回复recv边界把host clock偏移101秒，仅测试编译forced include替换clock_gettime，先导入time.h/libdispatch真实声明再定义宏、fixture立即#undef；其他clock调用默认透明。检查124/具体原因、真实job请求、进度超时前不消费回复、caller-owned channel保持打开，测试后重置偏移。全量静态检查通过5 Python/4 shell/8 heredoc/4 plist、workflow6脚本/工具链/分支/3产物、81双语键/92引用、UIKit/字体、8 Markdown/链接、九类native接入、括号与diff，未编译或运行Mac/设备代码；待对应CI/原机实证，不重触发旧成功构建、不合main。
+
 ## 模块：worker 收尾回复超时分类与迟到拒绝（2026-12-17 CST）
 - 从已推送的 `2b9e351` 接续，换机后重新fetch确认本地/远端一致且工作树干净。复核HDRequestFinalization发现两秒回复期限结束统一返回71；poll或完整回复读取消耗剩余时间后仍能接受成功，和注入等待的124语义不一致。
 - 继续使用原两秒绝对期限，在poll成功后与HDReadReply返回后复查；超时返回HeaderDump/124与明确timeout原因，已观察信号仍优先130/143，正常断连/永久poll错误为71。正文不完整的原一秒stream边界和caller-owned channel收尾规则保留，没有延长runtime预算或调整注入发布协议。

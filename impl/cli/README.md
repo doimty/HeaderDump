@@ -196,7 +196,8 @@ Worker-side injection and finalization reply waits also retry EINTR. A permanent
 poll failure returns 71 with its system cause. Injection responses have a
 100-second deadline and finalization responses a two-second deadline; either
 expiry returns 124, including a finalization reply delivered after poll or its
-body read crossed that deadline. Cancellation keeps its signal-based status,
+body read crossed that deadline, and an injection reply whose progress snapshot
+or body read crossed its existing deadline. Cancellation keeps its signal-based status,
 and an ordinary disconnected finalization response remains 71.
 If a Foundation/private-service exception escapes a job, the supervisor terminates
 and reaps its output worker, closes IPC and returns 70. FrontBoard's inner finally

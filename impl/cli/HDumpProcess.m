@@ -552,10 +552,17 @@ BOOL HDRequestInjectedJob(int channel,NSUInteger index,NSDictionary *job,NSError
                 previous=done;previousItem=[item copy];HDSetProgress([job[@"base"] unsignedIntegerValue]+done,[job[@"total"] unsignedIntegerValue],item);
             }
         }
+        // Reading a progress snapshot can outlast the budget after poll. Do
+        // not let an already-readable reply bypass that same absolute limit.
+        if(hdSignal){if(error)*error=HDError(HDInterruptionStatus(),@"Injection response interrupted.");return NO;}
+        if(HDClock()>=deadline){if(error)*error=HDError(124,@"Injection response timed out.");return NO;}
         if(p.revents&POLLIN)break;
         if(p.revents&(POLLHUP|POLLERR|POLLNVAL)){if(error)*error=HDError(71,@"Root supervisor disconnected.");return NO;}
     }
-    return HDReadReply(channel,error);
+    BOOL ok=HDReadReply(channel,error);
+    if(hdSignal){if(error)*error=HDError(HDInterruptionStatus(),@"Injection response interrupted.");return NO;}
+    if(HDClock()>=deadline){if(error)*error=HDError(124,@"Injection response timed out.");return NO;}
+    return ok;
 }
 int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString *runtime,NSString *launcher,NSTimeInterval workerTimeout){
     NSUInteger nextJob=0;int status=0,pollError=0;double interruptedAt=0,channelClosedAt=0;BOOL disconnectedStalled=NO;
