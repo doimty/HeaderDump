@@ -11,6 +11,7 @@
 #include <fcntl.h>
 #include <grp.h>
 #include <limits.h>
+#include <math.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <unistd.h>
@@ -190,39 +191,62 @@ int HDPrepareRuntimeCompletion(NSString *session,NSString *token,NSError **error
     }
     return state;
 }
+int HDStageRuntimeCompletion(int descriptor) {
+    if(renameat(descriptor,"pending.json",descriptor,"finishing.json")==0)return 0;
+    struct stat st;
+    return errno==ENOENT && fstatat(descriptor,"timeout.json",&st,AT_SYMLINK_NOFOLLOW)==0?124:74;
+}
 int HDCommitRuntimeCompletion(int descriptor) {
-    if(renameat(descriptor,"pending.json",descriptor,"complete.json")==0)return 0;
+    if(renameat(descriptor,"finishing.json",descriptor,"complete.json")==0)return 0;
     struct stat st;
     return errno==ENOENT && fstatat(descriptor,"timeout.json",&st,AT_SYMLINK_NOFOLLOW)==0?124:74;
 }
 BOOL HDExpireRuntimeCompletion(int descriptor) {
     if(renameat(descriptor,"pending.json",descriptor,"timeout.json")==0)return YES;
-    // Both contenders rename the same source in one directory. ENOENT after
-    // normal completion means its immutable record won; a late timer is inert.
+    if(errno!=ENOENT)return YES;
+    // pending may have moved to finishing while the timer was starting. Claim
+    // the same finishing source as the final publisher; a delayed timeout can
+    // never revoke a complete record that has already won this second rename.
+    if(renameat(descriptor,"finishing.json",descriptor,"timeout.json")==0)return YES;
+    if(errno!=ENOENT)return YES;
     struct stat st;
-    return !(errno==ENOENT && fstatat(descriptor,"complete.json",&st,AT_SYMLINK_NOFOLLOW)==0);
+    return !(fstatat(descriptor,"complete.json",&st,AT_SYMLINK_NOFOLLOW)==0 && S_ISREG(st.st_mode));
 }
 NSError *HDRuntimeTerminalError(NSString *session,NSString *token) {
     NSString *directory=[session stringByAppendingPathComponent:@".terminal"];
     int fd=open(directory.fileSystemRepresentation,O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW);
     if(fd<0)return HDError(70,@"Injected runtime has no committed terminal state.");
-    struct stat completed,expired,pending;int completeError=0,timeoutError=0,pendingError=0;
+    struct stat completed,expired,pending,finishing;int completeError=0,timeoutError=0,pendingError=0,finishingError=0;
     BOOL hasComplete=fstatat(fd,"complete.json",&completed,AT_SYMLINK_NOFOLLOW)==0;
     if(!hasComplete)completeError=errno;
     BOOL hasTimeout=fstatat(fd,"timeout.json",&expired,AT_SYMLINK_NOFOLLOW)==0;
     if(!hasTimeout)timeoutError=errno;
     BOOL hasPending=fstatat(fd,"pending.json",&pending,AT_SYMLINK_NOFOLLOW)==0;
     if(!hasPending)pendingError=errno;
+    BOOL hasFinishing=fstatat(fd,"finishing.json",&finishing,AT_SYMLINK_NOFOLLOW)==0;
+    if(!hasFinishing)finishingError=errno;
     close(fd);
-    if((completeError && completeError!=ENOENT) || (timeoutError && timeoutError!=ENOENT) || (pendingError && pendingError!=ENOENT))
+    if((completeError && completeError!=ENOENT) || (timeoutError && timeoutError!=ENOENT) || (pendingError && pendingError!=ENOENT) || (finishingError && finishingError!=ENOENT))
         return HDError(74,@"Cannot inspect injected runtime terminal state.");
-    if(hasComplete==hasTimeout || hasPending || !(hasTimeout?S_ISREG(expired.st_mode):S_ISREG(completed.st_mode)))
+    if(hasComplete==hasTimeout || hasPending || hasFinishing || !(hasTimeout?S_ISREG(expired.st_mode):S_ISREG(completed.st_mode)))
         return HDError(70,@"Injected runtime terminal state is incomplete or inconsistent.");
     NSError *failure=nil;
     id record=HDReadJSONWithLimit([directory stringByAppendingPathComponent:(hasTimeout?@"timeout.json":@"complete.json")],4096,&failure);
     if(![record isKindOfClass:NSDictionary.class] || !token.length || ![record[@"token"] isEqual:token])
         return failure?:HDError(70,@"Injected runtime terminal token does not match the request.");
-    return hasTimeout?HDError(124,@"Injected export timed out before committing completion; retry with --image."):nil;
+    if(hasTimeout)return HDError(124,@"Injected export timed out before committing completion; retry with --image.");
+    // The staging rename may itself consume the remaining time. The final
+    // token needs its writer's matching post-stage clock observation too.
+    id check=HDReadJSONWithLimit([directory stringByAppendingPathComponent:@"checked.json"],4096,NULL);
+    if(![check isKindOfClass:NSDictionary.class] || ![check[@"token"] isEqual:token])
+        return HDError(70,@"Injected runtime completion lacks its matching deadline check.");
+    id deadline=check[@"deadline"],checkedAt=check[@"checkedAt"];
+    if(![deadline isKindOfClass:NSNumber.class] || ![checkedAt isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)deadline)==CFBooleanGetTypeID() || CFGetTypeID((__bridge CFTypeRef)checkedAt)==CFBooleanGetTypeID())
+        return HDError(70,@"Injected runtime completion has an invalid deadline check.");
+    double end=[deadline doubleValue],observed=[checkedAt doubleValue];
+    if(!isfinite(end) || !isfinite(observed) || end<0 || observed<0)
+        return HDError(70,@"Injected runtime completion has an invalid deadline check.");
+    return end>0 && observed>=end?HDError(124,@"Injected export completion crossed its 25-second deadline; retry with --image."):nil;
 }
 NSArray<NSString *> *HDRuntimeHeaderFiles(NSDictionary *image,NSError **error) {
     id files=image[@"files"],headers=image[@"headers"];

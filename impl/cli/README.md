@@ -257,13 +257,18 @@ fractions are rejected. Names must be unique UTF-8 .h leaves without control
 characters, including NUL, so a JSON name cannot be truncated by a C filesystem call.
 Failed injected summaries carry a numeric errorCode alongside the diagnostic.
 Each fresh injected session first creates an exclusive `.terminal` directory
-and a closed `pending.json` token record. Normal finalization and the watchdog
-rename that same file to `complete.json` or `timeout.json` in the same directory.
-Only one source rename can succeed. The worker requires exactly one regular,
-token-matching terminal record with no pending record before accepting results.
+and a closed `pending.json` token record. Finalization stages it as `finishing.json`
+after summary/done, then records its post-stage monotonic clock in `checked.json`.
+An observation at or past the 25-second deadline expires the session with 124.
+A timely receipt precedes the final `finishing.json` -> `complete.json` rename.
+The watchdog competes for either pending or finishing by renaming it to `timeout.json`;
+it cannot revoke an already published complete record. The worker requires exactly
+one regular, token-matching final record, no pending/finishing record, and a matching
+receipt with finite nonnegative numeric (not boolean) deadline/clock fields. A zero
+deadline is reserved for ordinary failure/fixture paths without a metadata budget.
 A timeout winner returns 124 even if provisional summary/done still say success;
 a matching 124 failure summary may refine its reason. Missing/pending/conflicting
-terminal state fails, including legacy sessions without this protocol. Install
+terminal state or missing/invalid receipts fail, including legacy sessions without this protocol. Install
 the CLI and runtime from the same deb. The terminal directory is collected before
 headers so an incomplete image copy cannot replace a known timeout with I/O 74.
 The done marker and summary must have matching job tokens and the same exact
@@ -284,9 +289,13 @@ serialization and writing. The finalizer checks before encoding, after encoding
 and after the summary and done writes; expiry withdraws any just-written done
 marker and replaces the summary and marker with bounded failure records, even if
 timer delivery is delayed. The independent
-watchdog first claims timeout before reporting or terminating; a normal terminal
+watchdog first claims timeout before reporting or terminating; final terminal
 commit makes a late timer inert. Its independent one-second backstop performs no
-filesystem work and still exits if claiming/reporting is stuck. Terminal records
+filesystem work and still exits if claiming/reporting is stuck. After staging,
+receipt I/O and final publication also have a separate one-second exit backstop,
+including a writer stalled after its receipt is visible. The 25-second budget is
+checked after staging; this bounded final publication does not make clock reads,
+filesystem renames and process exit one atomic operation. Terminal records
 govern provisional summary/done, rather than trying to atomically publish both
 JSON files and process exit. Filesystem stalls, collection and device lifecycle
 behavior still require CI/device validation. A runtime failure never becomes a skippable

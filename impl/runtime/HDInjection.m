@@ -65,10 +65,24 @@ static void HDFinishInjectedDump(NSString *directory,NSString *nonce,NSArray *re
             if(wrote)unlink(done.fileSystemRepresentation);
             continue;
         }
-        // Summary/done are provisional until this atomic terminal claim. A
-        // watchdog that already renamed pending -> timeout cannot be undone by
-        // an in-flight success writer, even if both provisional files say OK.
+        // Summary/done stay provisional while pending moves to finishing. A
+        // watchdog may claim either source until final completion is published.
         if(timedOut){HDExpireRuntimeCompletion(hdCompletionState);_exit(124);}
+        int staged=HDStageRuntimeCompletion(hdCompletionState);
+        if(staged)_exit(staged);
+        // Bound the remaining receipt I/O independently; neither
+        // this queue nor its exit block touches Foundation or the filesystem.
+        // The metadata timer may still expire finishing; this backstop covers
+        // receipt I/O even for ordinary failures with no active metadata timer.
+        dispatch_queue_t receiptDeadline=dispatch_queue_create("com.doimty.headerdump.receipt-deadline",DISPATCH_QUEUE_SERIAL);
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC),receiptDeadline, ^{_exit(124);});
+        // Staging can block or the thread can be descheduled after the previous
+        // clock check. Record a post-stage observation before a
+        // final complete token can authorize success in the unprivileged reader.
+        double checkedAt=HDInjectionClock();
+        BOOL checked=HDWriteJSON(@{@"token":nonce,@"deadline":@(completionDeadline),@"checkedAt":@(checkedAt)},[directory stringByAppendingPathComponent:@".terminal/checked.json"],NULL);
+        if(completionDeadline>0 && checkedAt>=completionDeadline){HDExpireRuntimeCompletion(hdCompletionState);_exit(124);}
+        if(!checked)_exit(74);
         int committed=HDCommitRuntimeCompletion(hdCompletionState);
         _exit(committed?:((wrote && results)?0:70));
     }

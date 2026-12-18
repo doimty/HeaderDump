@@ -110,22 +110,42 @@ for scenario, expected in [('success', 0), ('failure', 70), ('timeout', 124),
                            ('completion-deadline-encoding', 124), ('completion-expired-encoding', 124),
                            ('completion-deadline-write', 124), ('completion-expired-write', 124),
                            ('completion-deadline-done-write', 124), ('completion-expired-done-write', 124),
-                           ('completion-watchdog-done', 124)]:
+                           ('completion-watchdog-done', 124), ('completion-timely-commit', 0),
+                           ('completion-deadline-commit', 124), ('completion-expired-commit', 124),
+                           ('completion-receipt-stall', 124), ('completion-receipt-published-stall', 124),
+                           ('completion-watchdog-receipt', 124)]:
     directory = Path(root) / ('completion-' + scenario)
     result = subprocess.run([tool, scenario, str(directory)], timeout=5)
     assert result.returncode == expected, (scenario, result.returncode, expected)
     summary, marker = directory / 'summary.json', directory / 'done.json'
-    success = scenario in ('success', 'launch-timely', 'completion-before-deadline')
+    success = scenario in ('success', 'launch-timely', 'completion-before-deadline', 'completion-timely-commit')
     terminal = directory / '.terminal'
     assert not (terminal / 'pending.json').exists(), scenario
     timeout = expected == 124
-    assert json.loads((terminal / ('timeout.json' if timeout else 'complete.json')).read_text()) == {'token': 'fixture'}, scenario
-    assert not (terminal / ('complete.json' if timeout else 'timeout.json')).exists(), scenario
-    if scenario == 'completion-watchdog-done':
-        # The immutable timeout takes precedence over both provisional OK files.
+    stalled = scenario in ('completion-receipt-stall', 'completion-receipt-published-stall')
+    winner = 'finishing.json' if stalled else 'timeout.json' if timeout else 'complete.json'
+    assert json.loads((terminal / winner).read_text()) == {'token': 'fixture'}, scenario
+    assert all(not (terminal / name).exists() for name in ('finishing.json', 'complete.json', 'timeout.json') if name != winner), scenario
+    receipt = terminal / 'checked.json'
+    has_receipt = not timeout or scenario.endswith('-commit') or scenario in ('completion-receipt-published-stall', 'completion-watchdog-receipt')
+    if has_receipt:
+        check = json.loads(receipt.read_text())
+        assert check['token'] == 'fixture', (scenario, check)
+        assert type(check['deadline']) in (int, float) and type(check['checkedAt']) in (int, float), (scenario, check)
+        if scenario.endswith('-commit'):
+            observed = 55 if '-expired-' in scenario else 54 if '-deadline-' in scenario else 53
+            assert check == {'token': 'fixture', 'deadline': 54, 'checkedAt': observed}, (scenario, check)
+        else:
+            assert check['deadline'] >= 0 and check['checkedAt'] >= 0, (scenario, check)
+    else:
+        assert not receipt.exists(), scenario
+    if scenario in ('completion-watchdog-done', 'completion-watchdog-receipt') or (timeout and (scenario.endswith('-commit') or stalled)):
+        # The timeout or expired/missing receipt rejects both provisional OK
+        # files; no rewriting can race it back into an accepted success.
         assert json.loads(summary.read_text())['ok'] is True, scenario
         assert json.loads(marker.read_text()) == {'token': 'fixture', 'ok': True}, scenario
-        print('Injection completion: watchdog won despite provisional success files', flush=True)
+        assert (directory / 'registered.json').is_file() and (directory / 'metadata.json').is_file(), scenario
+        print('Injection completion: ' + scenario + ' rejects provisional success', flush=True)
         continue
     if scenario not in ('timeout-summary-failure', 'timeout-encoding-failure'):
         record = json.loads(summary.read_text())

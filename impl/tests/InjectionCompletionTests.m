@@ -26,6 +26,10 @@ static void HDFixtureExpireAfterDone(void){
 }
 static double HDInjectionClock(void){
     HDFixtureExpireAfterDone();
+    // Observe the real staging rename before choosing its returned clock. A
+    // delayed timer must not hide a missing post-rename check in production.
+    if([fixtureScenario hasSuffix:@"-commit"] && access([fixtureDirectory stringByAppendingPathComponent:@".terminal/finishing.json"].fileSystemRepresentation,F_OK)==0)
+        fixtureClock=[fixtureScenario containsString:@"-expired-"]?55:[fixtureScenario containsString:@"-deadline-"]?54:53;
     // Expire only once the selected real output is on disk. No writer is replaced.
     if([fixtureScenario hasPrefix:@"completion-"] && [fixtureScenario hasSuffix:@"-write"]){
         NSString *leaf=[fixtureScenario hasSuffix:@"-done-write"]?@"done.json":@"summary.json";
@@ -33,6 +37,19 @@ static double HDInjectionClock(void){
             fixtureClock=[fixtureScenario containsString:@"-expired-"]?55:54;
     }
     return fixtureClock;
+}
+static BOOL HDCompletionWriteJSON(id object,NSString *path,NSError **error){
+    // Keep every ordinary write real, including done.json. Only the receipt's
+    // host I/O boundary is stalled; the production one-second backstop must exit
+    // without depending on either this writer or the intentionally inert timer.
+    if([fixtureScenario isEqualToString:@"completion-receipt-stall"] && [path.lastPathComponent isEqualToString:@"checked.json"])
+        for(;;)pause();
+    BOOL wrote=HDWriteJSON(object,path,error);
+    if(wrote && [path.lastPathComponent isEqualToString:@"checked.json"]){
+        if([fixtureScenario isEqualToString:@"completion-receipt-published-stall"])for(;;)pause();
+        if([fixtureScenario isEqualToString:@"completion-watchdog-receipt"] && !HDExpireRuntimeCompletion(hdCompletionState))_exit(95);
+    }
+    return wrote;
 }
 @interface HDCompletionJSON : NSObject
 + (NSData *)dataWithJSONObject:(id)object options:(NSJSONWritingOptions)options error:(NSError **)error;
@@ -91,7 +108,9 @@ NSArray<NSDictionary *> *HDDumpLoadedImages(NSArray<NSDictionary *> *requests,HD
 // still has its real credential implementation, which this fixture never calls.
 #define HDSetMobileCredentials HDTestMobileCredentials
 #define NSJSONSerialization HDCompletionJSON
+#define HDWriteJSON HDCompletionWriteJSON
 #include "HDInjectionCompletion.inc"
+#undef HDWriteJSON
 #undef NSJSONSerialization
 #undef HDSetMobileCredentials
 
@@ -100,7 +119,7 @@ int main(int argc,const char *argv[]){
         if(argc!=3)return 64;
         NSString *scenario=@(argv[1]),*directory=@(argv[2]);
         BOOL launch=[scenario isEqualToString:@"launch-timely"] || [scenario isEqualToString:@"launch-deadline-preparation"] || [scenario isEqualToString:@"launch-expired-preparation"] || [scenario isEqualToString:@"launch-deadline-ready"] || [scenario isEqualToString:@"launch-expired-ready"];
-        BOOL completion=[@[@"completion-before-deadline",@"completion-deadline-return",@"completion-expired-return",@"completion-deadline-encoding",@"completion-expired-encoding",@"completion-deadline-write",@"completion-expired-write",@"completion-deadline-done-write",@"completion-expired-done-write",@"completion-watchdog-done"] containsObject:scenario];
+        BOOL completion=[@[@"completion-before-deadline",@"completion-deadline-return",@"completion-expired-return",@"completion-deadline-encoding",@"completion-expired-encoding",@"completion-deadline-write",@"completion-expired-write",@"completion-deadline-done-write",@"completion-expired-done-write",@"completion-watchdog-done",@"completion-timely-commit",@"completion-deadline-commit",@"completion-expired-commit",@"completion-receipt-stall",@"completion-receipt-published-stall",@"completion-watchdog-receipt"] containsObject:scenario];
         BOOL timeout=[scenario hasPrefix:@"timeout"],success=[scenario isEqualToString:@"success"];
         if(!launch && !completion && !timeout && !success && ![scenario isEqualToString:@"failure"])return 64;
         fixtureScenario=scenario;

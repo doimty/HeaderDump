@@ -25,14 +25,17 @@ NSError *HDRuntimeSummaryError(NSDictionary *summary);
 // Completion flags accept JSON booleans and legacy numeric 0/1, with matching tokens.
 BOOL HDRuntimeCompletionMatches(id marker, id summary, NSString *token, BOOL success);
 // An exclusive .terminal directory owns one pending token record. Completion
-// and expiry rename that same record; only one terminal outcome can win. On
-// success the caller owns the returned directory descriptor until process exit.
+// stages it as finishing; a post-stage clock receipt precedes the final claim.
+// Expiry competes for pending or finishing. The returned fd lives to exit.
 int HDPrepareRuntimeCompletion(NSString *session, NSString *token, NSError **error);
-// Returns 0 if completion won, 124 if expiry won, or 74 on a filesystem error.
+// Stage/final claim return 0 on success, 124 if expiry won, or 74 on I/O error.
+int HDStageRuntimeCompletion(int descriptor);
 int HDCommitRuntimeCompletion(int descriptor);
-// Watchdog claim: NO means normal completion already won; YES means terminate.
+// Watchdog claim: NO means final completion won. Otherwise it expires the
+// pending/finishing record and returns YES (terminate).
 BOOL HDExpireRuntimeCompletion(int descriptor);
-// nil means committed; a valid expired token returns 124, invalid state fails.
+// nil means committed with a matching post-stage clock receipt. A timeout
+// winner or expired observation returns 124; missing/invalid evidence fails.
 NSError *_Nullable HDRuntimeTerminalError(NSString *session, NSString *token);
 // Validate the serialized header count and safe unique leaf names before using
 // a runtime manifest in filesystem calls. File existence/ownership is checked by the caller.

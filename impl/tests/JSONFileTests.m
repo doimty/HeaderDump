@@ -65,9 +65,12 @@ static void CheckCompletionStates(NSString *path){
     }
     Check(!HDRuntimeCompletionMatches(valid,valid,@"",YES),@"An empty job token cannot authorize completion");
 }
+static void WriteCompletionCheck(NSString *session,id token,id deadline,id checkedAt){
+    Check(HDWriteJSON(@{@"token":token,@"deadline":deadline,@"checkedAt":checkedAt},[session stringByAppendingPathComponent:@".terminal/checked.json"],NULL),@"Write the real post-rename clock receipt");
+}
 static void CheckTerminalClaims(NSString *root){
     NSFileManager *fm=NSFileManager.defaultManager;
-    for(NSString *scenario in @[@"complete",@"timeout",@"race",@"both",@"pending",@"wrong-token",@"linked"]){
+    for(NSString *scenario in @[@"complete",@"timeout",@"race",@"both",@"pending",@"provisional",@"receipt-provisional",@"wrong-token",@"linked"]){
         NSString *session=[root stringByAppendingPathComponent:scenario];
         Check([fm createDirectoryAtPath:session withIntermediateDirectories:NO attributes:nil error:nil],@"Create a real terminal-state session");
         NSError *error=nil;int fd=HDPrepareRuntimeCompletion(session,@"fixture",&error);
@@ -76,18 +79,34 @@ static void CheckTerminalClaims(NSString *root){
         if([scenario isEqualToString:@"pending"]){close(fd);continue;}
         if([scenario isEqualToString:@"timeout"]){
             Check(HDExpireRuntimeCompletion(fd) && HDExpireRuntimeCompletion(fd),@"Repeated timeout claims preserve the same expired terminal record");
-            Check(HDCommitRuntimeCompletion(fd)==124 && HDRuntimeTerminalError(session,@"fixture").code==124,@"A completed provisional write cannot replace a timeout winner");
+            Check(HDStageRuntimeCompletion(fd)==124 && HDCommitRuntimeCompletion(fd)==124 && HDRuntimeTerminalError(session,@"fixture").code==124,@"A completed provisional write cannot replace a timeout winner");
         }else if([scenario isEqualToString:@"race"]){
             dispatch_group_t group=dispatch_group_create();dispatch_semaphore_t ready=dispatch_semaphore_create(0),go=dispatch_semaphore_create(0);
             __block int completion=-1;__block BOOL expiration=NO;
-            dispatch_group_async(group,dispatch_get_global_queue(QOS_CLASS_DEFAULT,0),^{dispatch_semaphore_signal(ready);dispatch_semaphore_wait(go,DISPATCH_TIME_FOREVER);completion=HDCommitRuntimeCompletion(fd);});
+            __block BOOL receipt=NO;
+            dispatch_group_async(group,dispatch_get_global_queue(QOS_CLASS_DEFAULT,0),^{
+                dispatch_semaphore_signal(ready);dispatch_semaphore_wait(go,DISPATCH_TIME_FOREVER);completion=HDStageRuntimeCompletion(fd);
+                if(completion==0){
+                    receipt=HDWriteJSON(@{@"token":@"fixture",@"deadline":@54,@"checkedAt":@53},[session stringByAppendingPathComponent:@".terminal/checked.json"],NULL);
+                    completion=HDCommitRuntimeCompletion(fd);
+                }
+            });
             dispatch_group_async(group,dispatch_get_global_queue(QOS_CLASS_DEFAULT,0),^{dispatch_semaphore_signal(ready);dispatch_semaphore_wait(go,DISPATCH_TIME_FOREVER);expiration=HDExpireRuntimeCompletion(fd);});
             dispatch_semaphore_wait(ready,DISPATCH_TIME_FOREVER);dispatch_semaphore_wait(ready,DISPATCH_TIME_FOREVER);
             dispatch_semaphore_signal(go);dispatch_semaphore_signal(go);dispatch_group_wait(group,DISPATCH_TIME_FOREVER);
             NSError *terminal=HDRuntimeTerminalError(session,@"fixture");
-            Check((completion==0 && !expiration && !terminal) || (completion==124 && expiration && terminal.code==124),@"Contending real rename operations choose exactly one immutable completion or timeout winner");
+            Check((completion==0 && receipt && !expiration && !terminal) || (completion==124 && expiration && terminal.code==124),@"Real contenders choose one immutable completion or timeout even when staging races expiry");
         }else{
-            Check(HDCommitRuntimeCompletion(fd)==0 && !HDExpireRuntimeCompletion(fd) && !HDRuntimeTerminalError(session,@"fixture"),@"Normal completion wins once and makes late expiry inert");
+            Check(HDStageRuntimeCompletion(fd)==0 && HDRuntimeTerminalError(session,@"fixture").code==70,@"A staged rename alone cannot authorize completion");
+            if([scenario hasSuffix:@"provisional"]){
+                if([scenario isEqualToString:@"receipt-provisional"])WriteCompletionCheck(session,@"fixture",@54,@53);
+                Check(HDExpireRuntimeCompletion(fd),@"The watchdog can expire finishing even if its receipt is already visible");
+                WriteCompletionCheck(session,@"fixture",@54,@53);
+                Check(HDRuntimeTerminalError(session,@"fixture").code==124 && HDCommitRuntimeCompletion(fd)==124,@"A late receipt cannot undo expiry of provisional completion");
+                close(fd);continue;
+            }
+            WriteCompletionCheck(session,@"fixture",@54,@53);
+            Check(HDCommitRuntimeCompletion(fd)==0 && !HDExpireRuntimeCompletion(fd) && !HDRuntimeTerminalError(session,@"fixture"),@"Final timely completion makes late expiry inert");
             if([scenario isEqualToString:@"both"]){
                 Check(HDWriteJSON(@{@"token":@"fixture"},[session stringByAppendingPathComponent:@".terminal/timeout.json"],NULL),@"Publish inconsistent terminal fixture");
                 Check(HDRuntimeTerminalError(session,@"fixture").code==70,@"Two terminal outcomes are rejected");
@@ -103,19 +122,74 @@ static void CheckTerminalClaims(NSString *root){
         Check(HDPrepareRuntimeCompletion(session,@"fixture",NULL)<0,@"Reinitializing a terminal directory never overwrites its winner");close(fd);
     }
 }
+static void CheckCompletionReceipts(NSString *root){
+    NSArray *cases=@[
+        @[@"receipt-before",@{@"token":@"fixture",@"deadline":@54,@"checkedAt":@53},@0],
+        @[@"receipt-fraction",@{@"token":@"fixture",@"deadline":@54,@"checkedAt":@53.999},@0],
+        @[@"receipt-deadline",@{@"token":@"fixture",@"deadline":@54,@"checkedAt":@54},@124],
+        @[@"receipt-expired",@{@"token":@"fixture",@"deadline":@54,@"checkedAt":@55},@124],
+        @[@"receipt-disabled",@{@"token":@"fixture",@"deadline":@0,@"checkedAt":@55},@0],
+        @[@"receipt-missing",NSNull.null,@70],
+        @[@"receipt-token",@{@"token":@"other",@"deadline":@54,@"checkedAt":@53},@70],
+        @[@"receipt-token-type",@{@"token":@YES,@"deadline":@54,@"checkedAt":@53},@70],
+        @[@"receipt-no-deadline",@{@"token":@"fixture",@"checkedAt":@53},@70],
+        @[@"receipt-no-clock",@{@"token":@"fixture",@"deadline":@54},@70],
+        @[@"receipt-bool-deadline",@{@"token":@"fixture",@"deadline":@YES,@"checkedAt":@53},@70],
+        @[@"receipt-bool-clock",@{@"token":@"fixture",@"deadline":@54,@"checkedAt":@NO},@70],
+        @[@"receipt-string-deadline",@{@"token":@"fixture",@"deadline":@"54",@"checkedAt":@53},@70],
+        @[@"receipt-string-clock",@{@"token":@"fixture",@"deadline":@54,@"checkedAt":@"53"},@70],
+        @[@"receipt-negative-deadline",@{@"token":@"fixture",@"deadline":@(-1),@"checkedAt":@53},@70],
+        @[@"receipt-negative-clock",@{@"token":@"fixture",@"deadline":@54,@"checkedAt":@(-1)},@70],
+        @[@"receipt-array",@[],@70]
+    ];
+    NSFileManager *fm=NSFileManager.defaultManager;
+    for(NSArray *test in cases){
+        NSString *session=[root stringByAppendingPathComponent:test[0]];
+        Check([fm createDirectoryAtPath:session withIntermediateDirectories:NO attributes:nil error:nil],@"Create a receipt validation session");
+        int fd=HDPrepareRuntimeCompletion(session,@"fixture",NULL);
+        Check(fd>=0 && HDStageRuntimeCompletion(fd)==0 && HDCommitRuntimeCompletion(fd)==0,@"Prepare a complete token for independent receipt validation");
+        if(fd<0)continue;close(fd);
+        if(test[1]!=NSNull.null)Check(HDWriteJSON(test[1],[session stringByAppendingPathComponent:@".terminal/checked.json"],NULL),@"Serialize the actual deadline receipt fixture");
+        NSError *error=HDRuntimeTerminalError(session,@"fixture");
+        Check((!error || [error.domain isEqualToString:@"HeaderDump"]) && error.code==[test[2] integerValue],@"Only timely finite non-boolean numeric deadline evidence authorizes completion");
+    }
+    for(NSString *scenario in @[@"linked",@"fifo",@"directory",@"nan",@"infinity",@"overflow"]){
+        NSString *session=[root stringByAppendingPathComponent:[@"receipt-unsafe-" stringByAppendingString:scenario]];
+        Check([fm createDirectoryAtPath:session withIntermediateDirectories:NO attributes:nil error:nil],@"Create unsafe receipt fixture");
+        int fd=HDPrepareRuntimeCompletion(session,@"fixture",NULL);
+        Check(fd>=0 && HDStageRuntimeCompletion(fd)==0 && HDCommitRuntimeCompletion(fd)==0,@"Prepare an unsafe receipt's complete token");
+        if(fd<0)continue;close(fd);
+        NSString *path=[session stringByAppendingPathComponent:@".terminal/checked.json"];
+        if([scenario isEqualToString:@"linked"]){
+            NSString *record=[session stringByAppendingPathComponent:@"receipt.json"];
+            Check(HDWriteJSON(@{@"token":@"fixture",@"deadline":@54,@"checkedAt":@53},record,NULL) && symlink(record.fileSystemRepresentation,path.fileSystemRepresentation)==0,@"Replace the receipt with a link to otherwise valid evidence");
+        }else if([scenario isEqualToString:@"fifo"])Check(mkfifo(path.fileSystemRepresentation,0600)==0,@"Create a nonblocking receipt FIFO");
+        else if([scenario isEqualToString:@"directory"])Check([fm createDirectoryAtPath:path withIntermediateDirectories:NO attributes:nil error:nil],@"Create a directory instead of a receipt");
+        else{
+            NSString *value=[scenario isEqualToString:@"nan"]?@"NaN":[scenario isEqualToString:@"infinity"]?@"Infinity":@"1e400";
+            NSString *raw=[NSString stringWithFormat:@"{\"token\":\"fixture\",\"deadline\":54,\"checkedAt\":%@}",value];
+            Check([raw writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil],@"Write raw nonfinite/overflow clock evidence");
+        }
+        Check(HDRuntimeTerminalError(session,@"fixture").code==70,@"Linked/special/nonfinite receipt evidence cannot authorize success");
+    }
+}
 static void CheckWorkerTerminalPrecedence(NSString *root){
     NSFileManager *fm=NSFileManager.defaultManager;
-    for(NSString *scenario in @[@"worker-success",@"worker-timeout-success",@"worker-timeout-failure",@"worker-timeout-io",@"worker-failure",@"worker-pending",@"worker-missing"]){
+    for(NSString *scenario in @[@"worker-success",@"worker-timeout-success",@"worker-timeout-failure",@"worker-timeout-io",@"worker-late-success",@"worker-late-failure",@"worker-late-io",@"worker-failure",@"worker-pending",@"worker-missing",@"worker-unchecked",@"worker-finishing"]){
         NSString *session=[root stringByAppendingPathComponent:scenario];
         Check([fm createDirectoryAtPath:session withIntermediateDirectories:NO attributes:nil error:nil],@"Create worker terminal precedence fixture");
-        BOOL timeout=[scenario hasPrefix:@"worker-timeout"],missing=[scenario isEqualToString:@"worker-missing"],pending=[scenario isEqualToString:@"worker-pending"];
+        BOOL timeout=[scenario hasPrefix:@"worker-timeout"],late=[scenario hasPrefix:@"worker-late"],missing=[scenario isEqualToString:@"worker-missing"],pending=[scenario isEqualToString:@"worker-pending"],unchecked=[scenario isEqualToString:@"worker-unchecked"],finishing=[scenario isEqualToString:@"worker-finishing"];
         BOOL failure=[scenario hasSuffix:@"-failure"] || [scenario hasSuffix:@"-io"];
         NSInteger code=[scenario hasSuffix:@"-io"] || [scenario isEqualToString:@"worker-failure"]?74:124;
         int fd=missing?-1:HDPrepareRuntimeCompletion(session,@"fixture",NULL);
         if(!missing){
             Check(fd>=0,@"Prepare the real terminal token for worker validation");if(fd<0)continue;
             if(timeout)Check(HDExpireRuntimeCompletion(fd),@"Choose timeout before writing a provisional summary");
-            else if(!pending)Check(HDCommitRuntimeCompletion(fd)==0,@"Choose committed completion for worker validation");
+            else if(!pending){
+                Check(HDStageRuntimeCompletion(fd)==0,@"Stage completion for worker validation");
+                if(!unchecked)WriteCompletionCheck(session,@"fixture",@54,late?@54:@53);
+                if(!finishing)Check(HDCommitRuntimeCompletion(fd)==0,@"Publish the worker's final complete token");
+            }
             close(fd);
         }
         Check(HDWriteJSON(@{@"token":@"fixture",@"ok":@(!failure)},[session stringByAppendingPathComponent:@"done.json"],NULL),@"Write the actual provisional marker");
@@ -123,8 +197,8 @@ static void CheckWorkerTerminalPrecedence(NSString *root){
         NSDictionary *job=@{@"session":session,@"token":@"fixture",@"requests":@[]};
         NSMutableArray *results=[NSMutableArray array];NSError *error=nil;
         BOOL ok=HDInjectedResults(job,results,&error);
-        if(timeout)Check(!ok && error.code==124 && (!failure || code!=124 || [error.localizedDescription isEqualToString:@"原始失败详情"]),@"Real worker readers reject provisional success or other failure codes after timeout and retain a matching timeout diagnostic");
-        else if(pending || missing)Check(!ok && error.code==70,@"Pending or missing terminal state cannot authorize success despite two OK records");
+        if(timeout || late)Check(!ok && error.code==124 && (!failure || code!=124 || [error.localizedDescription isEqualToString:@"原始失败详情"]),@"Real worker readers reject provisional success or other failure codes after timeout, including expired rename evidence, and retain a matching timeout diagnostic");
+        else if(pending || missing || unchecked || finishing)Check(!ok && error.code==70,@"Pending, finishing, missing or unchecked terminal state cannot authorize success despite two OK records");
         else if(failure)Check(!ok && error.code==74 && [error.localizedDescription isEqualToString:@"原始失败详情"],@"A committed ordinary failure preserves its original status and message");
         else Check(ok && !error,@"Committed completion still permits matching successful records");
     }
@@ -190,6 +264,7 @@ int main(int argc,const char *argv[]){
         CheckRuntimeManifests(path);
         CheckCompletionStates(path);
         CheckTerminalClaims(root);
+        CheckCompletionReceipts(root);
         CheckWorkerTerminalPrecedence(root);
         error=nil;
         NSMutableString *payload=[NSMutableString stringWithCapacity:9*1024*1024];

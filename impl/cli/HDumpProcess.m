@@ -451,7 +451,7 @@ static BOOL HDRunFrontBoardJob(NSString *bundleID,NSDictionary *job,NSString *ru
             if(container){
                 base=HDHostPath([container stringByAppendingPathComponent:[NSString stringWithFormat:@"tmp/hdump-%@",job[@"token"]]]);
                 NSString *terminal=[base stringByAppendingPathComponent:@"session/.terminal"];
-                marker=[NSFileManager.defaultManager fileExistsAtPath:[terminal stringByAppendingPathComponent:@"complete.json"]] || [NSFileManager.defaultManager fileExistsAtPath:[terminal stringByAppendingPathComponent:@"timeout.json"]];
+                marker=([NSFileManager.defaultManager fileExistsAtPath:[terminal stringByAppendingPathComponent:@"complete.json"]] && [NSFileManager.defaultManager fileExistsAtPath:[terminal stringByAppendingPathComponent:@"checked.json"]]) || [NSFileManager.defaultManager fileExistsAtPath:[terminal stringByAppendingPathComponent:@"timeout.json"]];
             }
             double now=HDClock();
             if(HDFrontBoardOutputSettled(pid,marker,now,&exitedAt)){finished=YES;pid=0;break;}

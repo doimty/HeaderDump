@@ -1,4 +1,11 @@
 # DEVLOG
+## 模块：暂存收尾后的期限证据与有界最终发布（2026-12-18 CST）
+- 换机恢复先核对分支/四份未提交草稿，deploy key fetch确认HEAD与origin/feat/v0.1同为`5ad095c`，main仍`9e51db2`。保留草稿继续核对：原先pending直接改为complete后不再读时钟，rename本身跨过25秒而timer迟到可接受成功；草稿在complete后写checked又会过早关闭watchdog，不能直接提交。
+- 现分两次源记录争用：summary/done写完后pending→finishing，记录暂存rename返回后的单调时钟到checked.json，再以finishing→complete发布最终终态。watchdog可把pending或finishing改为timeout，不能撤销最终complete；在检查收尾文件状态后才撤销complete的竞态方案未保留。暂存返回时恰好/超过25秒退出124，时间确认需同token、有限非负非布尔数字，缺失/无效证据或仍pending/finishing均不授权成功。确认写入和最终发布另设独立一秒退出兜底，不访问Foundation/filesystem；原metadata watchdog在finishing阶段仍可争用。25秒为暂存后观测期限，之后一秒是发布收尾边界，不声称clock/rename/exit原子化或所有文件系统停滞均可诊断为124。
+- FrontBoard无PID的完成提示要求complete+checked或timeout连续一秒，worker继续先终态/时间证据再摘要，已知PID仍等退出；普通失败保留原错误分类，超时仍优先124。README中文、CLI说明、SPEC和VALIDATION同步协议与实际验收范围，CLI/runtime须同包更新。
+- 原生产finalizer+runner回归由22增至28独立场景：暂存返回及时/恰好期限/过期，确认写前停滞/真实确认可见后停滞，以及确认发布后timeout先获胜。仅host写盘边界在两个停滞用例暂停，正常JSON与文件系统保持生产实现，原timer投递仍屏蔽以单独检查显式期限/发布兜底。JSON fixture补23类时间证据（含错token、字段/类型/布尔/负值/非有限数/链接/FIFO/目录），真实stage/commit/expire竞争与确认已写但未final的timeout优先；精确抽取worker readers共12类结果组合，包含finishing/无确认和过期确认压住成功/其他失败码。
+- 本机全量静态suite通过5 Python AST、4 shell/postinst、9 Python heredoc、4 plist、workflow6脚本/工具链/分支/3产物、81双语键/92引用、UIKit/字体、8 Markdown/链接、九类native入口和括号/diff。实际执行三份生产文本抽取并逐字比对，确认28场景唯一且接入，复核stage→兜底→clock→checked→deadline→final commit顺序与expiry不重命名complete。没有本地构建/原生fixture/UI或设备程序执行，没有手动触发Codemagic；对应deb/SHA256、host-checks/package-check与discover9.59.1/iOS15.1.1原机仍待验收，不合main，goal active。
+
 ## 模块：注入收尾与watchdog争用同一终态记录（2026-12-18 CST）
 - 从干净同步 `7d7a17a` 接续，fetch确认feature与origin一致，main仍9e51db2。复核发现finalizer先占hdFinished后写出成功summary/done，watchdog reporter因已被占用直接返回并_exit124，FrontBoard无法取得退出码仍能接受成功文件；单独增加期限guard或收集宽限无法阻止这条顺序。
 - 新会话以exclusive mkdir/openat创建`.terminal/pending.json`，关闭写入后保留目录fd；普通收尾在JSON写完/原期限复查后rename同一pending到complete，watchdog先rename到timeout再report/exit。源记录只存在一份，只有一方能成功；超时获胜时残留成功JSON不能反转终态，正常提交先获胜时迟到timer无效。claim/report前先安排独立一秒硬退出，兜底只读原子标志并_exit，不进入Foundation或filesystem；目录重命名/时钟与设备调度的实际时序仍待CI/原机。
