@@ -1,4 +1,9 @@
 # DEVLOG
+## 最新接续检查点（2026-12-18 CST，feat/v0.1）
+- 从干净同步 `51b3f65` 逐模块deploy key非force推送 `2b9e351`（CLI默认点号名称在已导出可见）、`c69dbf6`（两秒finalization回复超时124，poll/正文迟到拒绝）、`10c29fc`（100秒注入等待的进度/正文读取后期限复查）、`359e233`（类名与公共头typedef/宏冲突，四入口统一校验）。换机后重新fetch核对，本批原改动/提交均保留，记录前工作树干净、feature0/0，main仍9e51db2未合。
+- 全量本机静态suite通过5 Python AST、4 shell/postinst、8 Python heredoc、4 plist/entitlements、workflow6脚本/指定机型与Xcode16.4/两分支/3产物、81双语键/92lookup、UIKit/字体、8 Markdown/README链接、九类native接入与Objective-C括号/diff。额外实际执行两个CI生产文本抽取并逐字比对，复核回复读前后期限/取消优先、测试clock宏只在host forced include、类名四入口/其他作用域隔离与新头文件clang gate。未调用clang/swiftc/Go、未编译或执行native fixture/UI/设备代码。
+- 下一份验收构建需覆盖 `359e233` 及全部前序启动修复，归档对应完整build ID/终态、deb/SHA256、host-checks.txt、package-check.json，再以discover9.59.1/iOS15.1.1原机复验启动响应、单/全映像、取消/超时、清理和归属。现有main不变；watchdog与成功标记的并发发布仍未由本批证明原子化，不把两类新增host边界用例当成设备通过。没有新live build handle，不重触发已有成功构建，goal继续active。后继优先处理真实CI/设备结果；否则沿现有实现只修证据明确的问题，避免为猜测扩大未验证改动。
+
 ## 模块：生成公共头的类名前置声明冲突（2026-12-18 CST）
 - 从干净同步 `10c29fc` 接续，decoder原将id/Class/SEL/IMP/BOOL/objc_objectptr_t/NSZone视作普通对象类名，产生与objc/objc.h及自有NSZone typedef冲突的@class；动态runtime类、父类与外部category还有相同入口。只读核对Apple objc4-818.2 objc.h与LLVM llvmorg-19.1.7 SemaDeclObjC.cpp的ActOnForwardClassDeclaration，不同种已有声明会报err_redefinition_different_kind；未调用编译器验证。
 - 新增仅类位置的HDClassIdentifier，在原语言关键字规则上排除公共头中已知typedef/宏。命名对象回退id并保留合法协议限定、输出具体warning；冲突runtime类/category跳过，类清单保留原名/原因，父类省略继承并加注释。普通标识符/selector校验保持，不能将BOOL等typedef拼写在其他合法作用域一律禁用。

@@ -197,6 +197,12 @@ live/EPERM/退出/重置/PID0边界，新增第8段Python heredoc。仅静态核
 本机当前没有 Codemagic/Vault 认证入口，API 只读请求为401，公开 GitHub checks/status未提供
 可用构建链接；本批没有新 build ID 或 deb，也没有重复触发已成功构建。
 
+`2b9e351` 对齐CLI默认点号输出名的可见性；`c69dbf6` 与 `10c29fc` 补齐两秒收尾回复、
+100秒注入回复在poll/进度/正文读取后的期限，新增五个真实socket场景接入原supervisor gate。
+`359e233` 对公共头已有typedef/宏增加类位置校验，decoder回退保留协议限定，generator的
+真实动态冲突类/子类接入原头文件clang gate。四模块均只取得本机静态证据，新增Mac回归未
+编译执行；下一份验收构建须覆盖 `359e233`。仍需对应deb/两报告及原机watchdog复验，未合main。
+
 ## 构建证据（历史失败与后续接续记录）
 
 2026-12-17 从远端接入的 DEVLOG 提供了以下后续记录。本机只读审阅提交与记录，未重新运行
