@@ -13,16 +13,51 @@
 #include <stdlib.h>
 
 static NSString *HDString(const char *p) {return p?[NSString stringWithUTF8String:p]?:@"":@"";}
+static NSString *HDDigestedHeaderFile(NSString *leaf) {
+    NSData *bytes=[leaf dataUsingEncoding:NSUTF8StringEncoding];
+    unsigned char digest[CC_SHA256_DIGEST_LENGTH];CC_SHA256(bytes.bytes,(CC_LONG)bytes.length,digest);
+    NSMutableString *shortened=[NSMutableString stringWithFormat:@"%@-",[leaf substringToIndex:MIN(leaf.length,160u)]];
+    for(NSUInteger i=0;i<sizeof(digest);i++)[shortened appendFormat:@"%02x",(unsigned)digest[i]];
+    [shortened appendString:@".h"];return shortened;
+}
 static NSString *HDHeaderFile(NSString *name,NSString *suffix) {
     // All callers use validated ASCII declaration identifiers. Keep ordinary
     // names, but map oversized leaves before either writing or importing them.
     NSString *leaf=[name stringByAppendingString:suffix];
-    if(leaf.length<=255)return leaf;
-    NSData *bytes=[leaf dataUsingEncoding:NSUTF8StringEncoding];
-    unsigned char digest[CC_SHA256_DIGEST_LENGTH];CC_SHA256(bytes.bytes,(CC_LONG)bytes.length,digest);
-    NSMutableString *shortened=[NSMutableString stringWithFormat:@"%@-",[leaf substringToIndex:160]];
-    for(NSUInteger i=0;i<sizeof(digest);i++)[shortened appendFormat:@"%02x",(unsigned)digest[i]];
-    [shortened appendString:@".h"];return shortened;
+    return leaf.length<=255?leaf:HDDigestedHeaderFile(leaf);
+}
+static NSDictionary<NSString *,NSString *> *HDUniqueHeaderFiles(NSArray<NSString *> *files,HDTypeDecoder *decoder) {
+    // ObjC names are case-sensitive; common Mac export destinations are not.
+    // Reserve every existing spelling before assigning aliases, including the
+    // shared types file, so no generated alias can overwrite another header.
+    NSMutableDictionary<NSString *,NSNumber *> *counts=[NSMutableDictionary dictionary];
+    NSMutableSet *occupied=[NSMutableSet set];
+    for(NSString *file in files){
+        [decoder checkpoint];NSString *key=file.lowercaseString;
+        counts[key]=@([counts[key] unsignedIntegerValue]+1);[occupied addObject:key];
+    }
+    NSMutableDictionary *renamed=[NSMutableDictionary dictionary];
+    for(NSString *file in [files sortedArrayUsingSelector:@selector(compare:)]){
+        [decoder checkpoint];if([counts[file.lowercaseString] unsignedIntegerValue]<2)continue;
+        NSString *base=HDDigestedHeaderFile(file),*candidate=base;NSUInteger suffix=0;
+        while([occupied containsObject:candidate.lowercaseString]){
+            [decoder checkpoint];candidate=[NSString stringWithFormat:@"%@-%lu.h",base.stringByDeletingPathExtension,(unsigned long)++suffix];
+        }
+        renamed[file]=candidate;[occupied addObject:candidate.lowercaseString];
+        [decoder warn:[NSString stringWithFormat:@"Header filename %@ conflicts without case sensitivity; emitted %@.",file,candidate]];
+    }
+    return renamed;
+}
+static NSString *HDRemapHeaderImports(NSString *text,NSDictionary<NSString *,NSString *> *renamed,HDTypeDecoder *decoder) {
+    if(!renamed.count)return text;
+    NSMutableArray<NSString *> *lines=[[text componentsSeparatedByString:@"\n"] mutableCopy];
+    for(NSUInteger i=0;i<lines.count;i++){
+        [decoder checkpoint];NSString *line=lines[i];
+        if(![line hasPrefix:@"#import \""] || ![line hasSuffix:@"\""])continue;
+        NSString *dependency=[line substringWithRange:NSMakeRange(9,line.length-10)],*mapped=renamed[dependency];
+        if(mapped)lines[i]=[NSString stringWithFormat:@"#import \"%@\"",mapped];
+    }
+    return [lines componentsJoinedByString:@"\n"];
 }
 static NSString *HDSDKRootHeader(NSString *name) {
     if([name isEqualToString:@"NSObject"])return @"#import <objc/NSObject.h>\n";
@@ -563,21 +598,26 @@ static NSDictionary *HDGenerateHeadersBody(NSString *image,NSString *directory,H
         if(missing){if(error)*error=HDError(65,[NSString stringWithFormat:@"Cannot resolve generated header dependency %@ of %@.",missing,file]);return nil;}
     }
     NSString *structs=[HDSafeName(image.lastPathComponent) stringByAppendingString:@"-Structs.h"];
+    NSArray<NSString *> *bodyFiles=[bodies.allKeys sortedArrayUsingSelector:@selector(compare:)];
+    NSDictionary<NSString *,NSString *> *renamed=HDUniqueHeaderFiles([bodyFiles arrayByAddingObject:structs],decoder);
+    structs=renamed[structs]?:structs;
     NSMutableString *preamble=[NSMutableString stringWithFormat:@"// HeaderDump %s — %@\n// Runtime metadata: category properties may be merged; private superclasses need their headers.\n#pragma once\n#import \"%@\"\n",HD_VERSION,HDComment(image),structs];
     for(NSString *name in [protocols.allKeys sortedArrayUsingSelector:@selector(compare:)]){[decoder checkpoint];[preamble appendFormat:@"@protocol %@;\n",name];}
-    for(NSString *file in [bodies.allKeys sortedArrayUsingSelector:@selector(compare:)]){
+    NSMutableArray<NSString *> *files=[NSMutableArray array];
+    for(NSString *file in bodyFiles){
         [decoder checkpoint];
-        NSError *failure=nil;BOOL wrote=NO;
+        NSString *mapped=renamed[file]?:file;NSError *failure=nil;BOOL wrote=NO;
         @autoreleasepool {
-            NSString *text=[preamble stringByAppendingString:bodies[file]];
-            wrote=HDWriteGeneratedHeader(text,file,directory,&failure);
+            NSString *text=[preamble stringByAppendingString:HDRemapHeaderImports(bodies[file],renamed,decoder)];
+            wrote=HDWriteGeneratedHeader(text,mapped,directory,&failure);
         }
         // Complete autoreleasing NSError writeback into a strong local before
         // draining the pool, then publish the error to the caller outside it.
         if(!wrote){if(error)*error=failure;return nil;}
+        [files addObject:mapped];
     }
     if(!HDWriteGeneratedHeader(decoder.structureHeader,structs,directory,error))return nil;
-    NSMutableArray *files=[[bodies.allKeys sortedArrayUsingSelector:@selector(compare:)] mutableCopy];[files addObject:structs];
+    [files addObject:structs];
     NSDictionary *summary=@{@"image":image,@"classes":@(classes.count),@"protocols":@(processed.count),@"headers":@(files.count),@"files":files,@"skippedSwiftOrInvalid":skipped,@"warnings":[NSOrderedSet orderedSetWithArray:decoder.warnings].array};
     // File writes and summary assembly can outlast the last metadata check.
     // Retain partial files for inspection, but never publish expired success.

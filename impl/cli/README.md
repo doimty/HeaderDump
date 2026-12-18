@@ -396,6 +396,13 @@ omitted with warnings, and macro-named custom accessors use the ordinary accesso
 fallback. Typedef spellings such as BOOL/SEL/NSZone remain legal member names;
 their restriction applies only where a class declaration would conflict. Prefixed
 aggregate tags and suffixed field labels can retain the original macro spelling.
+Before runtime headers are published, case-insensitive filename collisions also
+receive deterministic digest aliases. All original leaves are reserved before
+assigning aliases; superclass/protocol imports, the shared-types import and the
+manifest use the same final mapping. Both case-sensitive declaration identities
+survive on common case-insensitive export volumes. Ordinary filenames and the
+existing long-name digest format stay unchanged; each renamed leaf is reported
+in warnings. This mapping applies to the runtime generator.
 The same exact-name filter covers Clang's object-like context macros __LINE__,
 __FILE__, __DATE__, __TIME__, __COUNTER__, __FLT_EVAL_METHOD__, __BASE_FILE__,
 __INCLUDE_LEVEL__, __TIMESTAMP__, __FILE_NAME__ and the module-dependent __MODULE__.

@@ -1,4 +1,11 @@
 # DEVLOG
+## 模块：runtime头文件大小写冲突保留声明（2026-12-18 CST）
+- VM恢复后核对feat/v0.1/27ccf48干净，deploy key fetch确认feature0/0，保留7e33d35/875e9ab与前序异步启动修复。重新通读SPEC/MATERIALS、当前生成器/decoder、supervisor与UIKit四页，未丢未提交内容。只读27ccf48公开checks/Actions均0、status pending且statuses空，不能确认为live Codemagic；没有重触发已成功构建，也没有切换或合并独立UI分支。
+- 明确缺口：ObjC类/协议名区分大小写，但原HDHeaderFile只映射超长名，Foo/FOO等合法runtime名称生成的路径在不区分大小写的APFS目的卷上互相覆盖，summary的精确字符串去重又无法发现。发布前现按lowercaseString分组，先预留所有原叶名（含Structs头），仅冲突项分配带完整SHA256的稳定别名，碰到已占用别名再加编号。复用原超长名称摘要helper且普通/原超长格式保留，别名最多248个ASCII字节，类/协议标识符不变。
+- 父类/协议依赖在原逻辑名上完整检查后，写盘时逐行仅改本地#import引用，preamble的共享头与最终manifest也用同一映射；映射/改写循环仍协作checkpoint，不引入全局状态或持有目标Class，每个改名记录具体warning。本模块只覆盖runtime generator，未将ipsw或文件系统检查写成已验证。
+- 原HeaderGeneratorTests沿既有inventory/dladdr边界注册真实大小写父类/父协议/外部category及两子类/共同adopter，共10个输出头；检查折叠后唯一、每声明独立、所有本地import可解析、两子类父类各准确、两父协议均保留、普通名不变、六映射warning和重复输出稳定。两子类头加入原Mac clang gate，不新增程序，不调用目标IMP；原超长/255字节三边界回归保持。
+- 同范围全套静态suite及映射/引用/manifest/命名预算和fixture专项核验通过，未编译执行原生/Swift/UI/Go/设备；对应Mac回归、deb/SHA256/两报告及discover9.59.1/iOS15.1.1原机仍待证据。README/CLI/VALIDATION如实同步，goal active，不合main。
+
 ## 接续检查点（2026-12-18 CST，上下文宏与FrontBoard退出身份）
 - 本轮从干净d90cc2a接续现有实现，逐模块deploy key非force推送7e33d3517bbb3919228cc86901bdf14e3ab1285e（11个Clang上下文宏名精确过滤、原decoder/generator回归）和875e9ab（FrontBoard首次ESRCH释放PID、独立一秒退出宽限及原supervisor回归）。记录前工作树干净、feature与origin同875e9ab且0/0；main仍9e51db2，未合并。最后fetch仅发现独立UI分支更新至829f01b，未切换/合并。
 - /tmp辅助文件曾再次清空，已重建headerdump-static-audit.py并通过5Python AST、4shell/postinst+wrapper、10heredoc、4plist、workflow6脚本/工具链/两分支/3产物、82双语键/94lookup、UIKit/字体、8Markdown/链接、十类Mac入口/注入syntax gate、四生产文本抽取实际执行逐字相等、38ObjC/C括号/diff及两模块专项静态检查。PPMacroExpansion固定LLVM19.1.7注册与11名逐项相等；FrontBoard清PID先于取消/期限、已退出与无PID状态分开、两清理guard保持。未编译执行原生/Go/Swift/UI/设备，不能记作新增回归运行通过。

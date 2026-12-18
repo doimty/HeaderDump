@@ -32,7 +32,8 @@ gid_t HDTestGetEGID(void){return HD_MOBILE_GID;}
 static NSUInteger runtimeLoadAttempts;
 void *HDTestDlopen(const char *path,int mode){runtimeLoadAttempts++;return dlopen(path,mode);}
 static NSArray<NSString *> *longHeaderInventory,*preambleInventory;
-static const void *longHeaderCategoryMethod,*preambleCategoryMethod;
+static const void *longHeaderCategoryMethod,*preambleCategoryMethod,*caseHeaderCategoryMethod;
+static NSArray<NSString *> *caseHeaderInventory;
 static unsigned inventoryPhase;
 static void *inventoryAllocation;
 static NSUInteger inventoryCopies,inventoryReleases;
@@ -100,8 +101,8 @@ struct objc_method_description *HDTestProtocolCopyMethodDescriptionList(Protocol
 // production generator still reads real class/method/property/protocol metadata;
 // its normal executable inventory remains unchanged.
 const char **HDTestCopyClassNamesForImage(const char *image,unsigned int *count) {
-    if(strcmp(image,"/fixture/LongHeaders")==0 || strcmp(image,"/fixture/PreambleNames")==0){
-        NSArray<NSString *> *inventory=strcmp(image,"/fixture/LongHeaders")==0?longHeaderInventory:preambleInventory;
+    if(strcmp(image,"/fixture/LongHeaders")==0 || strcmp(image,"/fixture/PreambleNames")==0 || strcmp(image,"/fixture/CaseHeaders")==0){
+        NSArray<NSString *> *inventory=strcmp(image,"/fixture/LongHeaders")==0?longHeaderInventory:strcmp(image,"/fixture/PreambleNames")==0?preambleInventory:caseHeaderInventory;
         const char **names=calloc(inventory.count+1,sizeof(char *));
         if(!names){*count=0;return NULL;}
         for(NSUInteger i=0;i<inventory.count;i++)names[i]=inventory[i].UTF8String;
@@ -325,6 +326,7 @@ int HDTestDladdr(const void *address,Dl_info *info) {
     // IMP to the synthetic image; method tables and declarations remain real.
     if(address==longHeaderCategoryMethod)info->dli_fname="/fixture/LongHeaders";
     if(address==preambleCategoryMethod)info->dli_fname="/fixture/PreambleNames";
+    if(address==caseHeaderCategoryMethod)info->dli_fname="/fixture/CaseHeaders";
     // Only symbol attribution is fixed here: all four IMPs and their metadata
     // come from the real category above. Do not depend on local-symbol export
     // choices of the Mac linker to exercise category recovery deterministically.
@@ -346,6 +348,7 @@ static NSUInteger PropertyCount(NSString *header,NSString *name) {
 static void HDInvalidReturn(id object,SEL selector){(void)object;(void)selector;}
 static void HDInvalidArgument(id object,SEL selector,void *value){(void)object;(void)selector;(void)value;}
 static void HDLongCategory(id object,SEL selector){(void)object;(void)selector;}
+static void HDCaseCategory(id object,SEL selector){(void)object;(void)selector;}
 static int HDPreambleValue(void *object,SEL selector){(void)object;(void)selector;return 1;}
 static void CheckPreambleClassNames(NSString *root){
     NSArray<NSString *> *contextMacros=@[@"__LINE__",@"__FILE__",@"__DATE__",@"__TIME__",@"__COUNTER__",@"__FLT_EVAL_METHOD__",@"__BASE_FILE__",@"__INCLUDE_LEVEL__",@"__TIMESTAMP__",@"__FILE_NAME__",@"__MODULE__"];
@@ -463,6 +466,81 @@ static void CheckLongHeaderNames(NSString *root) {
     Check(declarations[parent]!=nil && declarations[peer]!=nil && ![declarations[parent] isEqualToString:declarations[peer]],@"Names that differ after a shared 160-byte prefix cannot overwrite each other");
     NSDictionary *repeated=HDGenerateHeaders(@"/fixture/LongHeaders",[directory stringByAppendingString:@"Repeat"],&error);
     Check(repeated!=nil && [repeated[@"files"] isEqual:files],@"Repeated exports produce identical long-name mappings");
+}
+static void CheckCaseHeaderNames(NSString *root){
+    NSString *parent=@"HDGeneratorCaseParent",*upperParent=parent.uppercaseString;
+    NSArray<NSString *> *parents=@[parent,upperParent],*children=@[@"HDGeneratorCaseMixedChild",@"HDGeneratorCaseUpperChild"];
+    for(NSUInteger i=0;i<parents.count;i++){
+        Class __unsafe_unretained cls=objc_allocateClassPair(objc_lookUpClass("NSObject"),parents[i].UTF8String,0);
+        Check(cls!=Nil,@"Allocate a real class pair differing only by case");if(!cls)return;
+        objc_registerClassPair(cls);
+        Class __unsafe_unretained child=objc_allocateClassPair(cls,children[i].UTF8String,0);
+        Check(child!=Nil,@"Allocate a child for each case-sensitive superclass identity");if(!child)return;
+        objc_registerClassPair(child);
+    }
+    NSString *protocolName=@"HDGeneratorCaseProtocol",*upperProtocol=protocolName.uppercaseString;
+    Protocol *protocols[2]={nil,nil};
+    for(NSUInteger i=0;i<2;i++){
+        NSString *name=i?upperProtocol:protocolName;
+        protocols[i]=objc_allocateProtocol(name.UTF8String);
+        Check(protocols[i]!=nil,@"Allocate a real case-sensitive protocol pair");if(!protocols[i])return;
+        objc_registerProtocol(protocols[i]);
+    }
+    Protocol *adopter=objc_allocateProtocol("HDGeneratorCaseAdopter");
+    Check(adopter!=nil,@"Allocate a protocol adopting both case-sensitive parents");if(!adopter)return;
+    protocol_addProtocol(adopter,protocols[0]);protocol_addProtocol(adopter,protocols[1]);objc_registerProtocol(adopter);
+    for(NSString *name in children)Check(class_addProtocol(objc_lookUpClass(name.UTF8String),adopter),@"Adopt the protocol pair through actual runtime metadata");
+    NSString *external=@"HDGeneratorCaseExternal",*upperExternal=external.uppercaseString;
+    for(NSString *name in @[external,upperExternal]){
+        Class __unsafe_unretained cls=objc_allocateClassPair(objc_lookUpClass("NSObject"),name.UTF8String,0);
+        Check(cls!=Nil,@"Allocate a real case-sensitive external category owner");if(!cls)return;
+        Check(class_addMethod(cls,sel_registerName("hd_caseCategory"),(IMP)HDCaseCategory,"v@:"),@"Register category-attributable metadata without invoking its implementation");
+        objc_registerClassPair(cls);
+    }
+    caseHeaderInventory=[parents arrayByAddingObjectsFromArray:children];caseHeaderCategoryMethod=(const void *)(IMP)HDCaseCategory;
+    NSString *directory=[root stringByAppendingString:@"-CaseHeaders"];NSError *error=nil;
+    NSDictionary *summary=HDGenerateHeaders(@"/fixture/CaseHeaders",directory,&error);
+    Check(summary!=nil,error.localizedDescription?:@"Generate case-sensitive metadata without filesystem aliasing");if(!summary)return;
+    NSArray<NSString *> *files=summary[@"files"];NSMutableSet *folded=[NSMutableSet set];
+    NSMutableDictionary<NSString *,NSString *> *declarations=[NSMutableDictionary dictionary];
+    for(NSString *file in files){
+        Check(![folded containsObject:file.lowercaseString],@"The complete manifest stays unique even on a filesystem that ignores case");[folded addObject:file.lowercaseString];
+        Check([file lengthOfBytesUsingEncoding:NSUTF8StringEncoding]<=255,@"Case-collision aliases fit the filesystem leaf limit");
+        NSString *body=[NSString stringWithContentsOfFile:[directory stringByAppendingPathComponent:file] encoding:NSUTF8StringEncoding error:nil];
+        Check(body.length>0,@"Every mapped header exists independently with its own declaration");
+        for(NSString *name in [parents arrayByAddingObjectsFromArray:children])
+            if([body containsString:[NSString stringWithFormat:@"\n@interface %@ : ",name]])declarations[name]=file;
+        for(NSString *name in @[protocolName,upperProtocol,@"HDGeneratorCaseAdopter"])
+            if([body containsString:[NSString stringWithFormat:@"\n@protocol %@\n",name]] || [body containsString:[NSString stringWithFormat:@"\n@protocol %@ <",name]])declarations[name]=file;
+        for(NSString *name in @[external,upperExternal])
+            if([body containsString:[NSString stringWithFormat:@"\n@interface %@ (HeaderDumpRecovered)\n",name]])declarations[name]=file;
+        for(NSString *line in [body componentsSeparatedByString:@"\n"]){
+            if(![line hasPrefix:@"#import \""] || ![line hasSuffix:@"\""])continue;
+            NSString *dependency=[line substringWithRange:NSMakeRange(9,line.length-10)];
+            Check([files containsObject:dependency] && [NSData dataWithContentsOfFile:[directory stringByAppendingPathComponent:dependency]].length>0,@"Every remapped superclass/protocol/shared-type import resolves to its exact manifest leaf");
+        }
+    }
+    Check(files.count==10 && folded.count==10 && declarations.count==9,@"Both classes, both protocols, both categories and their dependents survive in distinct files");
+    NSArray *pairs=@[@[parent,upperParent],@[protocolName,upperProtocol],@[external,upperExternal]];
+    for(NSArray<NSString *> *pair in pairs){
+        NSString *first=declarations[pair[0]],*second=declarations[pair[1]];
+        Check(first.length && second.length && ![first.lowercaseString isEqualToString:second.lowercaseString] && [first containsString:@"-"] && [second containsString:@"-"],@"Each conflicting spelling receives a distinct stable alias while retaining its declaration name");
+    }
+    for(NSUInteger i=0;i<children.count;i++){
+        NSString *file=declarations[children[i]],*dependency=declarations[parents[i]];
+        NSString *body=file?[NSString stringWithContentsOfFile:[directory stringByAppendingPathComponent:file] encoding:NSUTF8StringEncoding error:nil]:nil;
+        Check([file isEqualToString:[children[i] stringByAppendingString:@".h"]] && dependency && [body containsString:[NSString stringWithFormat:@"#import \"%@\"",dependency]],@"Ordinary child filenames remain unchanged and each imports its correctly cased superclass alias");
+    }
+    NSString *adopterFile=declarations[@"HDGeneratorCaseAdopter"];
+    NSString *adopterBody=adopterFile?[NSString stringWithContentsOfFile:[directory stringByAppendingPathComponent:adopterFile] encoding:NSUTF8StringEncoding error:nil]:nil;
+    for(NSString *name in @[protocolName,upperProtocol]){
+        NSString *file=declarations[name];
+        Check(file && [adopterBody containsString:[NSString stringWithFormat:@"#import \"%@\"",file]],@"Protocol parent imports retain both identities after remapping");
+    }
+    NSString *warnings=[summary[@"warnings"] componentsJoinedByString:@"\n"];
+    Check([warnings componentsSeparatedByString:@"conflicts without case sensitivity"].count==7,@"Every renamed class/protocol/category filename has one concrete diagnostic");
+    NSDictionary *repeated=HDGenerateHeaders(@"/fixture/CaseHeaders",[directory stringByAppendingString:@"Repeat"],&error);
+    Check(repeated!=nil && [repeated[@"files"] isEqual:files],@"Case-collision mappings are deterministic across repeated exports");
 }
 static void RegisterSetterMetadata(Class cls,Protocol *protocol){
     // None of these methods is called. Both public metadata APIs feed the real
@@ -936,6 +1014,7 @@ int main(int argc,const char *argv[]){
         CheckLongHeaderNames(root);
         CheckPreambleClassNames(root);
         CheckSkippedMemberBudget(image,root);
+        CheckCaseHeaderNames(root);
         Check(metadataInitializations==0 && metadataRetains==0,@"Repeated, loaded-image, external-category and failed exports never message the custom-RR target");
         fprintf(stderr,"Header generator: %s (%lu failures)\n",failures?"FAILED":"passed",(unsigned long)failures);
         return failures?1:0;
