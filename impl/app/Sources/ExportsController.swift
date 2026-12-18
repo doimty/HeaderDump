@@ -33,6 +33,12 @@ enum ExportFiles {
         let token = UUID(); pendingDeletions[token] = resolvedPath(url); return token
     }
     static func finishDeletion(_ token: UUID) { pendingDeletions.removeValue(forKey: token) }
+    static func checkShareAllowed(_ url: URL) throws {
+        // Share entry and archive completion use the same main-queue deletion
+        // reservations as export starts. Check the source again after archiving.
+        guard canDelete(url) else { throw HDError(L("export_in_progress")) }
+        guard !isBeingDeleted(url) else { throw HDError(L("deletion_in_progress")) }
+    }
     static func checkShareFile(_ url: URL) throws {
         // The file may have changed since a directory scan or a failed preview.
         // Inspect the current final component without following a link.
@@ -270,7 +276,8 @@ final class ExportsController: HouseTableController, UISearchResultsUpdating {
     }
     private func shareArchive(_ url: URL) {
         guard !archiving else { return }
-        guard ExportFiles.canDelete(url) else { showError(HDError(L("export_in_progress"))); return }
+        do { try ExportFiles.checkShareAllowed(url) }
+        catch { showError(error); return }
         archiveError = nil; displayResults(); archiving = true
         let spinner = UIActivityIndicatorView(style: .medium); spinner.startAnimating()
         navigationItem.titleView = spinner
@@ -288,8 +295,9 @@ final class ExportsController: HouseTableController, UISearchResultsUpdating {
                 // A directory archive can finish after navigation or another
                 // presentation. Discard its temporary snapshot in that case.
                 guard canPresent else { ExportFiles.removeTemporaryShare(archive); return }
-                guard ExportFiles.canDelete(url) else {
-                    ExportFiles.removeTemporaryShare(archive); self.showError(HDError(L("export_in_progress"))); return
+                do { try ExportFiles.checkShareAllowed(url) }
+                catch {
+                    ExportFiles.removeTemporaryShare(archive); self.showError(error); return
                 }
                 self.share(archive)
             case .failure(let error):

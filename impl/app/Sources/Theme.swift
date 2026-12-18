@@ -253,8 +253,10 @@ extension UIViewController {
         alert.addAction(UIAlertAction(title: L("done"), style: .default)); present(alert, animated: true)
     }
     func share(_ url: URL, anchor: UIBarButtonItem? = nil) {
-        guard ExportFiles.canDelete(url) else { showError(HDError(L("export_in_progress"))); return }
-        do { try ExportFiles.checkShareFile(url) } catch {
+        do {
+            try ExportFiles.checkShareAllowed(url)
+            try ExportFiles.checkShareFile(url)
+        } catch {
             ExportFiles.removeTemporaryShare(url); showError(error); return
         }
         let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)

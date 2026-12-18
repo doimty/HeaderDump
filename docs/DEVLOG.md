@@ -1,4 +1,10 @@
 # DEVLOG
+## 模块：分享入口检查后台删除的路径（2026-12-18 CST）
+- 接续从干净ec864dd核对feat/v0.1，deploy key fetch后本地/远端0/0，未切换分支。发现目录分享和公共文件分享原只用canDelete防止运行中导出，未查pendingDeletions；已确认的后台递归删除仍可与同树的新分享同时开始，归档成功回调也只复查导出状态。
+- 在ExportFiles加小型checkShareAllowed，复用原canDelete及isBeingDeleted，分别保留导出中/删除中的现有双语诊断。目录归档前检查一次，成功回调呈现前再次检查原目录；公共share覆盖预览头文件、保存的ZIP行与临时快照，先检查状态再lstat当前文件。回调拒绝/公共入口失败时清理本进程拥有的精确临时快照，不按文件名猜归属；登记/检查/清理保持主队列，不在后台读删除表。
+- 只覆盖检查当时已登记的相等/祖先/后代删除，不给归档或系统后续读取增加整段预留，不声称能冻结外部变化；兄弟路径和删除结束后的重试沿原路径。README、app说明与VALIDATION已写明行为和边界。该局部UIKit接线未新增镜像测试或原生程序，专项静态检查三处入口/原目录复查/状态先于归档与lstat/两个失败清理/现有双语键及主队列交付。
+- 全量静态suite通过：5Python AST、4shell/postinst+wrapper、10Python heredoc、4plist、workflow6脚本/工具链/两分支/3产物、82双语键/94字面量lookup、UIKit/字体、8Markdown/链接、十类Mac入口/注入syntax gate、四份生产文本抽取逐字比对、38ObjC/C括号与diff。未编译或执行Swift/原生/UI/设备；本模块仍待对应CI与设备分享/删除交互，不重触发已成功构建、不合main，goal active。
+
 ## 模块：省略成员也纳入逐项协作预算（2026-12-18 CST）
 - 换机后从干净0f25ea8恢复，deploy key fetch确认feature0/0；远端新增独立feat/liquid-glass-ui，未切换或合并。继续审计发现HDProtocolHeader方法循环只有进入HDMethod才逐项checkpoint，重复selector/属性提供的setter/空selector直接continue；类方法的重复项检查在checkpoint前，类属性的NSObject省略分支也绕过HDProperty的检查。表复制后的单次检查不能覆盖长串省略项的分片。
 - 协议方法与类属性循环首部加checkpoint，类方法原checkpoint移到selector去重前。所有省略/恢复typed setter路径消耗同一协作预算/32单元yield，既有声明去重/required优先、属性恢复、空表copy后检查、finally释放和独立watchdog保持；不声称可打断进行中的runtime查询。

@@ -108,7 +108,12 @@ another overlapping deletion, reports that the folder is still being deleted.
 This prevents the app's own recursive removal from deleting a newly started export
 after switching tabs or changing the output setting. Each operation releases only
 its own reservation, even if the initiating page has gone away; unrelated paths
-remain available. External filesystem changes are outside this app-local reservation.
+remain available. Directory-share entry and every direct file-share entry (including
+the header preview and saved ZIP rows) check the same reservations. Archive completion
+checks the original source again before presenting its temporary ZIP, and discards
+that snapshot if the source is currently being deleted. These checks do not reserve
+the tree for the duration of archiving or freeze files after the system sheet opens.
+External filesystem changes are outside this app-local reservation.
 Export-folder searches use the same cancellable background filtering and revision
 checks as app/system catalogs. A large header directory is not compared on the UI
 thread; clearing a query restores the current scan immediately, and results from
