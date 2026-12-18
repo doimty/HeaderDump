@@ -19,6 +19,8 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 收尾）、`59fe8c4`（Clang所有权/Darwin空值宏名过滤）及前序全部启动修复。
 续接还补三个顶层runtime复制清单的异常释放：原generator入口接入三清单×预算/回调异常
 六场景，实际copy/free计数和错误/无头文件断言待Mac CI，本机仅静态核验。
+局部成员表随后同样补@finally，原fixture再覆盖八类真实复制表的预算中断与嵌套外层清理；
+copy后预算检查覆盖空表，仅静态接线核验，仍待CI/设备。
 已接入远端`b16e4d3`的设备反馈，构建同时需覆盖
 `8f10b38`（缺完成记录诊断）、`5552357`（解密权限SDK/取消/收尾）、`cbf171f`（supervisor收割后期限）及
 此前`306177d`（暂存时钟确认及最终终态争用）、
@@ -82,6 +84,7 @@ PROT_EXEC映射EPERM；`b16e4d3`的CS_DEBUGGED获取/重试同样未经新构建
 | 生成头文件写入失败 | 原 Mac generator fixture，在输出空目录检查后分别注入类头/公共类型头的目录碰撞 | 两个生产写入出口均返回 HeaderDump/74，诊断含具体文件名与 Foundation 原因，输出目录及已有文件保留；成功声明仍通过原 clang gate | 用例已写，待 CI |
 | runtime 每文件发布临时对象 | 依赖校验/普通头发布的局部autoreleasepool，pool外strong missing/failure；沿原Mac generator完整清单/依赖/类头写失败/最终头预算回归 | 每文件辅助对象及时排空，依赖名与NSError跨pool后仍有效，失败仍65/74且保留详情，完整导出/最终预算正常；大应用设备内存与响应另实测，不声称固定内存上限 | 源码/ARC寿命静态复核，原生回归未执行，待CI/设备 |
 | 顶层runtime清单异常释放 | HDGenerateHeadersBody三份copy数组各有@finally；原generator fixture调用真实copy、host-only转发free并计数 | 映像类名/全局类/全局协议三类扫描中预算终止或普通回调异常时，选定数组恰好copy/free一次，状态仍124/原异常且无成功清单/已发布头；不retain/initialize目标类，不声称全部嵌套表或固定内存界限 | 六场景接线/unsafe类型/宏隔离/finally与固定objc4源码静态核验，未编译执行，待CI/设备 |
+| 局部runtime成员表异常释放 | 类/category方法、ivar、属性/attribute与协议父表/属性/方法复制数组均用@finally，copy后checkpoint；原generator fixture八类真实copy/free计数 | 每类表中断时选定copy/free各一次，所有嵌套外层copy/free相等且零遗留表、仍124/无已发布头；空表/省略条目不绕过预算，查询返回后再释放；unsafe Class传递不触发custom-RR | 八场景/十处member finally/宏隔离/作用域与预算顺序静态复核，未编译执行，待CI/设备 |
 | runtime 超长头文件名与导入 | HDHeaderFile 共用于类/协议/category 文件及父类/协议导入/依赖校验，原 Mac generator 的真实动态元数据与既有 clang gate | 三类恰好255字节叶名不变；超长叶名227字节且同前缀不覆盖，完整声明名保留；manifest指向实际文件、所有导入可解析，父子类/协议头clang检查通过，重复导出映射稳定 | 源码/fixture已补，仅静态复核，未编译执行，待CI/设备 |
 | 注入失败标记退出码 | runtime summary 的 errorCode、直接 spawn 失败详情/FBS 完成读取、原 Mac JSON fixture 写盘/读取记录 | token 与双方失败状态验证后保留合法退出码和中文诊断，旧版/布尔/零/小数/非数值/越界回退 70；异常成功标记和清单不能覆盖状态，runtime 失败仍 fatal、不成为扩展启动跳过 | 用例已写，待 CI/设备 |
 | 注入timeout的直接退出状态 | HDInjection在写JSON前记住timeout原因，finalizer直接退出124；worker只用同为124的有效失败标记细化已有timeout | watchdog reporter进入finalizer退出时不旁路124，summary/done写失败仍124；有效timeout标记保留具体原因，其他失败标记不覆盖supervisor已给出的124；普通失败仍70后读详情 | 生产入口/worker调用链静态复核，原入口Mac syntax gate与JSON记录124边界已接入，真实finalizer/进程时序未运行，待CI/设备 |

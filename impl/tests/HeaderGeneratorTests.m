@@ -1,6 +1,14 @@
 #undef objc_copyClassNamesForImage
 #undef objc_copyClassList
 #undef objc_copyProtocolList
+#undef class_copyProtocolList
+#undef protocol_copyProtocolList
+#undef class_copyIvarList
+#undef class_copyPropertyList
+#undef property_copyAttributeList
+#undef class_copyMethodList
+#undef protocol_copyPropertyList2
+#undef protocol_copyMethodDescriptionList
 #undef free
 #undef dladdr
 #undef dlopen
@@ -28,10 +36,19 @@ static const void *longHeaderCategoryMethod,*preambleCategoryMethod;
 static unsigned inventoryPhase;
 static void *inventoryAllocation;
 static NSUInteger inventoryCopies,inventoryReleases;
+static NSMutableSet<NSValue *> *memberAllocations;
+static NSUInteger memberCopies,memberReleases;
+static void HDTrackMemberCopy(void *allocation,unsigned count,unsigned phase){
+    if(inventoryPhase<4 || !allocation)return;
+    [memberAllocations addObject:[NSValue valueWithPointer:allocation]];memberCopies++;
+    if(inventoryPhase==phase && count && !inventoryAllocation){inventoryCopies++;inventoryAllocation=allocation;}
+}
 // Only count the selected real runtime copy, never replace its contents. The
 // production free is observed before forwarding it to the real allocator.
 void HDTestGeneratorFree(void *allocation){
     if(inventoryPhase && allocation && allocation==inventoryAllocation)inventoryReleases++;
+    NSValue *pointer=allocation && memberAllocations?[NSValue valueWithPointer:allocation]:nil;
+    if(pointer && [memberAllocations containsObject:pointer]){[memberAllocations removeObject:pointer];memberReleases++;}
     free(allocation);
 }
 Class __unsafe_unretained *HDTestCopyClassList(unsigned int *count){
@@ -43,6 +60,30 @@ Protocol *__unsafe_unretained *HDTestCopyProtocolList(unsigned int *count){
     Protocol *__unsafe_unretained *protocols=objc_copyProtocolList(count);
     if(inventoryPhase==3){inventoryCopies++;inventoryAllocation=(void *)protocols;}
     return protocols;
+}
+Protocol *__unsafe_unretained *HDTestClassCopyProtocolList(Class __unsafe_unretained cls,unsigned int *count){
+    Protocol *__unsafe_unretained *result=class_copyProtocolList(cls,count);HDTrackMemberCopy(result,*count,4);return result;
+}
+Protocol *__unsafe_unretained *HDTestProtocolCopyProtocolList(Protocol *protocol,unsigned int *count){
+    Protocol *__unsafe_unretained *result=protocol_copyProtocolList(protocol,count);HDTrackMemberCopy(result,*count,5);return result;
+}
+Ivar *HDTestClassCopyIvarList(Class __unsafe_unretained cls,unsigned int *count){
+    Ivar *result=class_copyIvarList(cls,count);HDTrackMemberCopy(result,*count,6);return result;
+}
+objc_property_t *HDTestClassCopyPropertyList(Class __unsafe_unretained cls,unsigned int *count){
+    objc_property_t *result=class_copyPropertyList(cls,count);HDTrackMemberCopy(result,*count,7);return result;
+}
+objc_property_attribute_t *HDTestPropertyCopyAttributeList(objc_property_t property,unsigned int *count){
+    objc_property_attribute_t *result=property_copyAttributeList(property,count);HDTrackMemberCopy(result,*count,8);return result;
+}
+Method *HDTestClassCopyMethodList(Class __unsafe_unretained cls,unsigned int *count){
+    Method *result=class_copyMethodList(cls,count);HDTrackMemberCopy(result,*count,9);return result;
+}
+objc_property_t *HDTestProtocolCopyPropertyList2(Protocol *protocol,unsigned int *count,BOOL required,BOOL instance){
+    objc_property_t *result=protocol_copyPropertyList2(protocol,count,required,instance);HDTrackMemberCopy(result,*count,10);return result;
+}
+struct objc_method_description *HDTestProtocolCopyMethodDescriptionList(Protocol *protocol,BOOL required,BOOL instance,unsigned int *count){
+    struct objc_method_description *result=protocol_copyMethodDescriptionList(protocol,required,instance,count);HDTrackMemberCopy(result,*count,11);return result;
 }
 // Filter only the image inventory for focused SDK and long-name fixtures. The
 // production generator still reads real class/method/property/protocol metadata;
@@ -439,6 +480,21 @@ static void CheckInventoryUnwind(NSString *image,NSString *root){
     }
     inventoryAllocation=NULL;
 }
+static void CheckMemberUnwind(NSString *image,NSString *root){
+    for(unsigned phase=4;phase<=11;phase++){
+        inventoryPhase=phase;inventoryAllocation=NULL;inventoryCopies=inventoryReleases=0;
+        memberAllocations=[NSMutableSet set];memberCopies=memberReleases=0;
+        NSString *directory=[root stringByAppendingFormat:@"-MemberUnwind-%u",phase];
+        NSError *error=nil;NSDictionary *summary=nil;
+        @try{summary=HDGenerateHeadersControlled(image,directory,^BOOL{return inventoryAllocation==NULL;},&error);}
+        @finally{inventoryPhase=0;}
+        Check(inventoryAllocation && inventoryCopies==1 && inventoryReleases==1,@"A budget ending inside each kind of nested member table releases that selected real copy exactly once");
+        Check(memberCopies>0 && memberCopies==memberReleases && memberAllocations.count==0,@"Unwinding nested scans also releases enclosing class/property/protocol tables");
+        Check(!summary && error.code==124 && [NSFileManager.defaultManager contentsOfDirectoryAtPath:directory error:nil].count==0,@"Nested table cleanup preserves timeout 124 and never publishes partial success");
+        memberAllocations=nil;
+    }
+    inventoryAllocation=NULL;
+}
 int main(int argc,const char *argv[]){
     @autoreleasepool {
         if(argc!=2)return 64;
@@ -765,6 +821,7 @@ int main(int argc,const char *argv[]){
         Check([read(@"NSObject+Categories.h") containsString:@"hd_fixtureExtra"],@"External category methods attributed to image");
         Check(summary[@"warnings"]!=nil,@"Metadata diagnostics are present");
         CheckInventoryUnwind(image,root);
+        CheckMemberUnwind(image,root);
         __block NSUInteger budgetChecks=0;error=nil;
         NSString *cancelledRoot=[root stringByAppendingString:@"-BudgetExpired"];
         NSDictionary *expired=HDGenerateHeadersControlled(image,cancelledRoot,^BOOL{return ++budgetChecks<8;},&error);

@@ -433,9 +433,12 @@ section, 65536 collected protocols with depth 64, and one million entries in eac
 top-level inventory. Missing required generated imports still fail the export.
 The three top-level runtime copies (image class names, global classes and global
 protocols) are freed even when a metadata deadline or exception unwinds their scan.
-Class entries remain unretained runtime pointers; freeing an inventory does not
-message or initialize its target classes. This does not impose a fixed memory bound
-on generated declarations or nested member tables.
+Nested class/category methods, ivars, properties and attribute tables, along with
+protocol adoption/property/method tables, also release their runtime copies through
+exception cleanup. Each table checks the budget after its copy, including empty
+tables. Class entries remain unretained runtime pointers; freeing these arrays does
+not message or initialize the targets. Generated declarations still have no fixed
+memory bound, and an in-progress runtime query must return before cleanup can run.
 Zero-width `b0` bitfields remain unnamed alignment barriers in aggregate layouts;
 runtime encodings do not preserve the original bitfield signedness/storage type.
 Clang's `t`/`T` scalar encodings retain signed/unsigned `__int128` values in ivars,

@@ -1,4 +1,10 @@
 # DEVLOG
+## 模块：局部runtime成员表在预算/异常退出时释放（2026-12-18 CST）
+- `a98c87f`已deploy key非force推送。沿同一资源生命周期继续审计，确认property_copyAttributeList、class_copyProtocolList/IvarList/PropertyList/MethodList及protocol_copyProtocolList/PropertyList2/MethodDescriptionList也在解码/递归/拼接内可能抛异常，原循环后的free不可达；外部category方法扫描同样适用。这些是顶层三清单以外的独立分配。
+- 所有上述复制表由局部@try/@finally释放，copy之后的诊断、预算检查与遍历在作用域内。每表复制后先checkpoint，空表/全部成员省略也消耗同一预算；需要跨作用域使用的adopt、flags、seen/declared集合在外部strong持有，Class参数/元素继续unsafe，不主动消息或初始化目标。原超时124、按类/category记录异常与协议fatal策略保持；查询本身仍需先返回，不声称可中断runtime锁或固定内存上限。
+- 原generator fixture的host-only转发扩展八类member复制API，仍读取真实metadata并以NSValue裸分配地址统计所有当前表；逐类在首个非空表已复制时令预算拒绝，断言选中copy/free一次、包含嵌套外层的总copy/free相等/零未释放表、124/无头文件。所有Class边界参数显式unsafe，fixture开头解除全部宏，Foundation/stdlib/runtime系统声明先于替换。新增八场景和原顶层六场景沿同一Mac程序，未加独立构建入口。
+- 本机全量静态suite通过，范围仍5Python/4shell+wrapper/10heredoc/4plist、workflow6脚本/工具链/分支/3产物、82双语键/95lookup、UIKit/字体、8Markdown/链接、十类Mac入口/HDInjection syntax gate、四份生产抽取/38份ObjC/C括号与diff；另逐项核对十处member finally、copy到checkpoint顺序、eight-phase转发/注册/释放接线和unsafe参数。新增原生回归未编译执行，待对应host-checks/deb/package-check与小红书原机，未触发构建、不合main，goal active。
+
 ## 模块：顶层runtime清单在预算/异常退出时释放（2026-12-18 CST）
 - 从干净403757f接续，deploy key fetch后feature0/0；未重触发构建、main未合。继续审阅HDGenerateHeadersBody确认objc_copyClassNamesForImage/objc_copyClassList/objc_copyProtocolList返回的C数组原只在for末尾free，checkpoint抛HDMetadataDeadline或元数据/回调异常可绕过释放；ARC不管理这些数组。只读核对Apple objc4-818.2 runtime-new中copy实现与free约定，未在本机执行runtime。
 - 三个顶层数组各以@try/@finally覆盖获取后诊断/扫描，所有正常/异常出口恰一次free；原unsafe Class/Protocol指针与不消息目标类、分片/期限/错误分类和输出时序保持。仅覆盖这三份顶层清单，不声称固定内存上限或所有嵌套member表已释放。
