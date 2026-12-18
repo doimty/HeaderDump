@@ -1,4 +1,10 @@
 # DEVLOG
+## 模块：FrontBoard 提交与回复的同一20秒期限（2026-12-18 CST）
+- `f171266`已deploy key非force推送，工作树干净后继续通读runtime类指针/loaded-only、UIKit四页与FrontBoard。未为已有保护的UI导航/分享或类初始化路径增加猜测补丁；确认生产launcher的20秒起点在同步selector返回后，semaphore_wait成功后也不复查期限，慢提交或迟到回调可被当作成功。
+- 将原deadline起点移到提交selector之前，取出回复error快照后再检查同一期限；恰好/超过20秒返回124，已观察取消仍实际信号码。原submitted/finally的新PID交接与client Mach port释放保持，外层60秒/worker100秒预算不增加。此guard拒绝迟到响应，不宣称可以中断不返回的私有同步服务调用。
+- 原Mac假FBS服务扩展五类时序×三类可用API（正常port/空port/缺少port API）共15组合：同步提交后clock22、回复20.999/21/22（起点1、deadline21）、迟到同时取消。真实semaphore仍消费服务同步发出的信号，仅forced-include host时钟/等待返回边界控制时间；fixture立即#undef，系统time/dispatch声明先于宏。保留各结果PID交接、零kill、环境透传与真实Mach send-right释放断言，未运行设备launch。
+- 本机全量静态suite和diff通过，核对deadline→submitted→selector→wait→reply snapshot→deadline/error的生产顺序、五类新场景接入和finally路径；新增原生用例未编译执行。CLI说明与VALIDATION如实同步，尚无本批deb/两报告/原机复验，未重触发旧成功构建、不合main，goal active。
+
 ## 模块：helper 收割与最后诊断排空后的期限（2026-12-18 CST）
 - `306177d`已deploy key非force推送，随后ls-remote确认feature精确一致、工作树干净，main仍`9e51db2`。继续审阅发现HDWait在循环中waitpid成功后立即break，先前诊断读取或收割调度跨过期限仍能接受exit0；最后diagnostic drain也没有期限复查。此函数共用于ipsw helper和直接注入子进程等待。
 - 在最终诊断排空后、解释子进程状态前复查同一绝对end，逾期返回HeaderDump/124与明确Child completion arrived after its deadline；取消优先原128+signal，永久diagnostic read错误仍74。该分支子进程已被收割，不再向旧PID/进程组发送信号，不延长原60/300秒预算。

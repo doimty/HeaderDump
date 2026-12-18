@@ -93,15 +93,18 @@ BOOL HDLaunchAppViaFBS(NSString *bundleID,NSDictionary<NSString *,NSString *> *e
         // time. A stop request received there must not start a fresh app.
         if(HDInterrupted()){if(error)*error=HDError(HDInterruptionStatus(),@"Export interrupted before submitting the FrontBoard launch request.");return NO;}
         if(client==MACH_PORT_NULL && !noPortAPI){if(error)*error=HDError(71,@"Cannot create a FrontBoard launch client port.");return NO;}
+        double deadline=HDFBSClock()+20;
         submitted=YES;
         if(client!=MACH_PORT_NULL)((void(*)(id,SEL,id,id,mach_port_t,id))objc_msgSend)(service,open,bundleID,options,client,result);
         else ((void(*)(id,SEL,id,id,id))objc_msgSend)(service,openNoPort,bundleID,options,result);
-        BOOL answered=NO;double deadline=HDFBSClock()+20;
+        BOOL answered=NO;
         while(!HDInterrupted() && HDFBSClock()<deadline){
             if(dispatch_semaphore_wait(done,dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC/10))==0){answered=YES;break;}
         }
         [completionLock lock];NSError *replyError=launchError;[completionLock unlock];
-        if(!answered || HDInterrupted()){
+        // Submission itself and a successful semaphore wait can consume the
+        // remaining response budget. A late callback cannot grant a new window.
+        if(!answered || HDInterrupted() || HDFBSClock()>=deadline){
             if(error)*error=HDError(HDInterrupted()?HDInterruptionStatus():124,HDInterrupted()?@"Export interrupted during FrontBoard launch.":@"FrontBoard did not answer the launch request.");return NO;
         }
         if(replyError){if(error)*error=HDError(71,[NSString stringWithFormat:@"FrontBoard launch failed: %@",replyError.localizedDescription?:replyError.description]);return NO;}

@@ -152,13 +152,18 @@ FrontBoard launch waits check cancellation every 100 ms, including the previous-
 and PID waits. Cancellation is checked again after client-port creation and before
 submitting either launch selector. Every return/exception after submission captures an observed new PID
 for cleanup, including a service error reply, and releases the launch client Mach port.
+The 20-second response budget starts before invoking the submission selector and
+is checked again after the semaphore reply and its error snapshot. A synchronous
+submission or callback observed at/past that deadline returns 124; cancellation
+keeps 128 + signal. This rejects late responses, but cannot interrupt a private
+synchronous service call that never returns; outer supervision remains necessary.
 The supervisor terminates the new PID observed before cancellation and
 removes its request/tweak through the normal finally cleanup. A late callback has no
 process side effects after the cross-process lock is released; FrontBoard has no
 verified API here to withdraw a launch already submitted to the service.
 Completion collection waits for an observed PID to disappear and remain absent
 for one second; an early done marker cannot make the supervisor kill a live
-finalizer. If launch returns no PID, a complete or timeout terminal record
+finalizer. If launch returns no PID, complete plus its receipt or a timeout record
 must remain present for one second, and disappearance resets that fallback grace.
 Normal confirmed completion sends no further kill to the old PID. Cancellation
 and the 60-second export deadline still terminate a known-live target. The mobile

@@ -1,4 +1,6 @@
 #undef kill
+#undef clock_gettime
+#undef dispatch_semaphore_wait
 #import <Foundation/Foundation.h>
 #import "HDumpLaunch.h"
 #import "HDumpFiles.h"
@@ -10,9 +12,10 @@
 
 // A host-only service supplies the private selectors used by the production
 // launcher. It never starts or terminates a process; getpid() is only an identity.
-typedef enum {Success,ServiceError,SubmissionException,Cancelled,PIDException,CancelledDuringPortCreation,CancelledDuringPIDQuery} Scenario;
+typedef enum {Success,ServiceError,SubmissionException,Cancelled,PIDException,CancelledDuringPortCreation,CancelledDuringPIDQuery,LateSubmission,ReplyBeforeDeadline,ReplyAtDeadline,ReplyAfterDeadline,CancelledLateReply} Scenario;
 typedef enum {ClientPort,NullClientPort,OnlyNoPort,NoFallback} LaunchAPI;
 static BOOL interrupted;
+static double fixtureClock;
 static NSUInteger killCalls;
 int HDTestKill(pid_t pid,int signal){(void)pid;(void)signal;killCalls++;errno=ESRCH;return -1;}
 BOOL HDInterrupted(void){return interrupted;}
@@ -37,6 +40,20 @@ NSError *HDError(NSInteger code,NSString *message){return [NSError errorWithDoma
 - (void)openApplication:(NSString *)identifier options:(NSDictionary *)options withResult:(void (^)(NSError *))result;
 @end
 static FBSSystemService *service;
+int HDTestFBSClockGettime(clockid_t clock,struct timespec *time){
+    if(clock!=CLOCK_MONOTONIC)return clock_gettime(clock,time);
+    time->tv_sec=(time_t)fixtureClock;time->tv_nsec=(long)((fixtureClock-time->tv_sec)*1e9);return 0;
+}
+long HDTestFBSSemaphoreWait(dispatch_semaphore_t semaphore,dispatch_time_t timeout){
+    long result=dispatch_semaphore_wait(semaphore,timeout);
+    if(result==0){
+        if(service.scenario==ReplyBeforeDeadline)fixtureClock=20.999;
+        if(service.scenario==ReplyAtDeadline)fixtureClock=21;
+        if(service.scenario==ReplyAfterDeadline || service.scenario==CancelledLateReply)fixtureClock=22;
+        if(service.scenario==CancelledLateReply)interrupted=YES;
+    }
+    return result;
+}
 @implementation FBSSystemService
 + (instancetype)sharedService{return service;}
 - (BOOL)respondsToSelector:(SEL)selector{
@@ -65,6 +82,7 @@ static FBSSystemService *service;
     (void)identifier;(void)port;self.submitted=YES;self.options=options;
     if(self.scenario==SubmissionException)@throw [NSException exceptionWithName:@"HDSubmitFixture" reason:@"Submission failed" userInfo:nil];
     if(self.scenario==Cancelled)interrupted=YES;
+    if(self.scenario==LateSubmission)fixtureClock=22;
     result(self.scenario==ServiceError?HDError(71,@"Service rejected launch"):nil);
 }
 - (void)openApplication:(NSString *)identifier options:(NSDictionary *)options withResult:(void (^)(NSError *))result{
@@ -76,7 +94,7 @@ static FBSSystemService *service;
 static NSUInteger failures;
 static void Check(BOOL ok,NSString *message){if(!ok){fprintf(stderr,"FAIL %s\n",message.UTF8String);failures++;}}
 static void Run(Scenario scenario,LaunchAPI api){
-    interrupted=NO;killCalls=0;service=[FBSSystemService new];service.scenario=scenario;service.api=api;
+    interrupted=NO;fixtureClock=1;killCalls=0;service=[FBSSystemService new];service.scenario=scenario;service.api=api;
     NSDictionary *environment=@{@"DYLD_INSERT_LIBRARIES":@"/fixture/libhdumpruntime.dylib"};
     pid_t pid=0;NSError *error=nil;BOOL launched=NO,caught=NO;
     @try{launched=HDLaunchAppViaFBS(@"com.example.fixture",environment,&pid,&error);}
@@ -84,9 +102,12 @@ static void Run(Scenario scenario,LaunchAPI api){
     BOOL throws=scenario==SubmissionException || scenario==PIDException;
     Check(caught==throws,@"Launch exceptions unwind to the caller");
     if(!throws){
-        BOOL success=scenario==Success && api!=NoFallback;
+        BOOL success=(scenario==Success || scenario==ReplyBeforeDeadline) && api!=NoFallback;
         Check(launched==success,@"Service reply/cancellation and API availability control success");
-        Check(success?error==nil:error.code==((scenario==Cancelled || scenario==CancelledDuringPortCreation || scenario==CancelledDuringPIDQuery)?143:71),@"Service failure and cancellation retain their code");
+        BOOL cancelled=scenario==Cancelled || scenario==CancelledDuringPortCreation || scenario==CancelledDuringPIDQuery || scenario==CancelledLateReply;
+        BOOL expired=scenario==LateSubmission || scenario==ReplyAtDeadline || scenario==ReplyAfterDeadline;
+        Check(success?error==nil:error.code==(cancelled?143:expired?124:71),@"Service failure, response expiry and cancellation retain their code");
+        if(expired)Check([error.localizedDescription isEqualToString:@"FrontBoard did not answer the launch request."],@"Late submission or reply retains the bounded launch-response timeout diagnostic");
     }
     BOOL expectedSubmission=scenario!=CancelledDuringPortCreation && scenario!=CancelledDuringPIDQuery && api!=NoFallback;
     Check(service.submitted==expectedSubmission,@"Cancellation during PID lookup/port creation and a missing fallback never submit an app launch");
@@ -112,12 +133,13 @@ static void Run(Scenario scenario,LaunchAPI api){
         Check(status==KERN_INVALID_RIGHT || (status==KERN_SUCCESS && references==0),@"Launch client send right is released on every exit, including pre-submission cancellation and PID-query exceptions");
         mach_port_destroy(mach_task_self(),port);
     }
-    service=nil;interrupted=NO;
+    service=nil;interrupted=NO;fixtureClock=0;
 }
 int main(void){
     @autoreleasepool{
         for(LaunchAPI api=ClientPort;api<=OnlyNoPort;api++){
             Run(Success,api);Run(ServiceError,api);Run(SubmissionException,api);Run(Cancelled,api);Run(PIDException,api);Run(CancelledDuringPIDQuery,api);
+            Run(LateSubmission,api);Run(ReplyBeforeDeadline,api);Run(ReplyAtDeadline,api);Run(ReplyAfterDeadline,api);Run(CancelledLateReply,api);
         }
         Run(Success,NoFallback);Run(CancelledDuringPIDQuery,NoFallback);Run(CancelledDuringPortCreation,ClientPort);Run(CancelledDuringPortCreation,NullClientPort);Run(CancelledDuringPortCreation,NoFallback);
         fprintf(stderr,"FrontBoard launcher: %s (%lu failures)\n",failures?"FAILED":"passed",(unsigned long)failures);
