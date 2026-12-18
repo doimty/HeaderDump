@@ -279,6 +279,12 @@ a matching 124 failure summary may refine its reason. Missing/pending/conflictin
 terminal state or missing/invalid receipts fail, including legacy sessions without this protocol. Install
 the CLI and runtime from the same deb. The terminal directory is collected before
 headers so an incomplete image copy cannot replace a known timeout with I/O 74.
+After an observed app exit, an absent terminal directory or done marker names the
+executable and explains that injection may not have run or launch may have crashed;
+check the device crash log and install the CLI/runtime from the same deb. Pending,
+conflicting or unsafe records retain their validation errors. Malformed JSON still
+returns 65, marker I/O errors return 74, and a committed timeout takes precedence
+even when done/summary are absent. A dangling symlink is not an absent record.
 The done marker and summary must have matching job tokens and the same exact
 boolean state. The injected producer emits JSON true/false explicitly; the reader
 also accepts legacy numeric 0/1, while other numeric values are invalid.

@@ -113,19 +113,26 @@ static NSArray<NSDictionary *> *HDJobs(NSArray<HDumpImage *> *images,NSString *o
     return jobs;
 }
 static NSError *HDInjectedFailureDetails(NSDictionary *job);
+static NSError *HDInjectedMissingCompletion(NSDictionary *job,NSString *path,NSError *fallback) {
+    // Do not follow a dangling symlink and relabel an unsafe JSON input as an
+    // absent result. Keep parse, permissions and other I/O diagnostics intact.
+    struct stat st;
+    if(lstat(path.fileSystemRepresentation,&st)==0 || errno!=ENOENT)return fallback;
+    return HDError(70,[NSString stringWithFormat:@"%@ exited without a runtime completion record; the injected dump did not run or the app crashed during launch. Check the device crash log and confirm that the CLI and runtime come from the same deb.",job[@"executable"].lastPathComponent?:@"Application"]);
+}
 static BOOL HDInjectedResults(NSDictionary *job,NSMutableArray *results,NSError **error) {
     NSString *session=HDHostPath(job[@"session"]);
     NSError *terminal=HDRuntimeTerminalError(session,job[@"token"]);
-    if(terminal){if(error)*error=terminal.code==124?(HDInjectedFailureDetails(job)?:terminal):terminal;return NO;}
+    if(terminal){
+        if(terminal.code==124)terminal=HDInjectedFailureDetails(job)?:terminal;
+        else if(terminal.code==70)terminal=HDInjectedMissingCompletion(job,[session stringByAppendingPathComponent:@".terminal"],terminal);
+        if(error)*error=terminal;return NO;
+    }
     NSString *markerPath=[session stringByAppendingPathComponent:@"done.json"];
     NSError *markerError=nil;
     id marker=HDReadJSONWithLimit(markerPath,1024u*1024u,&markerError);
     if(!marker){
-        // A FrontBoard-launched app that exits or crashes during launch leaves no
-        // completion record. Name that case instead of surfacing a bare ENOENT.
-        if(access(markerPath.fileSystemRepresentation,F_OK)!=0 && errno==ENOENT)
-            markerError=HDError(70,[NSString stringWithFormat:@"%@ exited without a runtime completion record; the injected dump did not run or the app crashed during launch. Check the device crash log or use --mode ipsw --decrypt.",job[@"executable"].lastPathComponent]);
-        if(error)*error=markerError;
+        if(error)*error=HDInjectedMissingCompletion(job,markerPath,markerError);
         return NO;
     }
     id summary=HDReadJSONWithLimit([session stringByAppendingPathComponent:@"summary.json"],HD_JSON_SUMMARY_LIMIT,error);

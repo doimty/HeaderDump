@@ -203,6 +203,44 @@ static void CheckWorkerTerminalPrecedence(NSString *root){
         else Check(ok && !error,@"Committed completion still permits matching successful records");
     }
 }
+static void CheckWorkerMissingCompletion(NSString *root){
+    NSFileManager *fm=NSFileManager.defaultManager;
+    for(NSString *scenario in @[@"no-terminal",@"pending",@"timeout",@"no-done",@"bad-json",@"linked-done",@"dangling-done",@"fifo-done",@"directory-done",@"linked-terminal",@"file-terminal"]){
+        NSString *session=[root stringByAppendingPathComponent:[@"worker-missing-" stringByAppendingString:scenario]];
+        Check([fm createDirectoryAtPath:session withIntermediateDirectories:NO attributes:nil error:nil],@"Create an exited worker's incomplete result fixture");
+        NSString *terminal=[session stringByAppendingPathComponent:@".terminal"],*marker=[session stringByAppendingPathComponent:@"done.json"];
+        BOOL absent=[scenario isEqualToString:@"no-terminal"] || [scenario isEqualToString:@"no-done"];
+        if([scenario isEqualToString:@"linked-terminal"])Check(symlink("missing",terminal.fileSystemRepresentation)==0,@"Create a dangling terminal link");
+        else if([scenario isEqualToString:@"file-terminal"])Check([@"{}" writeToFile:terminal atomically:YES encoding:NSUTF8StringEncoding error:nil],@"Create a file instead of a terminal directory");
+        else if(![scenario isEqualToString:@"no-terminal"]){
+            int fd=HDPrepareRuntimeCompletion(session,@"fixture",NULL);
+            Check(fd>=0,@"Prepare a terminal token without summary/done");if(fd<0)continue;
+            if([scenario isEqualToString:@"timeout"])Check(HDExpireRuntimeCompletion(fd),@"Timeout must win even without result JSON");
+            else if(![scenario isEqualToString:@"pending"]){
+                Check(HDStageRuntimeCompletion(fd)==0,@"Stage the incomplete result fixture");
+                WriteCompletionCheck(session,@"fixture",@54,@53);
+                Check(HDCommitRuntimeCompletion(fd)==0,@"Publish a valid terminal token before testing the missing/unsafe marker");
+            }
+            close(fd);
+        }
+        NSInteger code=70;
+        if([scenario isEqualToString:@"bad-json"]){
+            Check([@"{" writeToFile:marker atomically:YES encoding:NSUTF8StringEncoding error:nil],@"Write malformed done JSON");code=65;
+        }else if([scenario isEqualToString:@"linked-done"]){
+            NSString *record=[session stringByAppendingPathComponent:@"marker.json"];
+            Check(HDWriteJSON(@{@"token":@"fixture",@"ok":@YES},record,NULL) && symlink("marker.json",marker.fileSystemRepresentation)==0,@"Link to otherwise valid done JSON");code=74;
+        }else if([scenario isEqualToString:@"dangling-done"]){Check(symlink("missing",marker.fileSystemRepresentation)==0,@"Create a dangling done link");code=74;}
+        else if([scenario isEqualToString:@"fifo-done"]){Check(mkfifo(marker.fileSystemRepresentation,0600)==0,@"Create nonblocking done FIFO");code=74;}
+        else if([scenario isEqualToString:@"directory-done"]){Check([fm createDirectoryAtPath:marker withIntermediateDirectories:NO attributes:nil error:nil],@"Create a directory instead of done JSON");code=74;}
+        else if([scenario isEqualToString:@"timeout"])code=124;
+        NSDictionary *job=@{@"session":session,@"token":@"fixture",@"requests":@[],@"executable":@"/Applications/Discover.app/discover"};
+        NSMutableArray *results=[NSMutableArray array];NSError *error=nil;
+        BOOL ok=HDInjectedResults(job,results,&error);
+        Check(!ok && !results.count && [error.domain isEqualToString:@"HeaderDump"] && error.code==code,@"Missing/unsafe completion never authorizes output and preserves timeout/parse/I/O status");
+        Check([error.localizedDescription containsString:@"exited without a runtime completion record"]==absent,@"Only a truly absent terminal or done record receives the launch-crash diagnostic");
+        if(absent)Check([error.localizedDescription containsString:@"discover exited"] && [error.localizedDescription containsString:@"device crash log"] && [error.localizedDescription containsString:@"same deb"],@"Missing completion names the executable and directs users to launch/injection evidence");
+    }
+}
 int main(int argc,const char *argv[]){
     @autoreleasepool {
         if(argc!=2)return 64;
@@ -266,6 +304,7 @@ int main(int argc,const char *argv[]){
         CheckTerminalClaims(root);
         CheckCompletionReceipts(root);
         CheckWorkerTerminalPrecedence(root);
+        CheckWorkerMissingCompletion(root);
         error=nil;
         NSMutableString *payload=[NSMutableString stringWithCapacity:9*1024*1024];
         for(NSUInteger i=0;i<9*1024;i++)[payload appendString:[@"x" stringByPaddingToLength:1024 withString:@"x" startingAtIndex:0]];

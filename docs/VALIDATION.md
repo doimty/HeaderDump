@@ -9,10 +9,16 @@ host-checks.txt 与最新代码的设备/UI 验收仍需归档；功能闭环未
 遵守 SPEC 的本机限制：不在此 Linux 环境构建、不运行设备代码。Codemagic 构建由
 supervising agent 触发；将构建日志和产物信息写入本文件及 DEVLOG 后继续修复。
 
-最新功能提交为`9501654`，后续验收构建需同时覆盖本批`306177d`（暂存时钟确认及最终终态争用）、
+最新已接入远端`b16e4d3`，后续验收构建需同时覆盖本批`306177d`（暂存时钟确认及最终终态争用）、
 `f171266`（子进程收割/最后诊断后的期限）和`9501654`（FrontBoard提交/回复期限），以及此前全部
-小红书启动watchdog修复。28个注入收尾场景、helper三场景与FrontBoard15个增量组合仅完成源码和
-CI接入静态检查，尚无这些提交对应的host-checks/deb/package-check或原机复验，不能标成已交付。
+小红书启动watchdog修复、显式JSON布尔/公共头宏过滤和缺完成记录的worker诊断。28个注入收尾场景、
+helper三场景、FrontBoard15个增量组合及缺失/异常完成记录11场景仅完成源码和CI接入静态检查，
+尚无这些提交对应的host-checks/deb/package-check或原机复验，不能标成已交付。
+
+2026-12-18新接入的设备日志属于旧安装包`b0351e3`：小红书discover9.59.1启动时仍在dyld
+initializer同步导出，触发UIScreen初始化等待并被0x8BADF00D终止。`9a4eb7f`起的异步入口与
+后续run loop/裸Class/预算修复没有在这份旧包日志中执行，仍需新deb复验。该设备另报暂存副本
+PROT_EXEC映射EPERM；`b16e4d3`的CS_DEBUGGED获取/重试同样未经新构建与设备确认。
 
 | 项目 | 已有源码/检查入口 | 完成所需的权威证据 | 当前状态 |
 | --- | --- | --- | --- |
@@ -34,6 +40,7 @@ CI接入静态检查，尚无这些提交对应的host-checks/deb/package-check�
 | FrontBoard 无端口回退与提交前取消 | 生产 launcher 旧 PID 查询后/提交前复查 HDInterrupted/记录 submitted，原 Mac 假服务 fixture 覆盖正常/空/缺少 port API 与无 fallback；host kill 仅计数不终止进程 | 两条 selector 保留注入环境；成功/错误/异常/取消保留 PID 交接，实际取得的 send right 均释放；旧 PID 查询期间取消不终止/探测旧应用、不创建端口，端口创建期间取消返回 143（包括无 fallback）、不调用 openApplication/不查询接管新 PID、PID 为 0 | 已接入设备反馈回退，新增取消修复/用例仅静态复核，待 CI/设备 |
 | FrontBoard提交/回复跨20秒期限 | HDLaunchAppViaFBS提交selector前起算，在信号量回复及error快照后复查；原假服务fixture用真实semaphore与host时钟/等待边界 | 同步提交过慢与回复恰好/超过期限均124，期限前成功，跨期同时取消保持143；带端口/空端口/缺少端口API都交接观察到的新PID、释放send right且不向假PID发信号；不把不返回的同步调用称已被此guard中断 | 15个增量组合/host声明先于宏/生产顺序及脚本静态复核，未编译执行，待CI/设备 |
 | FrontBoard完成后的收集时点 | HDRunFrontBoardJob复用HDFrontBoardOutputSettled；原supervisor fixture精确抽取生产判断函数，仅替换PID probe/显式时间输入 | 已知PID仍活着或EPERM时不提前kill/收集；ESRCH连续一秒后进入worker验证且不再kill旧PID；无PID时complete/timeout终态连续一秒，消失重置；退出无终态仍能结束等待交worker报错；60秒/取消兜底保持，终态先于头文件收集 | 生产抽取/调用链/确定边界接入静态核验，未编译执行host或FrontBoard，待CI/设备 |
+| 应用退出后的缺完成记录诊断 | HDInjectedResults先终态校验，缺失时lstat区分不存在与链接；原JSON fixture精确抽取worker reader | 缺terminal/done报70并携带可执行文件名、注入/启动崩溃及同deb提示；pending/坏terminal仍拒绝，timeout即使缺JSON仍124，坏JSON65、done链接/悬空链接/FIFO/目录74；不将诊断分支作为成功授权 | 11场景及实际生产抽取/脚本静态核对，未编译执行，待CI/设备 |
 | 头文件语义 | Mac CI production generator fixture + 类/协议/category/ivar/property/method/type decoder，含 combine:: 空标签、动态注册异常签名/缺失属性类型/非法 accessor/重复 T/G/S keys、category/协议重复属性与同名类/实例属性、协议重复方法/required 优先与同名 +/- selector、关键字声明名与合法 int:/return selector、对象存储指针 ARC ownership 回退、Class 返回的 init-family none 回退 | Mac 样本生成头文件 clang 检查通过；与设备元数据/参考输出核对 required/optional、setter/getter、struct/block/pointer/bitfield、空参数标签、重复属性保留首项并警告且类/实例分别计名、重复 T 与 runtime 首项查找一致且非法首项保留注释回退、重复 accessor 保留首个合法项/先非法后合法可恢复并准确诊断、协议方法每范围一声明/required 优先/optional-only 保留，非法名称及不可恢复的 ownership/method family 回退携带具体 warnings，重复诊断不耗尽独立 warning 名额 | 用例已写，待 CI/设备样本 |
 | 防御性解析/Swift 跳过/非法编码 | Mac 主机 `impl/tests/check-type-decoder.sh`，含函数指针/双指针/const 数组指针、struct/union/匿名名称碰撞、零宽 b0 位域对齐屏障、t/T 128 位整数、C11 atomic 值/依赖、j 整数复数、非法方法数组返回/void 参数、qualified void 值/属性、真实 callback ivar/方法 | 正常/畸形/深度/超长回归、指针层级/聚合身份与生成 fixture clang 检查通过，设备不崩溃 | 后续记录已越过 decoder/头检查，完整日志与最新代码对应待归档 |
 | 类名与生成公共头类型名冲突 | HDClassIdentifier共用于decoder命名对象、runtime类清单、父类及外部category；原decoder与generator真实动态类元数据，沿独立generated.h/子类头clang gate | id/Class/SEL/IMP/BOOL/objc_objectptr_t/NSZone及已知公共头宏不成为冲突@class；对象回退id并保留合法协议，冲突类/category跳过且保留原名与原因，子类省略冲突继承且仍产出方法；普通类/typedef同名属性与selector校验不受影响 | Apple objc.h与Clang不同种声明重定义依据、调用链/fixture与脚本静态核验，未编译执行，待CI/设备 |

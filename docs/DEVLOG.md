@@ -1,4 +1,9 @@
 # DEVLOG
+## 模块：应用退出后缺少注入完成记录的可达诊断（2026-12-18 CST）
+- 换机后确认本地feat/v0.1/b08bfd7干净，deploy key fetch发现远端领先b16e4d3，已ff-only接入并保留原提交；main仍9e51db2。新增真机日志属于旧安装包b0351e3的同步constructor，不把它写成当前异步实现复验失败；VALIDATION已明确区分，未触发构建。
+- 通读新增worker诊断后确认：真实启动崩溃没有.terminal时，前置HDRuntimeTerminalError先return，后面的done缺失提示不可达。现对终态70分支仅在lstat确认.terminal不存在时给出可执行文件名、注入未运行/启动崩溃、查看设备日志及CLI/runtime同包提示；有效终态后缺done同样处理。lstat不跟随悬空链接，坏JSON/其他I/O诊断保留65/74，pending/不一致终态仍失败，timeout优先124，成功授权流程不变。
+- 原JSONFileTests增加11类真实文件状态：无terminal、pending、timeout、无done、坏JSON、普通/悬空done链接、FIFO、目录、悬空terminal链接、普通文件替代terminal。复用CI精确抽取生产worker reader与原files实现，检查状态/结果为空和仅真实缺失获得专门提示；不运行注入或设备代码。本机只做脚本语法/内嵌Python AST/生产文本抽取逐字比对及源码与diff静态检查，原生用例未编译执行，验收仍待对应新deb/两报告与原机复验；goal active，不合main。
+
 ## 模块：公共头宏名在成员和selector位置展开（2026-12-18 CST）
 - `2d3c7b1`已非force推送。继续对照decoder/generator，确认原HDClassIdentifier只在类位置排除了bool/true/false/YES/NO/nil/Nil，HDDeclarationIdentifier/HDSelectorIdentifier仍让它们用于ivar/property/protocol/category或selector；公共Structs头会导入objc.h，宏随后可把合法runtime名称展开为关键字/表达式或悄悄改成别名。只读核对Apple objc4-818.2的runtime/objc.h，确认导入stdbool.h及YES/NO/nil/Nil定义；未调用编译器。
 - 将这七项宏名纳入公共声明过滤，类过滤单独保留typedef冲突集合。全部selector段、属性名/accessor、ivar、protocol与category沿已有入口复用；宏名成员省略并诊断，非法accessor按原规则回默认。不改变客户宏环境，不将BOOL/SEL/NSZone等typedef在其他合法作用域一并禁用，聚合tag/字段经原前缀/索引后缀后保持可声明。
