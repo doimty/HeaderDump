@@ -1,4 +1,10 @@
 # DEVLOG
+## 接续检查点（2026-12-18 CST，feat/v0.1）
+- 从干净b08bfd7恢复，deploy key fetch后ff-only接入远端b16e4d3（旧b0351e3设备日志/解密权限初稿），保留原提交。本轮逐模块非force推送8f10b38（无terminal时可达缺记录诊断、链接与timeout分类）、5552357（移除iOS缺失ptrace头、权限准备两秒/取消/私有child收尾与errno）、cbf171f（输出worker实际收割后复查当前metadata/finalization期限）。记录前feature远端精确为cbf171ff07501fa228a30f723a69cdd9f7de4f17，main仍9e51db2未合。
+- /tmp/headerdump-static-audit.py已按需重建并通过：5Python AST、4shell/postinst+内嵌wrapper、10Python heredoc、4plist、workflow6脚本/指定机型Xcode16.4/两分支/3产物、81双语键/92lookup、UIKit/字体、8Markdown/链接、十类native程序入口与HDInjection语法gate、括号与b16e4d3..HEAD diff。四份CI生产文本抽取实际执行并逐字比对。新增11缺记录状态/19权限边界/4supervisor迟到收割场景仅源码与接线静态检查，未编译或运行原生/UI/设备程序；README同步十类回归范围。
+- 小红书discover9.59.1/iOS15.1.1新接入崩溃日志对应安装包b0351e3，仍同步constructor；不能把它当成当前异步入口、最外层idle/裸Class/loaded-only/预算修复的复验。下一份deb须覆盖cbf171f与全部前序启动修复，取得完整build ID/对应SHA/终态、deb SHA256、host-checks.txt、package-check.json，再检查原机场景启动响应、单/全映像、取消/超时/临时状态与mobile归属；实验性解密EPERM回退单独验证。
+- 本轮仅只读查询GitHub的b16e4d3 status/check-runs、feature Actions与releases，分别为pending但statuses空/0/0/空；不据此推断Codemagic终态，没有新live build handle或本批产物，不重触发旧成功构建。继续目标active、不合main；优先真实构建/设备新证据，否则只做已有实现上证据明确的修复，保留工作树/远端新增提交，勿重复提交或把未验收写成成功。
+
 ## 模块：supervisor收割输出worker后的同一期限复查（2026-12-18 CST）
 - `5552357`已deploy key非force推送，工作树干净后继续审阅当前注入/调度/收集、UIKit四页与CLI。未为已有裸Class/loaded-only/UI状态保护增加猜测改动；发现HDSupervise只在waitpid前检查当前metadata或300秒finalization期限，收割本身/调度跨期后可接受exit0，和已修HDWait是两个独立出口。
 - 在waitpid确实返回worker后复查当前绝对deadline，跨期置timeout并直接结束循环，不再向已回收PID/进程组发信号；最终取消仍优先130/143，原超时清理保持。新增迟到结果诊断区分当前metadata/finalization与实际预算，不把已自然退出worker记为被kill，没有重新授予metadata/收尾窗口。

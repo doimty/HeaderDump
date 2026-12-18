@@ -9,11 +9,19 @@ host-checks.txt 与最新代码的设备/UI 验收仍需归档；功能闭环未
 遵守 SPEC 的本机限制：不在此 Linux 环境构建、不运行设备代码。Codemagic 构建由
 supervising agent 触发；将构建日志和产物信息写入本文件及 DEVLOG 后继续修复。
 
-最新已接入远端`b16e4d3`，后续验收构建需同时覆盖本批`306177d`（暂存时钟确认及最终终态争用）、
+最新功能提交为`cbf171f`，已接入远端`b16e4d3`的设备反馈。后续验收构建需同时覆盖
+`8f10b38`（缺完成记录诊断）、`5552357`（解密权限SDK/取消/收尾）、`cbf171f`（supervisor收割后期限）及
+此前`306177d`（暂存时钟确认及最终终态争用）、
 `f171266`（子进程收割/最后诊断后的期限）和`9501654`（FrontBoard提交/回复期限），以及此前全部
 小红书启动watchdog修复、显式JSON布尔/公共头宏过滤和缺完成记录的worker诊断。28个注入收尾场景、
 helper三场景、FrontBoard15个增量组合及缺失/异常完成记录11场景仅完成源码和CI接入静态检查，
 尚无这些提交对应的host-checks/deb/package-check或原机复验，不能标成已交付。
+
+本轮统一静态复核通过5份Python AST、4份shell/postinst与内嵌wrapper、10段Python heredoc、
+4份plist/entitlements、workflow6段脚本/指定机型与Xcode16.4/两分支/3产物、81双语键/92引用、
+UIKit/字体、8份Markdown/README链接、十类Mac程序入口与注入syntax gate、括号与本批diff。
+四份生产抽取已实际执行并逐字比对，19类权限边界与4类supervisor迟到收割场景已接入；
+这些是文本/静态证据，未在本机构建、执行原生fixture/UI/设备程序，不关闭对应待验收项。
 
 2026-12-18新接入的设备日志属于旧安装包`b0351e3`：小红书discover9.59.1启动时仍在dyld
 initializer同步导出，触发UIScreen初始化等待并被0x8BADF00D终止。`9a4eb7f`起的异步入口与
@@ -263,7 +271,7 @@ Structs 头。本次没有移除 `__unsafe_unretained` 或补 Foundation umbrell
 
 必须记录提交 SHA、workflow `headerdump-roothide`、Codemagic build ID/链接、结论、deb 文件名、
 SHA-256、`package-check.json`、`host-checks.txt`、失败步骤的完整日志。Mac 回归日志携带提交 SHA、
-clang 版本和七类 production fixture 的输出，workflow 用 pipefail 保留实际失败状态。
+clang 版本和当前十类 production fixture 的输出，workflow 用 pipefail 保留实际失败状态。
 检查通过的 commit 必须覆盖拟合并代码。
 仅有 `codemagic.yaml`、GitHub 没有 check run、或 shell/YAML 语法通过都不构成 deb 产出证据。
 
