@@ -9,8 +9,10 @@ host-checks.txt 与最新代码的设备/UI 验收仍需归档；功能闭环未
 遵守 SPEC 的本机限制：不在此 Linux 环境构建、不运行设备代码。Codemagic 构建由
 supervising agent 触发；将构建日志和产物信息写入本文件及 DEVLOG 后继续修复。
 
-最近已推送功能提交为`875e9ab`（首次确认FrontBoard退出即释放PID）与`7e33d35`
-（Clang上下文宏名过滤），两项均未取得对应构建/deb/设备证据。
+最近已推送功能提交为`19cbe03`（CLI主入口rc202完整收割）、`fa8cdbd`（App等待CLI实际终止）、
+`cf6ec51`（helper/worker中间wait状态）和`18e80ba`（runtime头文件大小写冲突映射），
+包含此前`875e9ab`（首次确认FrontBoard退出即释放PID）与`7e33d35`（Clang上下文宏名过滤）。
+这些提交均未取得对应构建/deb/设备证据。
 续接新增runtime头文件大小写冲突映射：仅冲突项使用摘要别名，父类/协议import与manifest
 统一；真实大小写不同的动态类/协议/category与原clang gate增量仅静态接线，待CI/设备。
 随后补HDWait/HDSupervise仅在WIFEXITED/WIFSIGNALED时结束等待，主动收尾共用helper跳过
@@ -76,10 +78,10 @@ copy后预算检查覆盖空表，仅静态接线核验，仍待CI/设备。
 helper三场景、FrontBoard15个增量组合及缺失/异常完成记录11场景仅完成源码和CI接入静态检查，
 尚无这些提交对应的host-checks/deb/package-check或原机复验，不能标成已交付。
 
-本轮统一静态复核通过5份Python AST、4份shell/postinst与内嵌wrapper、10段Python heredoc、
+本轮统一静态复核通过5份Python AST、4份shell/postinst与内嵌wrapper、11段Python heredoc、
 4份plist/entitlements、workflow6段脚本/指定机型与Xcode16.4/两分支/3产物、82双语键/94引用、
 UIKit/字体、8份Markdown/README链接、十类Mac程序入口与注入syntax gate、括号与本批diff。
-四份生产抽取已实际执行并逐字比对，19类权限边界与4类supervisor迟到收割场景已接入；
+五份生产抽取已实际执行并逐字比对（含新增APP_WAIT），19类权限边界与4类supervisor迟到收割场景已接入；
 这些是文本/静态证据，未在本机构建、执行原生fixture/UI/设备程序，不关闭对应待验收项。
 `59fe8c4`后同范围静态检查再次通过，FrontBoard抽取也包含新的真实wait step。宏名过滤另与
 固定LLVM源码定义逐项比对，selector关键字白名单不重新放行它们；没有新增编译/运行结论。
@@ -156,7 +158,7 @@ PROT_EXEC映射EPERM；`b16e4d3`的CS_DEBUGGED获取/重试同样未经新构建
 | supervisor poll 错误收尾 | 原 Mac supervisor fixture，真实 socket/fork worker + Mac 专用 poll 边界注入 | 一次 EINTR 后正常 finalization；持续 ENOMEM 即使 worker 忽略 SIGTERM 也返回 71，系统原因可见、worker 已回收且 IPC 已关闭，不靠后续 watchdog 才退出 | 用例已写，待 CI |
 | supervisor取消清理跨过deadline | HDSupervise最终先检查hdSignal；原Mac supervisor两个独立进程，真实忽略TERM的C/POSIX worker/50ms期限/poll前raise INT或TERM | 已观察取消即使清理越过期限仍130/143，worker已终止回收、IPC关闭；原纯Timeout场景仍124，metadata/finalization最终分派一致 | 控制流/fixture与脚本接入静态核验，未编译执行，待CI/设备 |
 | supervisor收割输出worker后的期限 | HDSupervise在waitpid返回已退出worker后复查同一metadata/finalization绝对期限；原Mac supervisor真实worker/socket/握手与host时钟边界 | 未握手metadata退出、已握手成功/失败退出在观察时跨期均124；同时取消保持143；明确记录当前5/300秒测试预算，不向已reap PID/进程组发信号，IPC关闭且worker已回收 | 四场景及生产顺序/原waitpid透传/独立取消入口静态核验，未编译执行，待CI/设备 |
-| helper/worker中间wait状态 | HDWait/HDSupervise只接受终止状态，HDReapChild共用主动清理/rc202收割；原supervisor真实host shell或C/POSIX worker与waitpid边界 | 非阻塞wait先报告一次停止仍走真实成功/finalization或超时/永久poll错误路径；阻塞清理再报告停止也须实际reap，最终分别0/124/0/71，ECHILD、诊断fd/IPC关闭、无reap后信号。已有取消/期限/错误分类保持，不自动恢复目标 | XNU xnu-8019.41.5 kern_exit.c的P_LTRACED/W_STOPCODE依据及四场景/生产接线静态核验，未编译执行，待CI/设备；内核wait无新增硬时限 |
+| helper/worker中间wait状态 | HDWait/HDSupervise只接受终止状态，HDReapChild共用主动清理/rc202收割，CLI主入口worker拒绝也在关闭两端socket后调用；原supervisor真实host shell或C/POSIX worker与waitpid边界 | 非阻塞wait先报告一次停止仍走真实成功/finalization或超时/永久poll错误路径；阻塞清理再报告停止也须实际reap，最终分别0/124/0/71，ECHILD、诊断fd/IPC关闭、无reap后信号。主入口仅正worker PID且rc202时收割，仍ERR/71。已有取消/期限/错误分类保持，不自动恢复目标 | XNU xnu-8019.41.5 kern_exit.c的P_LTRACED/W_STOPCODE依据及四场景/生产接线静态核验，未编译执行，待CI/设备；内核wait无新增硬时限 |
 | App桥接层中间wait状态 | hd_wait循环只接受实际退出/信号终止，hd_spawn的rc202调用它收割；原supervisor精确APP_WAIT抽取 | 模拟停止报告后仍真实waitpid收割host子进程，成功0、普通65、SIGKILL137均精确保留且ECHILD；原EINTR/永久wait错误127及pipe等待/取消归属保持，不链接UIKit或自动恢复目标 | 三场景/生产抽取逐字比对/桥接调用顺序及原入口静态核验，未编译执行，待CI/设备 |
 | worker 注入/finalization 回复 poll 错误 | 原 Mac supervisor fixture，真实 socket 与预置 reply、Mac 专用 poll 边界注入 | 两条等待路径 EINTR 后成功，永久 ENOMEM 立即返回 HeaderDump/71 与系统原因，注入真实超时保持 124；请求种类正确，caller-owned channel 保持可收尾 | 用例已写，待 CI |
 | 完整IPC消息传输后的期限 | HDSocketTransfer在完整send/recv后复查原一秒deadline/取消，原supervisor fixture通过真实socket仅推进host clock | 注入/finalization×send/recv×及时/恰好/过期十二组合：及时成功、单次跨期IPC71，外层期限124与取消优先保持；消息已投递不重发、request正确且仅一次、迟到send不再读排队回复、fd保持caller-owned | 生产顺序/真实send-recv透传/原host入口静态核验，未编译执行，待CI/设备 |

@@ -1,4 +1,10 @@
 # DEVLOG
+## 接续检查点（2026-12-18 CST，头文件大小写与全链路收割）
+- 本批逐模块deploy key非force推送18e80ba（runtime大小写文件名映射）、cf6ec51（helper/worker仅终止状态完成）、fa8cdbd（app桥接hd_wait）与19cbe03fdb8978bfd91e39d2cb94cda6460cd27a（主入口worker rc202复用完整收割）。本检查点前工作树干净，feature与origin同19cbe03、0/0；main仍9e51db2，未合并。现有83个跟踪文件，不从零重建、不集成独立UI分支。
+- 完整静态suite再次通过5Python AST、4shell/postinst与内嵌wrapper、11Python heredoc、4plist、workflow6段/指定机型与Xcode16.4/两分支/三产物、82双语键/94字面量调用、UIKit/字体、8Markdown/链接、十类Mac fixture/真实注入syntax gate、五份生产抽取实际执行逐字相等及38C/ObjC括号/diff。主入口另核对对外声明/两源文件打包链接/两端IPC先关闭/rc202正PID条件/ERR71保持。未本机编译、执行原生/Go/Swift/UI/设备程序。
+- 随后只读审阅注入constructor/启动gate/终态、decoder与生成器依赖/属性方法、supervisor/FrontBoard、UIKit四页与分享删除、打包校验器/ipsw补丁。固定LLVM19.1.7的CheckARCMethodDecl/属性getter合成尚未给出其他应改动的证据，未增加推测回退；除本检查点文档外无其他草稿。/tmp静态脚本和固定LLVM/XNU原文可按记录重建，不属构建输入。
+- 下一份交付证据需覆盖19cbe03及此前全部异步启动/最外层idle/裸Class/预算/终态修复：完整Codemagic build ID与源码/终态、deb及SHA256、host-checks.txt、package-check.json和discover9.59.1/iOS15.1.1原机启动响应/单全映像/取消超时/清理归属与UIKit四页。恢复时只读fa8cdbd的公开checks/Actions均0、status pending且statuses空，不能证明live Codemagic；没有重触发已有成功构建。本检查点更新VALIDATION最新提交/11heredoc/五抽取，所有待验收项如实保留，goal active、不合main。
+
 ## 模块：CLI主入口复用worker拒绝后的完整收割（2026-12-18 CST）
 - 换机接续后确认feat/v0.1为fa8cdbd、工作树干净，deploy key fetch后feature与origin同SHA且0/0，main仍9e51db2。重新读取SPEC/MATERIALS与现有实现；保留全部异步启动修复，未切换/合并独立UI分支，未重触发构建。
 - 主入口worker spawn错误仍有一处waitpid(worker,NULL,0)只重试EINTR，RootHide rc202已创建并kill的worker若先报告traced stop，收尾会提前返回。将原HDReapChild通过既有Process头暴露，主入口在关闭两端socket后仅对rc202且正PID调用，等待实际终止或wait错误；不重复发信号，原ERR/71和启动诊断保持。移除main不再使用的sys/wait.h。
