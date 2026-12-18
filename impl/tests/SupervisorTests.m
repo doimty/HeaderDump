@@ -120,6 +120,8 @@ static void FrontBoardWaitDeadline(void){
 static const char *const cancelledSpawnPath="/fixture/HeaderDumpCancelled.app/HeaderDumpCancelled";
 static pid_t cancelledSpawnPID;
 static NSUInteger cancelledSpawnCalls,cancelledSpawnResumes;
+static NSString *extensionRefusalPath;
+static NSUInteger extensionRefusalCalls;
 static unsigned helperDeadlinePhase;
 static pid_t helperDeadlinePID;
 static BOOL helperDeadlineReaped;
@@ -152,6 +154,9 @@ pid_t HDTestWaitPID(pid_t pid,int *status,int options){
 }
 int HDTestPosixSpawn(pid_t *pid,const char *path,const posix_spawn_file_actions_t *actions,
                      const posix_spawnattr_t *attributes,char *const argv[],char *const environment[]){
+    if(extensionRefusalPath && strcmp(path,extensionRefusalPath.fileSystemRepresentation)==0){
+        extensionRefusalCalls++;*pid=0;return ENOTSUP;
+    }
     if(strcmp(path,cancelledSpawnPath)!=0){
         int result=posix_spawn(pid,path,actions,attributes,argv,environment);
         if(result==0 && helperDeadlinePhase)helperDeadlinePID=*pid;
@@ -441,6 +446,41 @@ static void WorkerReplyPolling(BOOL finalization,int fault){
     Check(fcntl(channel[0],F_GETFD)>=0,@"Worker wait leaves its caller-owned channel open for cleanup");
     close(channel[0]);close(channel[1]);
 }
+static void ExtensionRefusalReply(NSString *path,BOOL extension){
+    NSDictionary *job=@{@"executable":path,@"requests":@[],@"session":@"/unused",@"token":@"fixture"};
+    NSData *json=[NSJSONSerialization dataWithJSONObject:job options:NSJSONWritingSortedKeys error:nil];
+    Request request={.index=0};CC_SHA256(json.bytes,(CC_LONG)json.length,request.digest);
+    int channel[2],capture[2];
+    if(socketpair(AF_UNIX,SOCK_STREAM,0,channel)!=0){Check(NO,@"Create extension refusal IPC pair");return;}
+    if(pipe(capture)!=0){close(channel[0]);close(channel[1]);Check(NO,@"Create extension reply capture");return;}
+    fflush(NULL);pid_t child=fork();
+    if(child==0){
+        // A C/POSIX worker only exchanges bytes. The selected spawn boundary
+        // refuses every attempt reaching spawn without launching a target.
+        close(channel[0]);close(capture[0]);if(setpgid(0,0)!=0)_exit(93);
+        Reply reply={0};BOOL received=Transfer(channel[1],&request,sizeof(request),YES) && Transfer(channel[1],&reply,sizeof(reply),NO);
+        if(received)received=Transfer(capture[1],&reply,sizeof(reply),YES);
+        close(capture[1]);close(channel[1]);_exit(received?reply.code:91);
+    }
+    close(channel[1]);close(capture[1]);
+    if(child<0){close(channel[0]);close(capture[0]);Check(NO,@"Create extension refusal worker");return;}
+    extensionRefusalPath=path;extensionRefusalCalls=0;int status;
+    @try{status=HDSupervise(child,channel[0],@[job],@"/unused-runtime",@"spawn",5);}
+    @finally{extensionRefusalPath=nil;}
+    Reply reply={0};BOOL received=Transfer(capture[0],&reply,sizeof(reply),NO);close(capture[0]);
+    // A Mac without the private persona functions may reject that setup before
+    // the spawn boundary. The ordinary root attempt must still reach the seam.
+    Check(received && status==71 && reply.code==71 && extensionRefusalCalls>=1 && extensionRefusalCalls<=2,@"A real supervisor IPC reply retains launch refusal after available persona/root attempts, without launching a target");
+    Check(reply.flags==(extension?1u:0u) && HDExecutableIsExtension(path)==extension,@"Only an immediate case-insensitive appex bundle authorizes the extension-refusal flag, never an ancestor or similar suffix");
+    if(!received)return;
+    int reader[2];if(socketpair(AF_UNIX,SOCK_STREAM,0,reader)!=0){Check(NO,@"Create worker refusal reader socket");return;}
+    Check(Transfer(reader[1],&reply,sizeof(reply),YES),@"Queue the supervisor's actual refusal bytes for the production worker reader");
+    NSError *error=nil;BOOL launched=HDRequestInjectedJob(reader[0],0,job,&error);
+    Check(!launched && error.code==71 && HDInjectionFailureMaySkipExtension(error)==extension,@"The production worker preserves the supervisor's extension classification and fatal app refusal");
+    Request sent={0};ssize_t count=recv(reader[1],&sent,sizeof(sent),MSG_DONTWAIT);
+    Check(count==(ssize_t)sizeof(sent) && sent.index==0,@"The worker reader still sends the real injection request");
+    close(reader[0]);close(reader[1]);
+}
 static void WorkerTransferDeadline(BOOL finalization,BOOL writing,unsigned boundary){
     int channel[2];if(socketpair(AF_UNIX,SOCK_STREAM,0,channel)!=0){Check(NO,@"Create the real transfer-deadline socket pair");return;}
     Reply reply={0};Check(Transfer(channel[1],&reply,sizeof(reply),YES),@"Queue a complete real response before testing its individual transfer budget");
@@ -688,6 +728,14 @@ int main(int argc,const char *argv[]){
         WorkerInjectionTimeout(YES);WorkerInjectionTimeout(NO);
         WorkerProgressItems(1);WorkerProgressItems(2);
         LongErrorReply();
+        for(NSArray *entry in @[
+            @[@"/fixture/App.app/PlugIns/Widget.appex/Widget",@YES],
+            @[@"/fixture/App.app/PlugIns/Widget.APPEX/Widget",@YES],
+            @[@"/fixture/App.app/PlugIns/Widget.ApPeX/Widget",@YES],
+            @[@"/fixture/Outer.appex/Inner.app/Inner",@NO],
+            @[@"/fixture/Widget.appex-backup/Widget",@NO],
+            @[@"/fixture/Ordinary.app/Ordinary",@NO]
+        ])ExtensionRefusalReply(entry[0],[entry[1] boolValue]);
         ExceptionCleanup();
         DiagnosticReadFailure(EINTR);DiagnosticReadFailure(EAGAIN);DiagnosticReadFailure(EIO);
         HelperCompletionDeadline(1);HelperCompletionDeadline(2);

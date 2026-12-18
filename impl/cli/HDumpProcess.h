@@ -5,6 +5,9 @@ NS_ASSUME_NONNULL_BEGIN
 int HDSupervise(pid_t worker, int channel, NSArray<NSDictionary *> *jobs, NSString *runtime, NSString *launcher, NSTimeInterval workerTimeout);
 BOOL HDRequestInjectedJob(int channel, NSUInteger index, NSDictionary *job, NSError **error);
 BOOL HDRequestFinalization(int channel, NSError **error);
+// The executable's immediate bundle determines whether a launch refusal may
+// be reported as a skipped extension; ancestors must not reclassify an app.
+BOOL HDExecutableIsExtension(NSString *executable);
 BOOL HDInjectionFailureMaySkipExtension(NSError *_Nullable error);
 BOOL HDCollectContainerOutput(NSDictionary *job, NSError **error);
 int HDRunTool(NSString *tool, NSArray<NSString *> *arguments, NSArray<NSString *> *environment, NSTimeInterval timeout, NSError **error);

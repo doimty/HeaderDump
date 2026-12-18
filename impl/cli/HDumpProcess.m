@@ -496,6 +496,9 @@ static BOOL HDRunFrontBoardJob(NSString *bundleID,NSDictionary *job,NSString *ru
     return ok;
 }
 static NSString *const HDExtensionLaunchUnavailableKey=@"HDExtensionLaunchUnavailable";
+BOOL HDExecutableIsExtension(NSString *executable){
+    return [executable.stringByDeletingLastPathComponent.pathExtension.lowercaseString isEqualToString:@"appex"];
+}
 BOOL HDInjectionFailureMaySkipExtension(NSError *error){
     return [error.domain isEqualToString:@"HeaderDump"] && [error.userInfo[HDExtensionLaunchUnavailableKey] boolValue];
 }
@@ -678,7 +681,7 @@ int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString 
         }
         if(error){
             reply.code=error.code>0 && error.code<256?(int32_t)error.code:70;
-            if(launchUnavailable && index<jobs.count && [jobs[index][@"executable"] rangeOfString:@".appex/"].location!=NSNotFound && (reply.code==69 || reply.code==71))reply.flags=HDReplyExtensionUnavailable;
+            if(launchUnavailable && index<jobs.count && HDExecutableIsExtension(jobs[index][@"executable"]) && (reply.code==69 || reply.code==71))reply.flags=HDReplyExtensionUnavailable;
             NSData *message=[error.localizedDescription dataUsingEncoding:NSUTF8StringEncoding]?:[@"Injection failed." dataUsingEncoding:NSUTF8StringEncoding];
             const uint8_t *bytes=message.bytes;NSUInteger length=MIN(message.length,sizeof(reply.message)-1);
             // The fixed IPC record must end at a UTF-8 boundary. Cutting through

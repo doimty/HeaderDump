@@ -77,6 +77,10 @@ The supervisor also requires root-owned state/tweak directories without group/ot
 write access; compatibility symlinks for the tweak directory remain supported.
 Only explicit extension launch refusal (RootHide rc=202, permission/format/platform
 refusal, or FrontBoard's unsupported appex launch) is reported as WARN/skipped.
+Both supervisor and worker identify an extension from the executable's immediate
+parent bundle, comparing `.appex` without case sensitivity as discovery does.
+An `.appex` ancestor above a main `.app`, or a similar suffix such as `.appex-backup`,
+cannot make that application's launch failure skippable.
 Plan mismatch, IPC, timeout, signals, output collection and header-manifest errors
 remain fatal even for an extension; they cannot produce a successful partial export.
 Cancellation received while the jailbreak spawn hook creates a suspended injection

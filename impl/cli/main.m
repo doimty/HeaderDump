@@ -231,7 +231,7 @@ static int HDDumpWorker(NSString *mode,NSString *target,NSString *output,NSMutab
                 }
                 // Only explicit platform launch refusal is partial success. Plan/IPC,
                 // filesystem, runtime and manifest failures must remain fatal.
-                if(!HDInjectionFailureMaySkipExtension(error) || [job[@"executable"] rangeOfString:@".appex/"].location==NSNotFound)return HDFail(error);
+                if(!HDInjectionFailureMaySkipExtension(error) || !HDExecutableIsExtension(job[@"executable"]))return HDFail(error);
                 fprintf(HDStatusStream(),"WARN skipped extension %s: %s; --mode ipsw can dump extensions\n",HDProtocolText([job[@"executable"] lastPathComponent]).UTF8String,HDProtocolText(error.localizedDescription?:@"failed").UTF8String);fflush(HDStatusStream());
                 [skipped addObject:@{@"executable":job[@"executable"],@"error":error.localizedDescription?:@"failed"}];error=nil;
             }else if(!HDInjectedResults(job,results,&error))return HDFail(error);

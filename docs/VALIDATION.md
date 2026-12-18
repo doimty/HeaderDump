@@ -10,7 +10,8 @@ host-checks.txt 与最新代码的设备/UI 验收仍需归档；功能闭环未
 supervising agent 触发；将构建日志和产物信息写入本文件及 DEVLOG 后继续修复。
 
 最近已推送功能提交为`84469ae`（目录发现的协作取消与dump监听前移），并含`225ed20`
-（分享入口的后台删除检查）；两项暂无对应构建结果。本批还包含`ec864dd`（省略成员的逐项预算）、`1da4626`（list取消监听）、
+（分享入口的后台删除检查）；本次续接统一扩展拒绝分类，三项暂无对应构建结果。
+本批还包含`ec864dd`（省略成员的逐项预算）、`1da4626`（list取消监听）、
 `25c2399`（聚合tag与同名类）、`8e9e95e`（缓存候选筛选）
 与`cac1ddb`（完整IPC传输后的期限复查）。这些提交尚无对应新构建/deb/设备结果。
 此前推送`a98c87f`（顶层runtime复制清单异常释放）与`f7de2c9`
@@ -38,6 +39,9 @@ copy/free一次及无发布头，预算仅在选中表存活期启用；仅静�
 fixture以真实临时目录和既有路径转换/信号状态边界覆盖五入口×SIGINT/SIGTERM×预先/途中取消
 共20组合，检查130/143、无结果及后续目录不读，另确认重置信号后普通清单。仅静态接线，
 未编译执行；单次文件/缓存API与排序需先返回，不承诺固定取消延迟。
+扩展启动拒绝的分类改用直接父bundle的大小写不敏感`.appex`扩展名，supervisor与worker共用，
+与发现层一致；祖先`.appex`下的主App和相似后缀不再误获跳过资格。原supervisor六组真实IPC
+拒绝场景分别检查reply flags和worker错误分类，选中spawn只返回ENOTSUP不启动目标，尚未编译执行。
 前批逐模块推送`31fda64`与`c7d85b4`。前者修复协议对象setter的
 独立requirement：required属性与optional setter不再因跨段去重丢失方法约束，参数从已接受
 属性恢复并诊断；默认/自定义×类/实例四组真实元数据与重复/反向作用域检查沿原generator/
@@ -87,6 +91,7 @@ PROT_EXEC映射EPERM；`b16e4d3`的CS_DEBUGGED获取/重试同样未经新构建
 | runtime 系统镜像、本地动态库 | `HDDumpImages` + dlopen；本地 worker 状态流/普通日志隔离，Mac files/JSON 捕获用例 | Mac 隔离/真实状态/写失败回归通过；UIKitCore、磁盘 dylib 的 .h、Structs.h 与 summary；目标库初始化噪声不伪造 UI 状态或填满 stdout | 用例已写，待 CI/设备 |
 | runtime 加载失败诊断 | 原路径优先，HDHostPath 不同时回退，每次立即捕获 dlerror 并恢复 assertion handler | 成功加载/生成保持可用，两个不同路径都失败时 ERR/69 携带各自原因，无 host 转换时不重复加载；异常退出仍恢复原 handler | 待设备 |
 | runtime 加密应用与扩展 | 挂起启动、注入、FrontBoard 临时 tweak 回退，三个 spawn 入口均回收 rc=202 的已创建子进程 | App Store 样本主程序/框架成功；扩展成功或启动受限 WARN/skipped；计划/IPC/清单错误必须 fatal；反复 rc=202 后无僵尸子进程 | 待设备；历史直接 spawn rc=202 |
+| 扩展启动拒绝的bundle分类 | supervisor和worker共用HDExecutableIsExtension，检查可执行文件直接父目录的pathExtension.lowercaseString；原supervisor真实socket拒绝fixture | `.appex`/`.APPEX`/混合大小写直接bundle的显式启动拒绝可标记并按原规则跳过；祖先`.appex`下的主`.app`、相似后缀及普通App保持fatal；reply flags与worker诊断一致，超时/IPC/文件/清单错误规则保持 | 六组IPC/shim/两个调用点静态核验，未编译执行，待CI/设备 |
 | FrontBoard 请求与输出收集 | `jbroot:/usr/lib/hdump/requests` root:wheel 0755/请求 0644、跨进程锁、mobile collector、Mac production launcher 假服务 fixture | Mac 成功/服务错误/提交异常/取消/PID 查询异常的 PID 交接及 Mach send right 释放回归通过；deb 带请求目录，sandbox 内能读取新路径、并发任务互斥、超时/取消/服务错误后已观察到的新 PID、请求及 tweak 清理，输出归 mobile；复制中 inode/大小变化或提前 EOF/增长报错，不无限跟随新增字节 | 用例/源码已接入；待 CI/设备 |
 | FrontBoard 临时状态文件失败 | HDPrepareFrontBoardJob/HDCleanupFrontBoardJob、请求 JSON 与 filter 编码 | runtime 读取/dylib 与 filter 写入/残留目录读取和文件删除失败为 HeaderDump/74，包含操作/完整路径/底层原因；非法数据为 65，finally 清理不覆盖既有启动错误 | 源码已补，待 CI/设备 |
 | FrontBoard 无端口回退与提交前取消 | 生产 launcher 旧 PID 查询后/提交前复查 HDInterrupted/记录 submitted，原 Mac 假服务 fixture 覆盖正常/空/缺少 port API 与无 fallback；host kill 仅计数不终止进程 | 两条 selector 保留注入环境；成功/错误/异常/取消保留 PID 交接，实际取得的 send right 均释放；旧 PID 查询期间取消不终止/探测旧应用、不创建端口，端口创建期间取消返回 143（包括无 fallback）、不调用 openApplication/不查询接管新 PID、PID 为 0 | 已接入设备反馈回退，新增取消修复/用例仅静态复核，待 CI/设备 |

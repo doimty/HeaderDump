@@ -1,4 +1,10 @@
 # DEVLOG
+## 模块：扩展启动拒绝按直接bundle分类（2026-12-18 CST）
+- 换机后从干净a12c2e9接续，deploy key fetch确认feature0/0、main仍9e51db2。发现层用pathExtension.lowercaseString识别appex，但supervisor的拒绝flag和worker的WARN/skipped资格原各找小写.appex/子串；大写/混合大小写扩展会误报fatal，祖先名为.appex时其下主App又可能误获跳过资格。
+- process模块共用HDExecutableIsExtension，仅检查executable直接父目录的扩展名且大小写不敏感，两处分类一致。保留launchUnavailable与69/71前提、错误flag验证和实际扩展条件；计划/IPC/超时/信号/输出/manifest失败不因此可跳过。未新增启动方法或修改FrontBoard回退，CLI文档/验收表同步边界。
+- 原SupervisorTests沿现有posix_spawn边界，仅选定路径返回ENOTSUP/不创建目标。六组小写/大写/混合appex、祖先appex内主app、相似后缀、普通app通过真实C/POSIX worker与socket接收生产supervisor拒绝reply，再把该真实reply交HDRequestInjectedJob，核对71/flags/HDInjectionFailureMaySkipExtension及真实请求。Mac缺private persona函数时准备可在spawn前拒绝，因此允许1–2次选中spawn且root尝试必须到达；child fork后只传字节/退出，不进Foundation、不启动iOS程序，无新增构建入口。
+- /tmp清空后已按原范围重建临时静态脚本并通过5Python AST、4shell/postinst+wrapper、10heredoc、4plist、workflow6脚本/工具链/分支/3产物、82双语键/94lookup、UIKit/字体、8Markdown/链接、十类Mac入口/注入syntax gate、四生产抽取逐字比对、38ObjC/C括号/diff；专项复核helper/两调用点/六场景/宏隔离/拒绝条件。未编译或执行原生/UI/设备，待对应CI/deb/报告与原机复验；未重触发已有成功构建、不合main，goal active。
+
 ## 接续检查点（2026-12-18 CST，分享删除与发现取消）
 - 从干净ec864dd继续，已逐模块deploy key非force推送225ed20（分享入口复用后台删除检查与源目录回查）、84469ae（目录发现途中协作取消、解析回退信号优先及dump监听前移）。写本记录前fetch确认feature本地/远端同为84469ae682939dce65646d3ff9453492705eb04c、0/0且工作树干净；main仍9e51db215b4ad86a7142de2500ea4046c1936607，未合并，独立UI分支未触碰。
 - 两模块完成各自入口/时序/清理与信号回退专项核验及同范围全量静态suite：5Python AST、4shell/postinst+wrapper、10heredoc、4plist、workflow6脚本/工具链/两分支/3产物、82双语键/94lookup、UIKit/字体、8Markdown/链接、十类Mac入口/注入syntax gate、四生产抽取逐字比对、38ObjC/C括号与diff。新增20个目录取消组合沿原inspector，未编译或执行原生/Swift/UI/设备；分享检查仅当时状态、目录取消不打断进行中API与排序，边界见各模块。
