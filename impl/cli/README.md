@@ -190,6 +190,13 @@ This guard cannot interrupt a kernel call or force the killed child's reap to re
 The Mac fixture extracts this exact helper and substitutes process/syscall boundaries
 for 19 status, cancellation, wait, cleanup and late-completion cases; it never runs
 ptrace, fork or encrypted mappings. Actual AMFI/PPL behavior remains unverified.
+The output supervisor also checks its current metadata or 300-second finalization
+deadline after reaping the worker. Completion observed after that same deadline is
+124 even if the worker exited successfully or with another status; an observed
+SIGINT/SIGTERM still takes precedence. This path never signals an already-reaped PID.
+Four Mac scenarios use a real host worker/socket/finalization handshake and advance
+only the host clock at the real waitpid return (metadata, successful/failed
+finalization and simultaneous cancellation). They do not run target metadata.
 ZIP creation enumerates input incrementally, reports enumeration failures, and checks
 cancellation between entries and read chunks. Root and child directories have explicit
 UTF-8 entries with Unix/DOS directory attributes, so empty folders survive extraction;

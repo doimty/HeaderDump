@@ -573,7 +573,7 @@ BOOL HDRequestInjectedJob(int channel,NSUInteger index,NSDictionary *job,NSError
 }
 int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString *runtime,NSString *launcher,NSTimeInterval workerTimeout){
     NSUInteger nextJob=0;int status=0,pollError=0;double interruptedAt=0,channelClosedAt=0;BOOL disconnectedStalled=NO;
-    double deadline=workerTimeout>0?HDClock()+workerTimeout:0;BOOL timedOut=NO,channelOpen=YES,protocolFailed=NO,finalizing=NO;
+    double deadline=workerTimeout>0?HDClock()+workerTimeout:0;BOOL timedOut=NO,completionLate=NO,channelOpen=YES,protocolFailed=NO,finalizing=NO;
     if(geteuid()==0){
         gid_t group=HD_MOBILE_GID;
         if(setgroups(1,&group)!=0){
@@ -588,7 +588,15 @@ int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString 
             if(!interruptedAt)interruptedAt=now;
             if(now-interruptedAt>1)HDKill(worker);else kill(worker,SIGTERM);
         }
-        pid_t done=waitpid(worker,&status,WNOHANG);if(done==worker)break;if(done<0&&errno!=EINTR){fprintf(stderr,"ERR Cannot wait for output worker.\n");return 71;}
+        pid_t done=waitpid(worker,&status,WNOHANG);
+        if(done==worker){
+            // Scheduling or waitpid itself can consume the remaining metadata
+            // or finalization window. This PID is already reaped: reject the
+            // late result without sending it another termination signal.
+            if(deadline && HDClock()>=deadline){completionLate=!timedOut;timedOut=YES;}
+            break;
+        }
+        if(done<0&&errno!=EINTR){fprintf(stderr,"ERR Cannot wait for output worker.\n");return 71;}
         // close(3) precedes the worker's normal return. Give that return a short
         // grace period, but do not wait forever on a disconnected app/ipsw worker.
         if(channelClosedAt && now-channelClosedAt>=1){disconnectedStalled=YES;HDKill(worker);}
@@ -677,7 +685,12 @@ int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString 
     // stop request. Keep the observed signal's status instead of reclassifying
     // that cancellation as a timeout while waiting for the worker to terminate.
     if(hdSignal){fprintf(stderr,"ERR Export interrupted.\n");return 128+hdSignal;}
-    if(timedOut){fprintf(stderr,"ERR %s exceeded %.0f seconds; its worker was terminated.\n",finalizing?"Export finalization":"Runtime image export",finalizing?300.0:workerTimeout);return 124;}
+    if(timedOut){
+        const char *phase=finalizing?"Export finalization":"Runtime image export";double limit=finalizing?300.0:workerTimeout;
+        if(completionLate)fprintf(stderr,"ERR %s completion arrived after its %.0f-second deadline.\n",phase,limit);
+        else fprintf(stderr,"ERR %s exceeded %.0f seconds; its worker was terminated.\n",phase,limit);
+        return 124;
+    }
     if(pollError){fprintf(stderr,"ERR Cannot monitor output worker IPC: %s.\n",strerror(pollError));return 71;}
     if(disconnectedStalled){fprintf(stderr,"ERR Output worker did not exit after closing its IPC channel.\n");return 71;}
     if(protocolFailed){fprintf(stderr,"ERR Worker IPC message was interrupted or incomplete.\n");return 71;}

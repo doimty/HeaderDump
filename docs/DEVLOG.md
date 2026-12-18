@@ -1,4 +1,9 @@
 # DEVLOG
+## 模块：supervisor收割输出worker后的同一期限复查（2026-12-18 CST）
+- `5552357`已deploy key非force推送，工作树干净后继续审阅当前注入/调度/收集、UIKit四页与CLI。未为已有裸Class/loaded-only/UI状态保护增加猜测改动；发现HDSupervise只在waitpid前检查当前metadata或300秒finalization期限，收割本身/调度跨期后可接受exit0，和已修HDWait是两个独立出口。
+- 在waitpid确实返回worker后复查当前绝对deadline，跨期置timeout并直接结束循环，不再向已回收PID/进程组发信号；最终取消仍优先130/143，原超时清理保持。新增迟到结果诊断区分当前metadata/finalization与实际预算，不把已自然退出worker记为被kill，没有重新授予metadata/收尾窗口。
+- 原Mac SupervisorTests沿真实waitpid seam增加四类真实C/POSIX worker：metadata无握手退出、finalization握手后成功/65失败退出、收割时同时SIGTERM；仅waitpid真实回收后推进host clock601秒，检查124/143、完整stderr、零late kill、ECHILD和channel关闭。取消场景独立进程避免信号状态污染其他用例，不运行iOS目标或metadata。本机只做shell/Python AST/接线/调用顺序/源码与diff静态复核，未编译执行原生回归。CLI说明/验收表同步，goal active；无新构建证据，不重触发旧成功构建、不合main。
+
 ## 模块：FairPlay权限准备的SDK兼容、取消与子进程收尾（2026-12-18 CST）
 - `8f10b38`已deploy key非force推送。审阅b16e4d3的新CS_DEBUGGED路径，确认直接导入sys/ptrace.h（公开iPhoneOS16.5 SDK文件清单不含它），以及阻塞waitpid忽略取消且不检查是否真的退出；XNU的traced child即使没有WUNTRACED也会报告stop。只读核对apple-oss-distributions/xnu的xnu-8019.41.5：mach_process.c中PT_TRACE_ME对父子调用cs_allow_invalid，kern_cs.c设置CS_DEBUGGED仍受MAC/PPL检查，ptrace.h中请求值为0；不能仅凭上游机制宣布设备可用。
 - 移除私有头，按固定syscall ABI定义HD_PT_TRACE_ME=0；fork child仅syscall/_exit并传回成功/失败，不接触ObjC/dispatch。父进程在两秒单调期限内WNOHANG轮询，检查取消/实际退出/最终CS_DEBUGGED与同一期限；trace stop、wait异常、超时或取消先SIGKILL私有child再wait回收，ECHILD/已reap身份不再kill，不发进程组信号。强制结束后的回收与内核调用本身仍可能阻塞，不宣称两秒是所有内核操作的硬上限。

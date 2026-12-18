@@ -85,9 +85,15 @@ static pid_t helperDeadlinePID;
 static BOOL helperDeadlineReaped;
 static int helperDeadlineStatus,helperDeadlineReadFD=-1;
 static NSUInteger helperDeadlineLateSignals;
+static unsigned supervisorDeadlinePhase;
+static pid_t supervisorDeadlinePID;
+static BOOL supervisorDeadlineReaped;
+static int supervisorDeadlineStatus;
+static NSUInteger supervisorDeadlineLateSignals;
 int HDTestKill(pid_t pid,int signal){
     if(pid==cancelledSpawnPID && signal==SIGCONT)cancelledSpawnResumes++;
     if(helperDeadlinePhase && helperDeadlineReaped && (pid==helperDeadlinePID || pid==-helperDeadlinePID))helperDeadlineLateSignals++;
+    if(supervisorDeadlinePhase && supervisorDeadlineReaped && (pid==supervisorDeadlinePID || pid==-supervisorDeadlinePID))supervisorDeadlineLateSignals++;
     return kill(pid,signal);
 }
 pid_t HDTestWaitPID(pid_t pid,int *status,int options){
@@ -96,6 +102,11 @@ pid_t HDTestWaitPID(pid_t pid,int *status,int options){
         helperDeadlineReaped=YES;helperDeadlineStatus=*status;
         if(helperDeadlinePhase!=2)atomic_store(&injectionClockOffset,101);
         if(helperDeadlinePhase==3)Check(raise(SIGINT)==0,@"Deliver cancellation as the real helper is reaped");
+    }
+    if(supervisorDeadlinePhase && pid==supervisorDeadlinePID && result==pid && (WIFEXITED(*status) || WIFSIGNALED(*status))){
+        supervisorDeadlineReaped=YES;supervisorDeadlineStatus=*status;
+        atomic_store(&injectionClockOffset,601);
+        if(supervisorDeadlinePhase==4)Check(raise(SIGTERM)==0,@"Deliver cancellation as the real output worker is reaped");
     }
     return result;
 }
@@ -540,8 +551,42 @@ static void HelperCompletionDeadline(unsigned phase){
     Check(helperDeadlinePID>0 && waitpid(helperDeadlinePID,&status,WNOHANG)<0 && errno==ECHILD,@"The late successful helper is already reaped when its timeout is returned");
     errno=0;Check(helperDeadlineReadFD>=0 && fcntl(helperDeadlineReadFD,F_GETFD)<0 && errno==EBADF,@"Late completion closes its private diagnostic descriptor");
 }
+static void SupervisorCompletionDeadline(unsigned phase){
+    int channel[2];
+    if(socketpair(AF_UNIX,SOCK_STREAM,0,channel)!=0){Check(NO,@"Create supervisor completion IPC pair");return;}
+    fflush(NULL);pid_t child=fork();
+    if(child==0){
+        // A real C/POSIX worker performs the ordinary finalization handshake;
+        // no iOS app, metadata, ptrace or Foundation runs after fork.
+        close(channel[0]);if(setpgid(0,0)!=0)_exit(93);
+        int result=phase==1?0:Transition(channel[1],NO);
+        close(channel[1]);_exit(result?result:(phase==3?65:0));
+    }
+    close(channel[1]);
+    if(child<0){close(channel[0]);Check(NO,@"Fork the host completion worker");return;}
+    supervisorDeadlinePhase=phase;supervisorDeadlinePID=child;supervisorDeadlineReaped=NO;supervisorDeadlineStatus=0;supervisorDeadlineLateSignals=0;
+    atomic_store(&injectionClockOffset,0);
+    FILE *capture=tmpfile();int saved=dup(STDERR_FILENO);BOOL redirected=capture && saved>=0 && dup2(fileno(capture),STDERR_FILENO)>=0;
+    Check(redirected,@"Capture the actual supervisor timeout diagnostic");
+    int result=HDSupervise(child,channel[0],@[],@"",@"spawn",5);
+    BOOL advanced=atomic_load(&injectionClockOffset)==601;
+    supervisorDeadlinePhase=0;atomic_store(&injectionClockOffset,0);
+    fflush(stderr);if(redirected)Check(dup2(saved,STDERR_FILENO)>=0,@"Restore supervisor diagnostics after deadline fixture");
+    if(saved>=0)close(saved);
+    NSString *output=nil;
+    if(capture){rewind(capture);char bytes[1024];size_t count=fread(bytes,1,sizeof(bytes),capture);output=[[NSString alloc] initWithBytes:bytes length:count encoding:NSUTF8StringEncoding];fclose(capture);}
+    int expected=phase==4?143:124;
+    Check(advanced && supervisorDeadlineReaped && WIFEXITED(supervisorDeadlineStatus) && WEXITSTATUS(supervisorDeadlineStatus)==(phase==3?65:0),@"Production supervisor reaps a real completed worker before only its host clock advances");
+    Check(result==expected,@"A late metadata/finalization result is 124; observed cancellation retains 143");
+    NSString *message=phase==4?@"ERR Export interrupted.\n":phase==1?@"ERR Runtime image export completion arrived after its 5-second deadline.\n":@"ERR Export finalization completion arrived after its 300-second deadline.\n";
+    Check([output isEqualToString:message],@"Late result diagnostic names the actual phase/budget without claiming an already-exited worker was killed");
+    Check(supervisorDeadlineLateSignals==0,@"Late completion never signals a reaped worker or its old process group");
+    int status=0;errno=0;Check(waitpid(child,&status,WNOHANG)<0 && errno==ECHILD,@"Completed worker is already reaped");
+    errno=0;Check(fcntl(channel[0],F_GETFD)<0 && errno==EBADF,@"Late worker completion closes the supervisor IPC descriptor");
+}
 int main(int argc,const char *argv[]){
     @autoreleasepool {
+        if(argc==2 && strcmp(argv[1],"--supervisor-completion-cancel")==0){HDInstallSignalHandlers();SupervisorCompletionDeadline(4);return failures?1:0;}
         if(argc==2 && strcmp(argv[1],"--helper-completion-cancel")==0){HDInstallSignalHandlers();HelperCompletionDeadline(3);return failures?1:0;}
         if(argc==2 && strcmp(argv[1],"--cancel-deadline-int")==0)return CancelAcrossDeadline(SIGINT);
         if(argc==2 && strcmp(argv[1],"--cancel-deadline-term")==0)return CancelAcrossDeadline(SIGTERM);
@@ -573,6 +618,7 @@ int main(int argc,const char *argv[]){
         ExceptionCleanup();
         DiagnosticReadFailure(EINTR);DiagnosticReadFailure(EAGAIN);DiagnosticReadFailure(EIO);
         HelperCompletionDeadline(1);HelperCompletionDeadline(2);
+        SupervisorCompletionDeadline(1);SupervisorCompletionDeadline(2);SupervisorCompletionDeadline(3);
         NSError *error=nil;
         NSArray *environment=@[@"PATH=/usr/bin:/bin",@"LC_ALL=C"];
         int code=HDRunTool(@"/bin/sh",@[@"-c",@"printf '\\033[31mparse failed\\033[0m\\nERR forged\\n' >&2; exit 65"],environment,5,&error);
