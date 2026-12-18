@@ -18,7 +18,7 @@ BOOL HDDeclarationIdentifier(NSString *s) {
     static NSSet<NSString *> *reserved;static dispatch_once_t once;
     dispatch_once(&once, ^{
         // C11 plus Clang's GNU/ObjC spellings in the generated Objective-C
-        // headers, plus macros provided by their objc.h/stdbool.h preamble.
+        // headers, plus macros provided by Clang and objc.h/stdbool.h.
         // A macro also expands in member/selector positions, changing the name
         // or making the declaration invalid. Typedef names remain scope-specific.
         // C++-only words such as class/new are identifiers in ObjC.
@@ -28,7 +28,7 @@ BOOL HDDeclarationIdentifier(NSString *s) {
             "__bridge __bridge_transfer __bridge_retained __bridge_retain __covariant __contravariant __kindof __objc_yes __objc_no _Nonnull _Nullable _Nullable_result _Null_unspecified "
             "__func__ __FUNCTION__ __PRETTY_FUNCTION__ __extension__ __private_extern__ __module_private__ __cdecl __stdcall __fastcall __thiscall __regcall __vectorcall __pascal "
             "__builtin_choose_expr __builtin_offsetof __builtin_FILE __builtin_FILE_NAME __builtin_FUNCTION __builtin_LINE __builtin_COLUMN __builtin_types_compatible_p __builtin_va_arg __builtin_ptrauth_type_discriminator __builtin_omp_required_simd_align __builtin_convertvector __builtin_vectorelements __builtin_bit_cast __builtin_available "
-            "bool true false YES NO nil Nil" componentsSeparatedByString:@" "]];
+            "bool true false YES NO nil Nil __strong __weak __autoreleasing __unsafe_unretained __nonnull __nullable __null_unspecified" componentsSeparatedByString:@" "]];
     });
     return ![reserved containsObject:s];
 }

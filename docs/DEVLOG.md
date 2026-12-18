@@ -1,4 +1,9 @@
 # DEVLOG
+## 模块：生成声明过滤Clang所有权和Darwin空值宏（2026-12-18 CST）
+- `cb2bf51`已deploy key非force推送。继续读decoder/generator与固定ipsw后，对照LLVM llvmorg-19.1.7的clang/lib/Frontend/InitPreprocessor.cpp确认ObjC预定义__strong/__weak/__autoreleasing/__unsafe_unretained，Darwin还定义__nonnull/__nullable/__null_unspecified；现有过滤仅包含对应关键字与objc.h七宏，仍允许这七个名称用于成员/selector或@class而被预处理器展开。
+- 把这七项已知宏加入现有公共声明过滤，selector/class/protocol/accessor沿原入口复用，不改变客户宏或合法类型限定。decoder的类名/协议限定回退与prefixed tag/suffixed field断言扩展；generator原preamble child注册前再添加七类真实ivar/property/单段与第二段selector，并加入ownership宏accessor恢复断言。继续使用原generated.h与HDGeneratorPreambleChild.h两类clang检查入口，不新增独立编译任务，不调用元数据IMP。
+- 本机只做源码集合/保留关键字关系、动态创建顺序、脚本/AST/生产入口与diff静态检查；未调用clang或执行原生/UI/设备程序。CLI与验收表写明已知宏范围，不声称枚举所有客户宏；对应deb/两报告/原机仍待，goal active、不重触发旧成功构建、不合main。
+
 ## 模块：FrontBoard完成观察后的60秒期限（2026-12-18 CST）
 - 从干净同步484331f接续，deploy key fetch无远端新增。审阅现有FrontBoard loop确认它先接受HDFrontBoardOutputSettled，再比较now>=end；容器读取或PID probe消耗剩余时间时，跨期稳定结果仍可结束为成功，独立于FBS提交20秒与worker IPC100秒guard。
 - 抽出小型HDFrontBoardWaitStep供原loop调用，在容器读取、PID/marker就绪判断之后复查同一60秒deadline与取消。判断稳定退出后先清零旧PID，再决定是否超时，避免迟到失败向已退出身份发信号；存活目标继续由既有kill/finally清理，无PID终态fallback和一秒稳定grace保持。没有延长窗口或把私有/内核调用称为可中断。

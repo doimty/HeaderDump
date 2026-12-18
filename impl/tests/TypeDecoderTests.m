@@ -167,7 +167,7 @@ int main(int argc,const char *argv[]) {
         HDCheck([[keywordObject declaration:@"keywordObject"] isEqualToString:@"id<NSCopying> keywordObject"],@"Keyword class/protocol names use a declarable object fallback and retain valid adoptions");
         HDCheck(![decoder.classes containsObject:@"int"] && ![decoder.protocols containsObject:@"return"] && [decoder.warnings componentsJoinedByString:@"\n"].length>0,@"Keyword names cannot enter generated forward declarations");
         NSMutableString *preambleDeclarations=[NSMutableString string];NSUInteger preambleIndex=0;
-        for(NSString *name in @[@"id",@"Class",@"SEL",@"IMP",@"BOOL",@"objc_objectptr_t",@"NSZone",@"bool",@"true",@"false",@"YES",@"NO",@"nil",@"Nil"]){
+        for(NSString *name in @[@"id",@"Class",@"SEL",@"IMP",@"BOOL",@"objc_objectptr_t",@"NSZone",@"bool",@"true",@"false",@"YES",@"NO",@"nil",@"Nil",@"__strong",@"__weak",@"__autoreleasing",@"__unsafe_unretained",@"__nonnull",@"__nullable",@"__null_unspecified"]){
             NSString *encoding=[NSString stringWithFormat:@"@\"%@<NSCopying>\"",name];
             HDType *type=[decoder decode:encoding.UTF8String];
             HDCheck(!HDClassIdentifier(name) && ![decoder.classes containsObject:name] && [[type declaration:@"value"] isEqualToString:@"id<NSCopying> value"],@"A generated preamble type or macro cannot become a conflicting class forward declaration; valid protocol qualification survives");
@@ -176,13 +176,15 @@ int main(int argc,const char *argv[]) {
         HDCheck(HDClassIdentifier(@"NSObject") && HDClassIdentifier(@"Protocol") && HDClassIdentifier(@"class") && !HDClassIdentifier(@"int"),@"Class validation retains ordinary runtime class names and the separate language-keyword rule");
         for(NSString *name in @[@"id",@"Class",@"SEL",@"IMP",@"BOOL",@"NSZone"])
             HDCheck(HDDeclarationIdentifier(name) && HDSelectorIdentifier(name),@"Class-only typedef conflicts do not reject property/ivar/selector identifiers in other namespaces");
-        for(NSString *name in @[@"bool",@"true",@"false",@"YES",@"NO",@"nil",@"Nil"]){
+        for(NSString *name in @[@"bool",@"true",@"false",@"YES",@"NO",@"nil",@"Nil",@"__strong",@"__weak",@"__autoreleasing",@"__unsafe_unretained",@"__nonnull",@"__nullable",@"__null_unspecified"]){
             HDCheck(HDIdentifier(name) && !HDDeclarationIdentifier(name) && !HDSelectorIdentifier(name),@"Preamble macros cannot expand or rename a declaration, protocol, category or selector piece");
             HDType *macroProtocol=[decoder decode:[NSString stringWithFormat:@"@\"NSObject<%@><NSCopying>\"",name].UTF8String];
             HDCheck([[macroProtocol declaration:@"value"] isEqualToString:@"NSObject<NSCopying> * value"] && ![decoder.protocols containsObject:name],@"Object protocol qualifiers omit macro tokens while retaining valid protocol identities");
         }
         [decoder decode:"{YES=\"NO\"i\"nil\"i\"bool\"i}"];
         HDCheck([decoder.structureHeader containsString:@"struct HD_YES {\n    int NO_0;\n    int nil_1;\n    int bool_2;"],@"Prefixed aggregate tags and suffixed fields safely retain macro spellings");
+        [decoder decode:"{__strong=\"__weak\"i\"__autoreleasing\"i\"__unsafe_unretained\"i}"];
+        HDCheck([decoder.structureHeader containsString:@"struct HD___strong {\n    int __weak_0;\n    int __autoreleasing_1;\n    int __unsafe_unretained_2;"],@"Ownership-macro spellings remain safe after tag prefixes and field index suffixes");
         [decoder decode:"{int=\"return\"i}"];
         HDCheck([decoder.structureHeader containsString:@"struct HD_int {"] && [decoder.structureHeader containsString:@"int return_0;"],@"Prefixed aggregate tags and suffixed fields can retain source keyword labels");
         HDTypeDecoder *qualifiers=[HDTypeDecoder new];

@@ -24,8 +24,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSString *)structureHeader;
 @end
 BOOL HDIdentifier(NSString *name);
-// Plain declaration names exclude language keywords and preamble macros.
-// Selectors accept only Clang's allowed keyword tokens and no preamble macros.
+// Plain declaration names exclude language keywords and Clang/preamble macros.
+// Selectors accept only Clang's allowed keyword tokens and no such macros.
 BOOL HDDeclarationIdentifier(NSString *name);
 // Also reject typedef names from the objc/objc.h + NSZone preamble in class
 // positions, without rejecting typedef spellings in other identifier scopes.

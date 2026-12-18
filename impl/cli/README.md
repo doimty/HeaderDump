@@ -361,7 +361,9 @@ umbrella. Classes with an external NSObject/NSProxy superclass and categories on
 those roots import the specific SDK root header as needed; local superclass
 imports continue to use the generated file. Other external owners still need
 their declaring headers.
-The known objc.h/stdbool.h macros bool/true/false/YES/NO/nil/Nil cannot be emitted
+The known objc.h/stdbool.h macros bool/true/false/YES/NO/nil/Nil and Clang's
+__strong/__weak/__autoreleasing/__unsafe_unretained plus Darwin's
+__nonnull/__nullable/__null_unspecified aliases cannot be emitted
 as declaration names or selector keywords: preprocessing would expand them or
 silently change their identity. Such runtime members/protocol/category names are
 omitted with warnings, and macro-named custom accessors use the ordinary accessor
