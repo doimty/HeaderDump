@@ -72,49 +72,53 @@ static int HDCompletionProbe(pid_t pid,int signal){
 #undef HDClock
 #undef kill
 static void FrontBoardCompletion(void){
-    double settled=0;frontBoardProbes=0;frontBoardAlive=YES;frontBoardProbeError=ESRCH;
-    Check(!HDFrontBoardOutputSettled(4242,YES,100,&settled) && settled==0,@"A done marker cannot release a known-live target while its finalizer is still running");
-    Check(!HDFrontBoardOutputSettled(4242,YES,102,&settled) && settled==0,@"Marker age cannot replace observed process exit");
+    pid_t pid=4242;BOOL exited=NO;double settled=0;frontBoardProbes=0;frontBoardAlive=YES;frontBoardProbeError=ESRCH;
+    Check(!HDFrontBoardOutputSettled(&pid,YES,100,&settled,&exited) && settled==0 && pid==4242 && !exited,@"A done marker cannot release a known-live target while its finalizer is still running");
+    Check(!HDFrontBoardOutputSettled(&pid,YES,102,&settled,&exited) && settled==0,@"Marker age cannot replace observed process exit");
     frontBoardAlive=NO;frontBoardProbeError=EPERM;
-    Check(!HDFrontBoardOutputSettled(4242,YES,103,&settled) && settled==0,@"An inaccessible process is not presumed to have exited");
+    Check(!HDFrontBoardOutputSettled(&pid,YES,103,&settled,&exited) && settled==0 && pid==4242 && !exited,@"An inaccessible process is not presumed to have exited");
     frontBoardProbeError=ESRCH;
-    Check(!HDFrontBoardOutputSettled(4242,YES,104,&settled) && settled==104,@"Observed process exit starts the existing one-second collection grace");
-    Check(!HDFrontBoardOutputSettled(4242,YES,104.999,&settled),@"Collection does not start before the exit grace expires");
-    Check(HDFrontBoardOutputSettled(4242,YES,105,&settled),@"Stable process exit permits collection after the grace");
-    Check(frontBoardProbes==6,@"The real completion decision checks known-PID liveness even when a marker is present");
+    Check(!HDFrontBoardOutputSettled(&pid,YES,104,&settled,&exited) && settled==104 && pid==0 && exited,@"The first confirmed exit releases the old PID before starting the one-second collection grace");
+    Check(frontBoardProbes==4,@"Only the target's live/inaccessible/first-exit observations probe its PID");
+    // The numeric PID could now belong to another process. An authoritative
+    // exit must survive both its reuse and an absent/provisional marker.
     frontBoardAlive=YES;
-    Check(!HDFrontBoardOutputSettled(4242,YES,106,&settled) && settled==0,@"A live probe clears prior exit state instead of collecting from a still-running PID");
-    frontBoardAlive=NO;
-    settled=0;
-    Check(!HDFrontBoardOutputSettled(4242,NO,110,&settled) && HDFrontBoardOutputSettled(4242,NO,111,&settled),@"An exited target without a marker still reaches worker validation instead of waiting sixty seconds");
-    NSUInteger probes=frontBoardProbes;settled=0;
-    Check(!HDFrontBoardOutputSettled(0,NO,120,&settled) && settled==0,@"An unavailable PID without a marker cannot complete");
-    Check(!HDFrontBoardOutputSettled(0,YES,121,&settled) && settled==121,@"An unavailable PID uses a bounded marker grace instead of immediate collection");
-    Check(!HDFrontBoardOutputSettled(0,NO,121.5,&settled) && settled==0,@"A withdrawn marker resets the unavailable-PID grace");
-    Check(!HDFrontBoardOutputSettled(0,YES,122,&settled) && !HDFrontBoardOutputSettled(0,YES,122.999,&settled) && HDFrontBoardOutputSettled(0,YES,123,&settled),@"A replacement marker needs its own complete grace before collection");
+    Check(!HDFrontBoardOutputSettled(&pid,NO,104.999,&settled,&exited) && settled==104,@"A confirmed exit keeps its original grace without requiring a marker or probing a reused identity");
+    Check(HDFrontBoardOutputSettled(&pid,NO,105,&settled,&exited),@"An exited target without a marker reaches worker validation after the full grace");
+    Check(frontBoardProbes==4 && pid==0,@"Grace completion never probes or restores the released PID");
+    NSUInteger probes=frontBoardProbes;settled=0;exited=NO;
+    Check(!HDFrontBoardOutputSettled(&pid,NO,120,&settled,&exited) && settled==0,@"An unavailable PID without a marker cannot complete");
+    Check(!HDFrontBoardOutputSettled(&pid,YES,121,&settled,&exited) && settled==121 && !exited,@"An unavailable PID uses a bounded marker grace without inventing an observed exit");
+    Check(!HDFrontBoardOutputSettled(&pid,NO,121.5,&settled,&exited) && settled==0,@"A withdrawn marker resets the unavailable-PID grace");
+    Check(!HDFrontBoardOutputSettled(&pid,YES,122,&settled,&exited) && !HDFrontBoardOutputSettled(&pid,YES,122.999,&settled,&exited) && HDFrontBoardOutputSettled(&pid,YES,123,&settled,&exited),@"A replacement marker needs its own complete grace before collection");
     Check(frontBoardProbes==probes,@"Missing-PID fallback never sends a process-group probe to PID zero");
 }
 static void FrontBoardWaitDeadline(void){
     frontBoardAlive=NO;frontBoardProbeError=ESRCH;
     for(unsigned hasPID=0;hasPID<2;hasPID++)for(unsigned boundary=0;boundary<3;boundary++){
-        pid_t pid=hasPID?4242:0;double settled=158;
+        pid_t pid=hasPID?4242:0;BOOL exited=NO;double settled=158;
+        if(hasPID)Check(!HDFrontBoardOutputSettled(&pid,YES,158,&settled,&exited) && pid==0 && exited,@"Observe a real exit before testing its elapsed grace and deadline");
         frontBoardClock=boundary==0?159.999:boundary==1?160:161;
         frontBoardProbeClock=0;frontBoardInterrupted=NO;
-        int state=HDFrontBoardWaitStep(&pid,YES,160,&settled);
-        Check(state==(boundary==0?1:-1) && pid==0,@"Only a stable exit/marker observed before the original deadline permits collection");
+        int state=HDFrontBoardWaitStep(&pid,YES,160,&settled,&exited);
+        Check(state==(boundary==0?1:-1) && pid==0 && exited==(BOOL)hasPID,@"Only a timely exit/marker grace permits collection; actual exit and no-PID fallback stay distinct");
     }
     // A PID probe can itself consume the remaining time. Check the production
     // clock again after the real readiness decision, and drop the exited PID.
     for(unsigned cancelled=0;cancelled<2;cancelled++){
-        pid_t pid=4242;double settled=158;
+        pid_t pid=4242;BOOL exited=NO;double settled=0;
         frontBoardClock=159;frontBoardProbeClock=cancelled?159.5:160;frontBoardInterrupted=cancelled;
-        Check(HDFrontBoardWaitStep(&pid,YES,160,&settled)==-1 && pid==0,@"A slow exit probe or simultaneous cancellation rejects completion without retaining a stale PID");
+        Check(HDFrontBoardWaitStep(&pid,YES,160,&settled,&exited)==-1 && pid==0 && exited,@"A slow exit probe or simultaneous cancellation rejects completion without retaining a stale PID");
     }
     frontBoardProbeClock=0;frontBoardInterrupted=NO;frontBoardClock=159;
-    pid_t pid=4242;double settled=0;
-    Check(HDFrontBoardWaitStep(&pid,NO,160,&settled)==0 && pid==4242 && settled==159,@"A timely first exit observation keeps the existing one-second collection grace");
-    frontBoardAlive=YES;settled=158;frontBoardClock=160;
-    Check(HDFrontBoardWaitStep(&pid,YES,160,&settled)==-1 && pid==4242 && settled==0,@"Expiry keeps a known-live target available for the caller's existing termination path");
+    pid_t pid=4242;BOOL exited=NO;double settled=0;
+    Check(HDFrontBoardWaitStep(&pid,NO,160,&settled,&exited)==0 && pid==0 && exited && settled==159,@"Even an incomplete first exit grace immediately relinquishes the PID used by caller cleanup");
+    NSUInteger probes=frontBoardProbes;frontBoardAlive=YES;frontBoardClock=159.25;frontBoardInterrupted=YES;
+    Check(HDFrontBoardWaitStep(&pid,NO,160,&settled,&exited)==-1 && pid==0 && exited && settled==159,@"Cancellation during exit grace cannot restore a stale PID for termination");
+    frontBoardInterrupted=NO;frontBoardClock=160;
+    Check(HDFrontBoardWaitStep(&pid,NO,160,&settled,&exited)==-1 && pid==0 && exited && frontBoardProbes==probes,@"A deadline during exit grace rejects collection without probing or retaining the exited identity");
+    pid=4242;exited=NO;settled=158;
+    Check(HDFrontBoardWaitStep(&pid,YES,160,&settled,&exited)==-1 && pid==4242 && !exited && settled==0,@"Expiry keeps a known-live target available for the caller's existing termination path");
     frontBoardAlive=NO;
 }
 static const char *const cancelledSpawnPath="/fixture/HeaderDumpCancelled.app/HeaderDumpCancelled";

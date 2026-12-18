@@ -1,4 +1,10 @@
 # DEVLOG
+## 模块：FrontBoard首次确认退出立即释放PID（2026-12-18 CST）
+- 7e33d35已deploy key非force推送，工作树随后干净、本地/origin feature一致0/0。沿收尾控制流发现HDFrontBoardWaitStep原只在完整一秒收集宽限结束后清PID；首次ESRCH虽已证明旧目标退出，宽限中取消/60秒到期仍可能把该旧PID交回kill清理，重复probe又可能把复用该数字的其他进程当作原目标。
+- HDFrontBoardOutputSettled改为持有pid指针，首次ESRCH立即清零并记录独立exitObserved/宽限起点；后续不再probe该身份，已退出但无marker仍保留完整一秒后交worker诊断。从未取得PID时只依赖终态marker且消失重置宽限；活着/EPERM仍保留PID供既有取消/期限清理。wait step仍在probe/目录读取后复查同一绝对期限，不改终态授权、收集顺序或FrontBoard启动方法。
+- 沿原supervisor精确生产文本抽取fixture，真实判断函数只替换PID probe/时钟/中断边界，增量检查首次退出在宽限未满时即清零、模拟旧数字PID重现不再probe、无marker仍完成宽限、宽限中取消/到期不恢复旧PID；原无PID marker消失重置、活着/EPERM、慢probe/同刻期限/取消边界保留。Mac入口/抽取范围不变，无目标信号或iOS启动。
+- 同范围全套静态suite与helper状态传递/清PID先于期限/两清理分支guard/fixture边界专项核对通过；未编译执行原生/设备/UI，新增用例和deb/两报告、discover9.59.1原机复验仍待对应CI/设备。只读后续7e33d35公开checks/Actions仍空、status pending无statuses，工具搜索未发现Codemagic入口，无已确认live handle，未重触发成功构建；goal active、不合main。
+
 ## 模块：Clang上下文宏名的声明过滤（2026-12-18 CST）
 - 从干净d90cc2a恢复，deploy key fetch确认feat/v0.1本地/远端0/0，main仍9e51db2，未切分支或丢弃内容。公开当前SHA的check-runs/Actions均0，status pending但statuses空，无可确认的live构建handle/终态；未重触发已有成功构建。已完整重读SPEC/MATERIALS并接续现有实现。
 - 审计确认HDDeclarationIdentifier已排除ownership和objc.h宏，但仍接受__LINE__/__FILE__等上下文宏，动态注册的同名类/ivar/property/selector输出后会被预处理器展开成数字或字符串，形成非法声明。只读核对固定LLVM llvmorg-19.1.7 clang/lib/Lex/PPMacroExpansion.cpp的RegisterBuiltinMacros；在原精确名称集加11个object-like上下文宏（包含条件__MODULE__），共用现有类/协议/成员/selector分类，不使用#undef、不按双下划线一概过滤，不宣称穷举所有编译器/客户端宏。

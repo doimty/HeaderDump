@@ -430,22 +430,28 @@ static BOOL HDPrepareFrontBoardJob(NSString *bundleID,NSDictionary *job,NSString
     if(![plist writeToFile:filter options:NSDataWritingAtomic error:&failure]){if(error)*error=HDError(74,[NSString stringWithFormat:@"Cannot write FrontBoard filter %@: %@",filter,failure.localizedDescription?:@"Write failed."]);return NO;}
     return HDFBSAttributes(filter,0644,0,0,error);
 }
-static BOOL HDFrontBoardOutputSettled(pid_t pid,BOOL marker,double now,double *settledAt){
+static BOOL HDFrontBoardOutputSettled(pid_t *pid,BOOL marker,double now,double *settledAt,BOOL *exitObserved){
     // A terminal record permits no-PID collection. Continue waiting for an
     // observable target's exit before copying its provisional summary/done.
-    BOOL stopped=pid>0?(kill(pid,0)<0 && errno==ESRCH):marker;
+    if(*pid>0){
+        if(kill(*pid,0)<0 && errno==ESRCH){
+            // Relinquish the identity on the first confirmed exit, before the
+            // grace or a deadline/cancellation can return to caller cleanup.
+            // A reused PID must never be probed or killed as our target.
+            *pid=0;*exitObserved=YES;*settledAt=now;
+        }else{*settledAt=0;return NO;}
+    }
+    BOOL stopped=*exitObserved || marker;
     if(!stopped){*settledAt=0;return NO;}
-    // With no observable PID retain the short collection grace. A vanished
-    // marker resets this fallback instead of preserving stale state.
+    // A confirmed exit keeps its grace even without a marker; the worker will
+    // diagnose missing completion. If launch never yielded a PID, a vanished
+    // marker still resets that independent fallback's grace.
     if(!*settledAt)*settledAt=now;
     return now-*settledAt>=1;
 }
 // -1 stops waiting (cancelled/expired), 0 waits again, 1 permits collection.
-static int HDFrontBoardWaitStep(pid_t *pid,BOOL marker,double deadline,double *settledAt){
-    BOOL settled=HDFrontBoardOutputSettled(*pid,marker,HDClock(),settledAt);
-    // A completed exit observation relinquishes the old PID even when the
-    // observation itself crossed the deadline. Never kill that stale identity.
-    if(settled)*pid=0;
+static int HDFrontBoardWaitStep(pid_t *pid,BOOL marker,double deadline,double *settledAt,BOOL *exitObserved){
+    BOOL settled=HDFrontBoardOutputSettled(pid,marker,HDClock(),settledAt,exitObserved);
     if(HDInterrupted() || HDClock()>=deadline)return -1;
     return settled?1:0;
 }
@@ -461,7 +467,7 @@ static BOOL HDRunFrontBoardJob(NSString *bundleID,NSDictionary *job,NSString *ru
         // but FrontBoard debug environments can still carry DYLD_INSERT_LIBRARIES.
         NSString *injected=[HDTweaksDirectory stringByAppendingPathComponent:[HDTweakName stringByAppendingString:@".dylib"]];
         if(!HDLaunchAppViaFBS(bundleID,@{@"DYLD_INSERT_LIBRARIES":injected},&pid,error))return NO;
-        NSString *container=nil,*base=nil;double end=HDClock()+60,exitedAt=0;BOOL finished=NO;
+        NSString *container=nil,*base=nil;double end=HDClock()+60,exitedAt=0;BOOL finished=NO,exitObserved=NO;
         for(;;){
             if(hdSignal)break;
             if(!container)container=HDAppDataContainer(bundleID);
@@ -473,7 +479,7 @@ static BOOL HDRunFrontBoardJob(NSString *bundleID,NSDictionary *job,NSString *ru
             }
             // Container reads, the PID probe and scheduling all consume this
             // same 60 s window. Do not accept a late stable completion first.
-            int state=HDFrontBoardWaitStep(&pid,marker,end,&exitedAt);
+            int state=HDFrontBoardWaitStep(&pid,marker,end,&exitedAt,&exitObserved);
             if(state<0)break;
             if(state>0){finished=YES;break;}
             struct timespec delay={.tv_sec=0,.tv_nsec=50000000};nanosleep(&delay,NULL);

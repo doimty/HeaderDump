@@ -178,12 +178,16 @@ The supervisor terminates the new PID observed before cancellation and
 removes its request/tweak through the normal finally cleanup. A late callback has no
 process side effects after the cross-process lock is released; FrontBoard has no
 verified API here to withdraw a launch already submitted to the service.
-Completion collection waits for an observed PID to disappear and remain absent
-for one second; an early done marker cannot make the supervisor kill a live
-finalizer. If launch returns no PID, complete plus its receipt or a timeout record
+Completion collection waits one second after the first ESRCH observation of its
+target PID; that observation immediately releases the PID used by cleanup. The
+grace has its own confirmed-exit state, so a later reused numeric PID is neither
+probed nor killed, including on cancellation or timeout during that grace. An
+early done marker cannot make the supervisor kill a live finalizer.
+If launch returns no PID, complete plus its receipt or a timeout record
 must remain present for one second, and disappearance resets that fallback grace.
 Normal confirmed completion sends no further kill to the old PID. Cancellation
-and the 60-second export deadline still terminate a known-live target. The mobile
+and the 60-second export deadline still terminate a target whose exit has not
+been observed. The mobile
 worker validates terminal status before summary/done; runtime and collection
 timing still require device validation.
 The FrontBoard collection wait checks its original 60-second deadline after
