@@ -280,7 +280,8 @@ terminal state or missing/invalid receipts fail, including legacy sessions witho
 the CLI and runtime from the same deb. The terminal directory is collected before
 headers so an incomplete image copy cannot replace a known timeout with I/O 74.
 The done marker and summary must have matching job tokens and the same exact
-boolean state (legacy numeric 0/1 is accepted); other numeric values are invalid.
+boolean state. The injected producer emits JSON true/false explicitly; the reader
+also accepts legacy numeric 0/1, while other numeric values are invalid.
 After checking the token and both failure states, direct-spawn and FrontBoard
 collection preserve that status (for example, 74 for header output I/O). Legacy,
 boolean, zero, fractional or out-of-range codes fall back to 70. Ordinary injected

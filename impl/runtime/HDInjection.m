@@ -37,7 +37,7 @@ static void HDFinishInjectedDump(NSString *directory,NSString *nonce,NSArray *re
             error=HDError(124,@"Injected export finalization exceeded its 25-second deadline; retry with --image.");
             failureCode=124;
         }
-        NSDictionary *summary=@{@"ok":@(results!=nil),@"token":nonce,@"images":results?:@[],@"error":error.localizedDescription?:@"",@"errorCode":results?@0:@(failureCode)};
+        NSDictionary *summary=@{@"ok":results?@YES:@NO,@"token":nonce,@"images":results?:@[],@"error":error.localizedDescription?:@"",@"errorCode":results?@0:@(failureCode)};
         NSError *encodingError=nil;
         NSData *encoded=[NSJSONSerialization dataWithJSONObject:summary options:NSJSONWritingPrettyPrinted|NSJSONWritingSortedKeys error:&encodingError];
         if(!encoded || encoded.length>HD_JSON_SUMMARY_LIMIT){
@@ -57,7 +57,7 @@ static void HDFinishInjectedDump(NSString *directory,NSString *nonce,NSArray *re
         // The failure pass has no success deadline and cannot loop indefinitely.
         if(completionDeadline>0 && HDInjectionClock()>=completionDeadline)continue;
         NSString *done=[directory stringByAppendingPathComponent:@"done.json"];
-        if(wrote)wrote=HDWriteJSON(@{@"token":nonce,@"ok":@(results!=nil)},done,NULL);
+        if(wrote)wrote=HDWriteJSON(@{@"token":nonce,@"ok":results?@YES:@NO},done,NULL);
         // The marker's own serialization/write can consume the remaining time.
         // Withdraw that marker before replacing the summary with timeout state.
         // Both JSON files remain provisional until the terminal rename below.

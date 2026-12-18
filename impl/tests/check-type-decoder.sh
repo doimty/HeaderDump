@@ -144,13 +144,14 @@ for scenario, expected in [('success', 0), ('failure', 70), ('timeout', 124),
         # The timeout or expired/missing receipt rejects both provisional OK
         # files; no rewriting can race it back into an accepted success.
         assert json.loads(summary.read_text())['ok'] is True, scenario
-        assert json.loads(marker.read_text()) == {'token': 'fixture', 'ok': True}, scenario
+        state = json.loads(marker.read_text())
+        assert state == {'token': 'fixture', 'ok': True} and state['ok'] is True, (scenario, state)
         assert (directory / 'registered.json').is_file() and (directory / 'metadata.json').is_file(), scenario
         print('Injection completion: ' + scenario + ' rejects provisional success', flush=True)
         continue
     if scenario not in ('timeout-summary-failure', 'timeout-encoding-failure'):
         record = json.loads(summary.read_text())
-        assert record['token'] == 'fixture' and record['ok'] == success, (scenario, record)
+        assert record['token'] == 'fixture' and record['ok'] is success, (scenario, record)
         assert record['errorCode'] == (0 if success else 74 if scenario == 'failure' else 124), (scenario, record)
         if scenario.startswith(('launch-', 'completion-')):
             assert (directory / 'registered.json').is_file() == (not scenario.endswith('-preparation')), scenario
@@ -167,7 +168,8 @@ for scenario, expected in [('success', 0), ('failure', 70), ('timeout', 124),
     if scenario.endswith('-failure'):
         assert not marker.is_file(), (scenario, 'published a completion marker despite output failure')
     else:
-        assert json.loads(marker.read_text()) == {'token': 'fixture', 'ok': success}, scenario
+        state = json.loads(marker.read_text())
+        assert state == {'token': 'fixture', 'ok': success} and state['ok'] is success, (scenario, state)
     print('Injection completion: ' + scenario + ' passed', flush=True)
 CHECK_INJECTION_COMPLETION
 env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \

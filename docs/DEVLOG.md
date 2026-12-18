@@ -1,4 +1,9 @@
 # DEVLOG
+## 模块：注入完成状态显式输出JSON布尔值（2026-12-18 CST）
+- 从干净同步`e8793e6`接续并fetch核对。复核生产finalizer与CI真实JSON读回时确认summary/done仍把C比较表达式`results!=nil`直接装箱，ObjC下该表达式是int，生成数值0/1；此前28场景中部分检查使用Python `is True`，会在真实成功摘要处失败，其余`==`又不能区分数值1和Bool。
+- summary与done均按results显式选择@YES/@NO，备用失败summary已有@NO保持。所有有记录的成功/失败/并发超时场景均以Python `is`严格检查布尔身份，不能因1==True掩盖生产差异。已有HDRuntimeCompletionMatches继续接受历史精确0/1，不改变旧会话读取兼容范围，其他数值仍拒绝。
+- 复用原28场景与JSON兼容fixture，没有新增镜像测试或本机构建执行；全量脚本/源码静态检查及生产抽取比对另行核对，CLI说明和VALIDATION同步。原生回归仍待对应CI，未取得本批deb/两报告/原机复验，不重触发旧成功构建、不合main，goal active。
+
 ## 接续检查点（2026-12-18 CST，feat/v0.1）
 - 本批从同步`5ad095c`及四份未提交草稿恢复，完整保留并逐模块deploy key非force推送`306177d`（pending/finishing/final两次争用、暂存后的时钟确认、独立一秒最终发布兜底）、`f171266`（HDWait收割/最后诊断排空后同一期限复查）、`9501654`（FrontBoard提交前起算20秒、取出回复后复查）。记录前feature与fetch后origin同为`9501654`，工作树干净；main仍`9e51db2`，未合并。
 - 全量本机静态suite再次通过5 Python AST、4 shell/postinst、9 Python heredoc、4 plist/entitlements、workflow6脚本/指定机型与Xcode16.4/两分支/3产物、81双语键/92引用、UIKit/字体、8 Markdown/链接、九类native入口、括号及`5ad095c..HEAD` diff。三份CI生产抽取实际执行并逐字比对；收尾28独立场景、23类时间证据、12类worker结果、helper三场景、FrontBoard15个增量组合均已接入但未编译执行。本机没有构建/运行原生fixture/UI或设备代码。
