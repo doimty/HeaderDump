@@ -15,6 +15,8 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 统一；真实大小写不同的动态类/协议/category与原clang gate增量仅静态接线，待CI/设备。
 随后补HDWait/HDSupervise仅在WIFEXITED/WIFSIGNALED时结束等待，主动收尾共用helper跳过
 中间停止报告；四组真实host子进程及模拟wait状态沿原supervisor，尚未编译执行。
+桥接层hd_wait及rc202收割也等待实际终止；原supervisor增量抽取精确生产POSIX函数，
+真实host成功/65失败/SIGKILL三场景先报告停止，尚未编译执行。
 当前源码续接补齐Clang上下文宏名过滤：11个object-like builtin不再进入未改名的类/协议/
 成员/selector声明；原decoder/generator增加真实动态元数据及既有clang gate覆盖，尚未编译执行。
 随后修正FrontBoard首次ESRCH就释放旧PID，独立退出状态保留一秒收集宽限；原supervisor生产
@@ -153,6 +155,7 @@ PROT_EXEC映射EPERM；`b16e4d3`的CS_DEBUGGED获取/重试同样未经新构建
 | supervisor取消清理跨过deadline | HDSupervise最终先检查hdSignal；原Mac supervisor两个独立进程，真实忽略TERM的C/POSIX worker/50ms期限/poll前raise INT或TERM | 已观察取消即使清理越过期限仍130/143，worker已终止回收、IPC关闭；原纯Timeout场景仍124，metadata/finalization最终分派一致 | 控制流/fixture与脚本接入静态核验，未编译执行，待CI/设备 |
 | supervisor收割输出worker后的期限 | HDSupervise在waitpid返回已退出worker后复查同一metadata/finalization绝对期限；原Mac supervisor真实worker/socket/握手与host时钟边界 | 未握手metadata退出、已握手成功/失败退出在观察时跨期均124；同时取消保持143；明确记录当前5/300秒测试预算，不向已reap PID/进程组发信号，IPC关闭且worker已回收 | 四场景及生产顺序/原waitpid透传/独立取消入口静态核验，未编译执行，待CI/设备 |
 | helper/worker中间wait状态 | HDWait/HDSupervise只接受终止状态，HDReapChild共用主动清理/rc202收割；原supervisor真实host shell或C/POSIX worker与waitpid边界 | 非阻塞wait先报告一次停止仍走真实成功/finalization或超时/永久poll错误路径；阻塞清理再报告停止也须实际reap，最终分别0/124/0/71，ECHILD、诊断fd/IPC关闭、无reap后信号。已有取消/期限/错误分类保持，不自动恢复目标 | XNU xnu-8019.41.5 kern_exit.c的P_LTRACED/W_STOPCODE依据及四场景/生产接线静态核验，未编译执行，待CI/设备；内核wait无新增硬时限 |
+| App桥接层中间wait状态 | hd_wait循环只接受实际退出/信号终止，hd_spawn的rc202调用它收割；原supervisor精确APP_WAIT抽取 | 模拟停止报告后仍真实waitpid收割host子进程，成功0、普通65、SIGKILL137均精确保留且ECHILD；原EINTR/永久wait错误127及pipe等待/取消归属保持，不链接UIKit或自动恢复目标 | 三场景/生产抽取逐字比对/桥接调用顺序及原入口静态核验，未编译执行，待CI/设备 |
 | worker 注入/finalization 回复 poll 错误 | 原 Mac supervisor fixture，真实 socket 与预置 reply、Mac 专用 poll 边界注入 | 两条等待路径 EINTR 后成功，永久 ENOMEM 立即返回 HeaderDump/71 与系统原因，注入真实超时保持 124；请求种类正确，caller-owned channel 保持可收尾 | 用例已写，待 CI |
 | 完整IPC消息传输后的期限 | HDSocketTransfer在完整send/recv后复查原一秒deadline/取消，原supervisor fixture通过真实socket仅推进host clock | 注入/finalization×send/recv×及时/恰好/过期十二组合：及时成功、单次跨期IPC71，外层期限124与取消优先保持；消息已投递不重发、request正确且仅一次、迟到send不再读排队回复、fd保持caller-owned | 生产顺序/真实send-recv透传/原host入口静态核验，未编译执行，待CI/设备 |
 | worker finalization回复期限 | HDRequestFinalization在poll后及正文读取后复查原两秒单调时钟期限；原supervisor fixture的真实socket与poll/recv延迟 | 无回复、poll延迟后可读成功回复、正文读取完成才过期均返回124和明确timeout原因，迟到回复不能返回成功；真实UINT32_MAX请求已发送，caller-owned channel保持打开；EINTR/永久poll失败与取消原规则保持 | 三场景接入/控制流/脚本静态核验，未编译执行，待CI/设备 |

@@ -64,6 +64,15 @@ start = source.index('static BOOL HDFrontBoardOutputSettled(')
 end = source.index('static BOOL HDRunFrontBoardJob(', start)
 Path(sys.argv[2]).write_text(source[start:end])
 FRONTBOARD_COMPLETION
+# The app bridge imports UIKit. Compile only its exact POSIX wait function in
+# the existing supervisor host fixture, without linking the UIKit bridge/spawn.
+python3 - "$impl/app/Bridge/HDBridge.m" "$work/HDAppWait.inc" <<'APP_WAIT'
+from pathlib import Path
+import sys
+source = Path(sys.argv[1]).read_text()
+start = source.index('int hd_wait(pid_t pid) {')
+Path(sys.argv[2]).write_text(source[start:])
+APP_WAIT
 env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
   -include "$impl/tests/host/SupervisorOverrides.h" \
   -I"$impl/tests/host" -I"$impl/cli" -I"$work" "$impl/tests/SupervisorTests.m" \

@@ -21,6 +21,13 @@ privilege model. No shell is involved in spawning the CLI.
 Both output pipes distinguish interrupted reads, EOF and other read failures.
 A failed read requests cancellation and produces an error even if the child exits
 with zero, so an incomplete output stream cannot become a successful UI result.
+The bridge waits for the CLI's actual exited/signalled status, retrying EINTR
+and ignoring an intermediate traced-stop report. The RootHide rc=202 spawn-error
+cleanup reuses that wait, so a reported stop cannot make the app relinquish a
+child it has not reaped. Exit values and 128+signal remain intact; no target is
+automatically resumed. The existing Mac supervisor fixture compiles the exact
+POSIX wait function separately from UIKit and supplies real host children, with
+only an intermediate wait status controlled at the existing host boundary.
 List commands subscribe to the same stdin cancellation socket as exports before
 discovering or formatting results. A failed list-pipe read therefore reaches their
 existing interruption checks instead of leaving that socket unobserved; cancellation

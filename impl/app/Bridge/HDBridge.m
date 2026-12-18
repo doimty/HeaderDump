@@ -130,15 +130,19 @@ int hd_spawn(const char *path, char *const argv[], HDChild *child) {
         // The jailbreak hook's 202 follows a successful spawn and SIGKILL.
         // Reap that child even though the caller will receive a spawn error.
         if (code == 202 && child->pid > 0)
-            while (waitpid(child->pid, NULL, 0) < 0 && errno == EINTR) {}
+            (void)hd_wait(child->pid);
         child->pid = -1; return code;
     }
     child->stdout_fd = out[0]; child->stderr_fd = err[0]; child->cancel_fd = cancellation[0]; return 0;
 }
 int hd_wait(pid_t pid) {
     int status = 0;
-    while (waitpid(pid, &status, 0) < 0) { if (errno != EINTR) return 127; }
-    if (WIFEXITED(status)) return WEXITSTATUS(status);
-    if (WIFSIGNALED(status)) return 128 + WTERMSIG(status);
-    return 127;
+    for (;;) {
+        pid_t result = waitpid(pid, &status, 0);
+        if (result < 0) { if (errno == EINTR) continue; return 127; }
+        // A traced child may report a stop without WUNTRACED. Keep owning
+        // the CLI until its real termination; do not turn a stop into 127.
+        if (result == pid && WIFEXITED(status)) return WEXITSTATUS(status);
+        if (result == pid && WIFSIGNALED(status)) return 128 + WTERMSIG(status);
+    }
 }

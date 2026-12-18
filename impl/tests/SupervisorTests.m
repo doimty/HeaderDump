@@ -157,7 +157,7 @@ pid_t HDTestWaitPID(pid_t pid,int *status,int options){
             if(stoppedWaitPhase==2)atomic_store(&injectionClockOffset,101);
             return pid;
         }
-        if(options==0 && !stoppedReapReported && (stoppedWaitPhase==2 || stoppedWaitPhase==4)){
+        if(options==0 && !stoppedReapReported && (stoppedWaitPhase==2 || stoppedWaitPhase==4 || stoppedWaitPhase==5)){
             stoppedReapReported=YES;*status=(SIGSTOP<<8)|0x7f;return pid;
         }
     }
@@ -175,6 +175,11 @@ pid_t HDTestWaitPID(pid_t pid,int *status,int options){
     }
     return result;
 }
+#define waitpid HDTestWaitPID
+#define hd_wait HDAppWait
+#include "HDAppWait.inc"
+#undef hd_wait
+#undef waitpid
 int HDTestPosixSpawn(pid_t *pid,const char *path,const posix_spawn_file_actions_t *actions,
                      const posix_spawnattr_t *attributes,char *const argv[],char *const environment[]){
     if(extensionRefusalPath && strcmp(path,extensionRefusalPath.fileSystemRepresentation)==0){
@@ -714,6 +719,15 @@ static void SupervisorStoppedWait(BOOL monitorFailure){
     errno=0;Check(fcntl(channel[0],F_GETFD)<0 && errno==EBADF,@"Intermediate worker status handling still closes IPC");
     CheckStoppedWaitReaped();
 }
+static void AppStoppedWait(int expected){
+    fflush(NULL);pid_t child=fork();
+    if(child==0){if(expected>=128){raise(expected-128);_exit(94);}_exit(expected);}
+    if(child<0){Check(NO,@"Create a real app-bridge wait child");return;}
+    BeginStoppedWait(5,child);
+    int result=HDAppWait(child);stoppedWaitPhase=0;
+    Check(stoppedReapReported && stoppedWaitReaped && !stoppedWaitReported && result==expected,@"The exact production app wait ignores an intermediate stop and preserves real success/error/signal status");
+    CheckStoppedWaitReaped();
+}
 static void HelperCompletionDeadline(unsigned phase){
     helperDeadlinePhase=phase;helperDeadlinePID=0;helperDeadlineReaped=NO;helperDeadlineStatus=0;helperDeadlineReadFD=-1;helperDeadlineLateSignals=0;
     atomic_store(&injectionClockOffset,0);
@@ -807,6 +821,7 @@ int main(int argc,const char *argv[]){
         Check(WIFSTOPPED((SIGSTOP<<8)|0x7f) && !WIFEXITED((SIGSTOP<<8)|0x7f) && !WIFSIGNALED((SIGSTOP<<8)|0x7f),@"The host status boundary represents a stop rather than process termination");
         HelperStoppedWait(NO);HelperStoppedWait(YES);
         SupervisorStoppedWait(NO);SupervisorStoppedWait(YES);
+        AppStoppedWait(0);AppStoppedWait(65);AppStoppedWait(128+SIGKILL);
         DiagnosticReadFailure(EINTR);DiagnosticReadFailure(EAGAIN);DiagnosticReadFailure(EIO);
         HelperCompletionDeadline(1);HelperCompletionDeadline(2);
         SupervisorCompletionDeadline(1);SupervisorCompletionDeadline(2);SupervisorCompletionDeadline(3);

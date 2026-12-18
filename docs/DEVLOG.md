@@ -1,4 +1,10 @@
 # DEVLOG
+## 模块：App桥接层等待CLI实际终止（2026-12-18 CST）
+- cf6ec51已deploy key非force推送，工作树随后干净feature0/0。沿同一XNU停止状态规则复核HDBridge，确认hd_wait阻塞waitpid只要返回即解释状态，不是退出/信号时就返回127；rc202又用NULL status只等一次，可能在traced stop后提前放弃CLI子进程。
+- 原hd_wait改为持续等待，EINTR继续、永久wait失败127保持，只在实际WIFEXITED/WIFSIGNALED时交付原exit或128+signal。hd_spawn的rc202调用同一函数收割，错误仍返回rc202，不自行SIGCONT、不影响正常spawn的pipe/socket归属。
+- 原Mac supervisor新增APP_WAIT文本抽取，精确编译HDBridge末尾生产POSIX wait函数，避免链接UIKit/bridge spawn。复用既有waitpid边界先返回停止status而不消费真实C/POSIX子进程，再真实waitpid；成功0/失败65/SIGKILL137三场景检查生产返回值与真实reap/ECHILD，沿同一原生程序，无iOS目标/ptrace/metadata。
+- 全套静态suite新增第11段Python heredoc与第五份生产抽取逐字比对，桥接调用/声明与三fixture专项核对通过；未编译或执行原生/Swift/UI/Go/设备。app说明与VALIDATION同步待验收，当前deb/报告/原机证据仍待，不重触发成功构建、不合main，goal active。
+
 ## 模块：helper/worker等待区分停止与实际退出（2026-12-18 CST）
 - 18e80ba已deploy key非force推送且工作树随后干净。继续审阅真实进程收尾，发现HDWait及HDSupervise的WNOHANG等待只要返回PID就break，未验证status；XNU xnu-8019.41.5 bsd/kern/kern_exit.c明确在P_LTRACED或WUNTRACED时对SSTOP返回PID/W_STOPCODE，被调试子进程停止不代表已reap。原清理等待也只检查返回值/EINTR，会因中间停止报告提前放弃活子进程。
 - 两条常规等待只以WIFEXITED/WIFSIGNALED认定终止，中间停止继续沿原单调期限/信号/poll或诊断循环，不自行SIGCONT；公共HDReapChild在主动kill后的阻塞收尾跳过中间状态、重试EINTR，真实终止或wait错误才返回。覆盖helper诊断失败/超时、挂起注入取消/rc202与supervisor权限/IPC/poll/异常清理，保留原退出码优先级和已reap身份不再signal，不声称个别内核wait有硬期限。
