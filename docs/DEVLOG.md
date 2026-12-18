@@ -1,4 +1,10 @@
 # DEVLOG
+## 接续检查点（2026-12-18 CST，数组尺寸与启动前退出）
+- 本轮从干净同步的e4b8df3接续，逐模块deploy key非force推送0ac6757（嵌套数组可证明超限回退）、2010612（FrontBoard启动前首次ESRCH结束旧PID观察）、cc147887e461a2885ef310e0f32563f0c62b9631（搜索空结果刷新时立即loading）。本检查点前工作树干净、feature与origin同cc14788且0/0，main仍9e51db2，未合并。没有新代码草稿或运行中工具session。
+- /tmp静态suite已按前记录重建，再次通过5Python AST、4shell/postinst+wrapper、11Python heredoc、4plist、workflow6脚本/机型与Xcode16.4/两分支/三产物、82双语键/94字面量lookup、UIKit/字体、8Markdown/链接、十类Mac入口/注入syntax gate、五生产文本抽取逐字相等、38C/ObjC括号/diff。数组上下限用Python独立整数运算核对；原decoder/generator新增边界接线、FrontBoard十五组合和可见filter状态专项仅静态核验，未编译或执行原生/Go/Swift/UI/设备。
+- 数组依据固定LLVM llvmorg-19.1.7 SemaType.cpp、Type.cpp、ASTContext.cpp，只读原文位于/tmp/headerdump-{SemaType,Type,ASTContext}.cpp，重启可从该tag的clang/lib/Sema或clang/lib/AST重建；不是本地构建输入。后续继续维护最小尺寸下界的有限范围，不将unknown record=0解释为有效零尺寸，也不据此宣称已验证全部布局。
+- 已继续只读检查generator依赖/协议/属性方法、CLI输入/静态输出/JSON/ZIP、注入gate/终态和UIKit四页，尚无其他证据明确的新草稿。只读cc14788公开GitHub checks/Actions均0、status pending但statuses空，无法提供Codemagic终态。未重触发构建；新deb/完整build ID与源码对应、SHA256/host-checks/package-check及discover9.59.1/iOS15.1.1原机和四页交互仍须覆盖cc14788与前序全部watchdog修复。VALIDATION更新最新SHA，goal active、不合main。
+
 ## 模块：搜索空结果的列表刷新状态（2026-12-18 CST）
 - 2010612已deploy key非force推送且工作树随后干净。审阅UIKit四页发现Catalog.reload开始时仅apps/images完整清单为空才更新loading背景；搜索筛成0条但原清单非空时，用户点刷新后旧no-results/retry一直显示到CLI返回，读取状态与真实请求不符。
 - 空态判断改为当前页的filteredApps/filteredImages，空搜索结果刷新立即用既有双语loading替换并移除retry；原清单保留、刷新按钮禁用、后台搜索及revision检查和失败footer不变，应用/系统两页共用。无需新增文案、UIKit层或实现镜像测试。
@@ -6,7 +12,7 @@
 
 ## 模块：FrontBoard启动前释放已退出的旧PID（2026-12-18 CST）
 - 0ac6757已deploy key非force推送，工作树随后干净、feature与origin一致。继续审阅启动前旧App清理，确认SIGKILL或循环probe已返回ESRCH后仍额外kill(old,0)，数字复用会将真实退出误报为“previous process did not exit”。
-- 启动前保存SIGKILL结果，只在尚未观察退出时有界probe，首次ESRCH即结束；保留最多60×50ms睡眠和最终一次存活观察，取消优先、EPERM不当退出。复核FBS返回值没有进程出生信息后，未保留草稿中同数字新PID接收的改动，提交后正常查询/finally仍要求p!=old；无提交不查询/接管，错误及异常交接/释放client port保持。没有延长20/60/100秒窗口，也不声称观察期间固定了内核进程身份。
+- 启动前保存SIGKILL结果，只在尚未观察退出时有界probe，首次ESRCH即结束；保留最多60×50ms睡眠和最终一次存活观察，取消优先、EPERM不当退出。FBS返回值没有进程出生信息，提交后正常查询/finally仍要求p!=old；无提交不查询/接管，错误及异常交接/释放client port保持。没有延长20/60/100秒窗口，也不声称观察期间固定了内核进程身份。
 - 原FrontBoardLaunchTests沿现有kill边界和真实Mac假service增加五情形×带port/空port/缺port三API：SIGKILL即ESRCH、首次probe ESRCH后数字复用、旧App退出后服务错误的新PID交接、probe EPERM、观察退出时取消。回归若再probe已释放数字即返回“存活”并计错；检查一次SIGKILL、准确probe数、零释放后探测、不同数字新PID正常/错误交接、71/143/无提交及Mach send-right释放，无真实kill/目标启动，无新程序。
 - CLI说明/VALIDATION同步，五场景及全套脚本/AST/五生产抽取/文案和diff静态复核；未本机构建或执行原生/Go/Swift/UI/设备，当前deb/两报告/原机复验仍待，goal active、不合main、不重触发旧成功构建。
 

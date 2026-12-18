@@ -9,7 +9,8 @@ host-checks.txt 与最新代码的设备/UI 验收仍需归档；功能闭环未
 遵守 SPEC 的本机限制：不在此 Linux 环境构建、不运行设备代码。Codemagic 构建由
 supervising agent 触发；将构建日志和产物信息写入本文件及 DEVLOG 后继续修复。
 
-最近已推送功能提交为`0ac6757`（嵌套数组尺寸下界检查）、`19cbe03`（CLI主入口rc202完整收割）、`fa8cdbd`（App等待CLI实际终止）、
+最近已推送功能提交为`cc14788`（搜索空结果刷新状态）、`2010612`（启动前旧PID首次退出观察）、
+`0ac6757`（嵌套数组尺寸下界检查）、`19cbe03`（CLI主入口rc202完整收割）与`fa8cdbd`（App等待CLI实际终止），
 `cf6ec51`（helper/worker中间wait状态）和`18e80ba`（runtime头文件大小写冲突映射），
 包含此前`875e9ab`（首次确认FrontBoard退出即释放PID）与`7e33d35`（Clang上下文宏名过滤）。
 这些提交均未取得对应构建/deb/设备证据。
