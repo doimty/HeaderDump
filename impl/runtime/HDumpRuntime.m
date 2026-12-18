@@ -1,4 +1,5 @@
 #import "HDumpRuntime.h"
+#import "HDumpDeadlines.h"
 #import "HDHeaderGenerator.h"
 #import "HDumpFiles.h"
 #import <mach-o/dyld.h>
@@ -36,7 +37,7 @@ static BOOL HDLoadedImage(NSString *requested,NSString **loaded,BOOL (^shouldCon
     *loaded=nil;
     NSString *resolved=HDRealPath(requested);
     for(uint32_t i=0;i<_dyld_image_count();i++){
-        if(shouldContinue && !shouldContinue()){if(error)*error=HDError(124,@"Injected metadata export exceeded its time budget; retry with --image.");return NO;}
+        if(shouldContinue && !shouldContinue()){if(error)*error=HDError(124,[NSString stringWithFormat:@"Injected metadata export exceeded its %d-second time budget; retry with --image.",HD_METADATA_BUDGET_SECONDS]);return NO;}
         const char *s=_dyld_get_image_name(i);if(!s)continue;NSString *p=@(s);
         if([p isEqualToString:requested] || [HDRealPath(p) isEqualToString:resolved]){*loaded=p;return YES;}
     }
@@ -68,7 +69,7 @@ static NSArray<NSDictionary *> *HDDumpRequestedImages(NSArray<NSDictionary *> *r
     if(![requests isKindOfClass:NSArray.class] || !requests.count || requests.count>4096){if(error)*error=HDError(65,@"Expected 1–4096 image requests.");return nil;}
     NSMutableArray *results=[NSMutableArray array];
     for(id entry in requests){
-        if(shouldContinue && !shouldContinue()){if(error)*error=HDError(124,@"Injected metadata export exceeded its time budget; retry with --image.");return nil;}
+        if(shouldContinue && !shouldContinue()){if(error)*error=HDError(124,[NSString stringWithFormat:@"Injected metadata export exceeded its %d-second time budget; retry with --image.",HD_METADATA_BUDGET_SECONDS]);return nil;}
         if(![entry isKindOfClass:NSDictionary.class]){if(error)*error=HDError(65,@"Invalid image request object.");return nil;}
         NSDictionary *request=entry;
         // NSError ** is autoreleasing. Preserve helper writeback in strong
@@ -82,7 +83,7 @@ static NSArray<NSDictionary *> *HDDumpRequestedImages(NSArray<NSDictionary *> *r
     }
     // The final progress callback can write to disk after the generator's last
     // checkpoint. Keep that I/O inside the same cooperative session budget.
-    if(shouldContinue && !shouldContinue()){if(error)*error=HDError(124,@"Injected metadata export exceeded its time budget; retry with --image.");return nil;}
+    if(shouldContinue && !shouldContinue()){if(error)*error=HDError(124,[NSString stringWithFormat:@"Injected metadata export exceeded its %d-second time budget; retry with --image.",HD_METADATA_BUDGET_SECONDS]);return nil;}
     return results;
 }
 NSArray<NSDictionary *> *HDDumpImages(NSArray<NSDictionary *> *requests,HDProgress progress,NSError **error) {

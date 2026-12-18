@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #import "HDumpFiles.h"
+#import "HDumpDeadlines.h"
 #import <CoreFoundation/CoreFoundation.h>
 #import <CommonCrypto/CommonDigest.h>
 #import <roothide.h>
@@ -246,7 +247,7 @@ NSError *HDRuntimeTerminalError(NSString *session,NSString *token) {
     double end=[deadline doubleValue],observed=[checkedAt doubleValue];
     if(!isfinite(end) || !isfinite(observed) || end<0 || observed<0)
         return HDError(70,@"Injected runtime completion has an invalid deadline check.");
-    return end>0 && observed>=end?HDError(124,@"Injected export completion crossed its 25-second deadline; retry with --image."):nil;
+    return end>0 && observed>=end?HDError(124,[NSString stringWithFormat:@"Injected metadata export exceeded its %d-second time budget; retry with --image.",HD_METADATA_BUDGET_SECONDS]):nil;
 }
 NSArray<NSString *> *HDRuntimeHeaderFiles(NSDictionary *image,NSError **error) {
     id files=image[@"files"],headers=image[@"headers"];

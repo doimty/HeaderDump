@@ -5,6 +5,7 @@
 #import "HDumpLaunch.h"
 #import "HDumpFiles.h"
 #import "HDumpProcess.h"
+#import "HDumpDeadlines.h"
 #include <mach/mach.h>
 #include <errno.h>
 #include <stdio.h>
@@ -47,9 +48,9 @@ int HDTestFBSClockGettime(clockid_t clock,struct timespec *time){
 long HDTestFBSSemaphoreWait(dispatch_semaphore_t semaphore,dispatch_time_t timeout){
     long result=dispatch_semaphore_wait(semaphore,timeout);
     if(result==0){
-        if(service.scenario==ReplyBeforeDeadline)fixtureClock=20.999;
-        if(service.scenario==ReplyAtDeadline)fixtureClock=21;
-        if(service.scenario==ReplyAfterDeadline || service.scenario==CancelledLateReply)fixtureClock=22;
+        if(service.scenario==ReplyBeforeDeadline)fixtureClock=1+HD_FRONTBOARD_SUBMISSION_BUDGET_SECONDS-0.001;
+        if(service.scenario==ReplyAtDeadline)fixtureClock=1+HD_FRONTBOARD_SUBMISSION_BUDGET_SECONDS;
+        if(service.scenario==ReplyAfterDeadline || service.scenario==CancelledLateReply)fixtureClock=1+HD_FRONTBOARD_SUBMISSION_BUDGET_SECONDS+1;
         if(service.scenario==CancelledLateReply)interrupted=YES;
     }
     return result;
@@ -82,7 +83,7 @@ long HDTestFBSSemaphoreWait(dispatch_semaphore_t semaphore,dispatch_time_t timeo
     (void)identifier;(void)port;self.submitted=YES;self.options=options;
     if(self.scenario==SubmissionException)@throw [NSException exceptionWithName:@"HDSubmitFixture" reason:@"Submission failed" userInfo:nil];
     if(self.scenario==Cancelled)interrupted=YES;
-    if(self.scenario==LateSubmission)fixtureClock=22;
+    if(self.scenario==LateSubmission)fixtureClock=1+HD_FRONTBOARD_SUBMISSION_BUDGET_SECONDS+1;
     result(self.scenario==ServiceError?HDError(71,@"Service rejected launch"):nil);
 }
 - (void)openApplication:(NSString *)identifier options:(NSDictionary *)options withResult:(void (^)(NSError *))result{

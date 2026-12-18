@@ -1,6 +1,7 @@
 #import "HDumpLaunch.h"
 #import "HDumpFiles.h"
 #import "HDumpProcess.h"
+#import "HDumpDeadlines.h"
 #import <dispatch/dispatch.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
@@ -93,7 +94,7 @@ BOOL HDLaunchAppViaFBS(NSString *bundleID,NSDictionary<NSString *,NSString *> *e
         // time. A stop request received there must not start a fresh app.
         if(HDInterrupted()){if(error)*error=HDError(HDInterruptionStatus(),@"Export interrupted before submitting the FrontBoard launch request.");return NO;}
         if(client==MACH_PORT_NULL && !noPortAPI){if(error)*error=HDError(71,@"Cannot create a FrontBoard launch client port.");return NO;}
-        double deadline=HDFBSClock()+20;
+        double deadline=HDFBSClock()+HD_FRONTBOARD_SUBMISSION_BUDGET_SECONDS;
         submitted=YES;
         if(client!=MACH_PORT_NULL)((void(*)(id,SEL,id,id,mach_port_t,id))objc_msgSend)(service,open,bundleID,options,client,result);
         else ((void(*)(id,SEL,id,id,id))objc_msgSend)(service,openNoPort,bundleID,options,result);

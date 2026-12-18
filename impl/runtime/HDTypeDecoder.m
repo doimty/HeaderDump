@@ -1,4 +1,5 @@
 #import "HDTypeDecoder.h"
+#import "HDumpDeadlines.h"
 #import <dispatch/dispatch.h>
 #include <dlfcn.h>
 #include <stdint.h>
@@ -105,7 +106,7 @@ NSString *HDDemangle(NSString *name) {
 }
 - (void)checkpoint {
     if(!self.shouldContinue)return;
-    if(!self.shouldContinue())@throw [NSException exceptionWithName:@"HDMetadataDeadline" reason:@"Injected metadata export exceeded its time budget; retry with --image." userInfo:nil];
+    if(!self.shouldContinue())@throw [NSException exceptionWithName:@"HDMetadataDeadline" reason:[NSString stringWithFormat:@"Injected metadata export exceeded its %d-second time budget; retry with --image.",HD_METADATA_BUDGET_SECONDS] userInfo:nil];
     // Check each 32-unit batch and yield after about 5 ms of work. Counting
     // every fast runtime query as a separate sleep would exhaust large apps'
     // budget just scanning external category tables. Only this worker sleeps.

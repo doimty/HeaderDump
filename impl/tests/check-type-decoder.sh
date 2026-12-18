@@ -17,7 +17,7 @@ env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
   -framework Foundation -o "$work/check-inspector"
 "$work/check-inspector"
 env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
-  -I"$impl/tests/host" -I"$impl/cli" "$impl/tests/ZipWriterTests.m" "$impl/cli/HDumpFiles.m" \
+  -I"$impl/tests/host" -I"$impl/cli" -I"$impl/runtime" "$impl/tests/ZipWriterTests.m" "$impl/cli/HDumpFiles.m" \
   -framework Foundation -lz -o "$work/check-zip"
 "$work/check-zip" "$work/zip-fixtures"
 python3 "$impl/tests/check-zip.py" "$work/zip-fixtures"
@@ -62,7 +62,7 @@ Path(sys.argv[2]).write_text(source[start:end])
 FRONTBOARD_COMPLETION
 env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
   -include "$impl/tests/host/SupervisorOverrides.h" \
-  -I"$impl/tests/host" -I"$impl/cli" -I"$work" "$impl/tests/SupervisorTests.m" \
+  -I"$impl/tests/host" -I"$impl/cli" -I"$impl/runtime" -I"$work" "$impl/tests/SupervisorTests.m" \
   "$impl/cli/HDumpProcess.m" "$impl/cli/HDumpFiles.m" -framework Foundation -lz -o "$work/check-supervisor"
 "$work/check-supervisor"
 for scenario in byte eof eintr eagain reset; do
@@ -75,7 +75,7 @@ done
 "$work/check-supervisor" --supervisor-completion-cancel
 env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
   -include "$impl/tests/host/FrontBoardOverrides.h" \
-  -I"$impl/cli" "$impl/tests/FrontBoardLaunchTests.m" "$impl/cli/HDumpLaunch.m" \
+  -I"$impl/cli" -I"$impl/runtime" "$impl/tests/FrontBoardLaunchTests.m" "$impl/cli/HDumpLaunch.m" \
   -framework Foundation -o "$work/check-frontboard"
 "$work/check-frontboard"
 # Compile only the exact permission helper against process/syscall boundaries;
@@ -109,12 +109,21 @@ env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
   -I"$impl/tests/host" -I"$impl/cli" -I"$impl/runtime" -I"$work" \
   "$impl/tests/InjectionCompletionTests.m" "$impl/cli/HDumpFiles.m" \
   -framework Foundation -lz -o "$work/check-injection-completion"
-python3 - "$work/check-injection-completion" "$work" <<'CHECK_INJECTION_COMPLETION'
+python3 - "$work/check-injection-completion" "$work" "$impl/runtime/HDumpDeadlines.h" <<'CHECK_INJECTION_COMPLETION'
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
-tool, root = sys.argv[1:]
+tool, root, deadlines_path = sys.argv[1:]
+deadlines = Path(deadlines_path).read_text()
+def deadline_constant(name):
+    match = re.search(rf'\b{name}=(\d+)', deadlines)
+    assert match, name
+    return int(match.group(1))
+launch_budget = deadline_constant('HD_RUNTIME_LAUNCH_BUDGET_SECONDS')
+metadata_budget = deadline_constant('HD_METADATA_BUDGET_SECONDS')
+metadata_deadline = launch_budget - 1 + metadata_budget
 for scenario, expected in [('success', 0), ('failure', 70), ('timeout', 124),
                            ('timeout-summary-failure', 124), ('timeout-done-failure', 124),
                            ('timeout-encoding-retry', 124), ('timeout-encoding-failure', 124),
@@ -148,8 +157,8 @@ for scenario, expected in [('success', 0), ('failure', 70), ('timeout', 124),
         assert check['token'] == 'fixture', (scenario, check)
         assert type(check['deadline']) in (int, float) and type(check['checkedAt']) in (int, float), (scenario, check)
         if scenario.endswith('-commit'):
-            observed = 55 if '-expired-' in scenario else 54 if '-deadline-' in scenario else 53
-            assert check == {'token': 'fixture', 'deadline': 54, 'checkedAt': observed}, (scenario, check)
+            observed = metadata_deadline + (1 if '-expired-' in scenario else 0 if '-deadline-' in scenario else -1)
+            assert check == {'token': 'fixture', 'deadline': metadata_deadline, 'checkedAt': observed}, (scenario, check)
         else:
             assert check['deadline'] >= 0 and check['checkedAt'] >= 0, (scenario, check)
     else:
@@ -173,7 +182,7 @@ for scenario, expected in [('success', 0), ('failure', 70), ('timeout', 124),
             if success:
                 assert record['images'] == [{'fixtureMetadata': True}], (scenario, record)
             else:
-                reason = 'Injected export finalization exceeded its 25-second deadline; retry with --image.' if scenario.startswith('completion-') else 'Application did not complete launch within 30 seconds.'
+                reason = f'Injected metadata export exceeded its {metadata_budget}-second time budget; retry with --image.' if scenario.startswith('completion-') else f'Application did not complete launch within {launch_budget} seconds.'
                 assert record['images'] == [] and record['error'] == reason, (scenario, record)
         elif not success:
             assert record['error'] == ('头文件写入失败' if scenario == 'failure' else '注入导出超时'), (scenario, record)
@@ -213,7 +222,7 @@ Path(sys.argv[2]).write_text(source[start:end])
 INJECTED_RESULTS
 env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
   -Dgeteuid=HDTestGetEUID \
-  -I"$impl/tests/host" -I"$impl/cli" -I"$work" "$impl/tests/JSONFileTests.m" "$impl/cli/HDumpFiles.m" \
+  -I"$impl/tests/host" -I"$impl/cli" -I"$impl/runtime" -I"$work" "$impl/tests/JSONFileTests.m" "$impl/cli/HDumpFiles.m" \
   -framework Foundation -lz -o "$work/check-json"
 "$work/check-json" "$work/json-fixtures"
 "$work/check-json" --isolate-output > "$work/runtime-stdout.txt" 2> "$work/runtime-status.txt"

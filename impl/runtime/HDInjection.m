@@ -1,6 +1,7 @@
 #import "HDumpRuntime.h"
 #import "HDumpFiles.h"
 #import "HDInjectionScheduler.h"
+#import "HDumpDeadlines.h"
 #import <CoreFoundation/CoreFoundation.h>
 #import <mach-o/dyld.h>
 #import <roothide.h>
@@ -31,10 +32,10 @@ static void HDFinishInjectedDump(NSString *directory,NSString *nonce,NSArray *re
     BOOL timedOut=!results && failureCode==124;
     for(;;){
         // Timer delivery can be delayed. JSON encoding and summary I/O are still
-        // inside the same 25 s window as metadata; expiry must not publish success.
+        // inside the same metadata window; expiry must not publish success.
         if(completionDeadline>0 && HDInjectionClock()>=completionDeadline){
             results=nil;timedOut=YES;completionDeadline=0;
-            error=HDError(124,@"Injected export finalization exceeded its 25-second deadline; retry with --image.");
+            error=HDError(124,[NSString stringWithFormat:@"Injected metadata export exceeded its %d-second time budget; retry with --image.",HD_METADATA_BUDGET_SECONDS]);
             failureCode=124;
         }
         NSDictionary *summary=@{@"ok":results?@YES:@NO,@"token":nonce,@"images":results?:@[],@"error":error.localizedDescription?:@"",@"errorCode":results?@0:@(failureCode)};
@@ -118,7 +119,8 @@ static void HDRunInjectedDump(NSString *output,id requests,NSString *nonce,BOOL 
     __block BOOL metadataStarted=NO;
     __block double metadataDeadline=0;
     dispatch_source_t watchdog=HDCreateInjectionWatchdog(timerQueue, ^BOOL{return HDExpireRuntimeCompletion(hdCompletionState);}, ^{
-        HDFinishInjectedDump(session,nonce,nil,HDError(124,metadataStarted?@"Injected metadata export exceeded 25 seconds; retry with --image.":@"Application did not complete launch within 30 seconds."),0);
+        NSString *message=metadataStarted?[NSString stringWithFormat:@"Injected metadata export exceeded its %d-second time budget; retry with --image.",HD_METADATA_BUDGET_SECONDS]:[NSString stringWithFormat:@"Application did not complete launch within %d seconds.",HD_RUNTIME_LAUNCH_BUDGET_SECONDS];
+        HDFinishInjectedDump(session,nonce,nil,HDError(124,message),0);
     });
     if(!watchdog){HDFinishInjectedDump(session,nonce,nil,HDError(71,@"Cannot create injected export deadline monitor."),0);return;}
     // Main-queue scheduling and background request preparation consume the same
@@ -126,18 +128,18 @@ static void HDRunInjectedDump(NSString *output,id requests,NSString *nonce,BOOL 
     double launchDeadline=hdLaunchDeadline,remaining=launchDeadline-HDInjectionClock();
     dispatch_source_set_timer(watchdog,dispatch_time(DISPATCH_TIME_NOW,remaining>0?(int64_t)(remaining*NSEC_PER_SEC):0),DISPATCH_TIME_FOREVER,NSEC_PER_SEC/10);
     dispatch_resume(watchdog);
-    if(remaining<=0){HDFinishInjectedDump(session,nonce,nil,HDError(124,@"Application did not complete launch within 30 seconds."),0);return;}
+    if(remaining<=0){HDFinishInjectedDump(session,nonce,nil,HDError(124,[NSString stringWithFormat:@"Application did not complete launch within %d seconds.",HD_RUNTIME_LAUNCH_BUDGET_SECONDS]),0);return;}
     HDAfterInjectionLaunch(^{@autoreleasepool {
         // Serialize timer reconfiguration; no main-thread work is performed.
         // A source's leeway/late delivery must not let a launch that already
-        // exceeded its wall-clock budget cancel that expiry and gain 25 s more.
+        // exceeded its wall-clock budget cancel that expiry and gain another metadata window.
         __block BOOL launchExpired=NO;
         dispatch_sync(timerQueue, ^{
             double now=HDInjectionClock();launchExpired=now>=launchDeadline;
-            if(!launchExpired){metadataStarted=YES;metadataDeadline=now+25;dispatch_source_set_timer(watchdog,dispatch_time(DISPATCH_TIME_NOW,25*NSEC_PER_SEC),DISPATCH_TIME_FOREVER,NSEC_PER_SEC/10);}
+            if(!launchExpired){metadataStarted=YES;metadataDeadline=now+HD_METADATA_BUDGET_SECONDS;dispatch_source_set_timer(watchdog,dispatch_time(DISPATCH_TIME_NOW,(int64_t)HD_METADATA_BUDGET_SECONDS*NSEC_PER_SEC),DISPATCH_TIME_FOREVER,NSEC_PER_SEC/10);}
         });
-        if(launchExpired){HDFinishInjectedDump(session,nonce,nil,HDError(124,@"Application did not complete launch within 30 seconds."),0);return;}
-        double completionDeadline=metadataDeadline,deadline=completionDeadline-5;
+        if(launchExpired){HDFinishInjectedDump(session,nonce,nil,HDError(124,[NSString stringWithFormat:@"Application did not complete launch within %d seconds.",HD_RUNTIME_LAUNCH_BUDGET_SECONDS]),0);return;}
+        double completionDeadline=metadataDeadline,deadline=completionDeadline-HD_METADATA_FINALIZATION_MARGIN_SECONDS;
         NSError *failure=nil;NSArray *summaries=nil;
         @try{summaries=HDDumpLoadedImages(plan,^(NSUInteger done,NSUInteger total,NSString *item){
             HDWriteJSON(@{@"done":@(done),@"total":@(total),@"item":item},[session stringByAppendingPathComponent:@"progress.json"],NULL);
@@ -192,7 +194,7 @@ static void HDPrepareInjectedEntry(void) {
 }
 
 __attribute__((constructor)) static void HDInjectedEntry(void) {
-    hdLaunchDeadline=HDInjectionClock()+30;
+    hdLaunchDeadline=HDInjectionClock()+HD_RUNTIME_LAUNCH_BUDGET_SECONDS;
     // Observe before app main(), but perform no filesystem walk, JSON decoding,
     // class inventory, dlopen or dump on dyld's initializer. A root fallback
     // must still drop credentials before allowing the target's main() to run.

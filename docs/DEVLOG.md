@@ -1,4 +1,5 @@
 # DEVLOG
+- 续接元数据期限统一：CLI改用共享期限常量覆盖300秒metadata、335秒runtime导出、355秒注入回复及300秒收尾；progress.json更新持续透传，等待不按静默超时处理。同步host夹具与CLI/SPEC说明；按要求未运行构建或Native regressions。
 ## 模块：静态共享缓存候选跳过目录与特殊文件（2026-12-18 CST）
 - 换机续接后核对feat/v0.1/cac1ddb干净，deploy key fetch后feature与origin一致0/0，main仍9e51db2。继续原实现，发现HDSharedCachePath仅fileExistsAtPath，排前目录/FIFO/其他特殊文件会遮住后续可用缓存，FIFO还可能在下游打开时阻塞。
 - 保留五个系统/Cryptex候选及顺序，逐项O_RDONLY|O_CLOEXEC|O_NONBLOCK打开、fstat确认普通文件、close后返回规范路径；不可打开/非普通文件继续找，指向普通文件的兼容链接仍可用。无可用候选保持ERR/66并说明需要可读普通文件。仅检查当前CLI凭据下的打开与文件类型，不证明缓存格式、文件后续不变或mobile helper拥有同样权限，ipsw仍负责实际读取/解析。

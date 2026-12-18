@@ -112,10 +112,12 @@ Dump completion also checks the stderr protocol stream. Failed status writes ret
 Child stdout and injected targets' stderr are suppressed. Injected targets wait up
 to 30 seconds from injection entry for app launch, including main-queue scheduling
 and request preparation (extensions wait for their main run loop), then dump
-on a serial utility queue with a 20-second cooperative metadata budget and a
-25-second independent watchdog. The supervisor kills an unfinished injected target
-after 60 seconds; FrontBoard has its separate launch submission wait, and worker
-IPC permits 100 seconds. ipsw has a 300-second limit. Cancellation returns 128 + signal and
+on a serial utility queue with a 300-second metadata deadline; generation stops
+five seconds earlier to leave time for summary and terminal publication. The CLI
+allows 335 seconds for runtime launch and export, with a separate 20-second
+FrontBoard submission budget. Worker IPC allows 355 seconds from an injected-job
+request, and forwards progress.json updates throughout that absolute wait without
+treating them as an inactivity timeout. ipsw has a 300-second limit. Cancellation returns 128 + signal and
 timeout returns 124. ipsw stderr is drained through a private pipe with a 32 KiB retained prefix. On
 failure, a bounded, single-line diagnostic (without ANSI colour escapes) is included
 inside hdump's ERR message; helper output never becomes independent protocol records.
@@ -166,10 +168,10 @@ for one second; an early done marker cannot make the supervisor kill a live
 finalizer. If launch returns no PID, complete plus its receipt or a timeout record
 must remain present for one second, and disappearance resets that fallback grace.
 Normal confirmed completion sends no further kill to the old PID. Cancellation
-and the 60-second export deadline still terminate a known-live target. The mobile
+and the 335-second export deadline still terminate a known-live target. The mobile
 worker validates terminal status before summary/done; runtime and collection
 timing still require device validation.
-The FrontBoard collection wait checks its original 60-second deadline after
+The FrontBoard collection wait checks its original 335-second deadline after
 container reads and the PID/marker readiness decision. A stable completion at or
 past the deadline cannot become success. An observed exited PID is relinquished
 even on that failure path; a known-live target remains available for termination.
@@ -219,7 +221,7 @@ Cancelled archives remove their temporary
 file and return 143; generated headers remain available for inspection.
 After all metadata jobs complete, the worker requests a checked finalization transition.
 Summary/ZIP writing then has its own 300-second supervisor deadline, so time spent
-archiving headers cannot consume the 30-second metadata window. The supervisor rejects
+archiving headers cannot consume the local runtime metadata window. The supervisor rejects
 early, repeated or expired transitions and a zero exit without finalization.
 A clean IPC EOF is accepted while the worker returns its exit status; an incomplete
 message still fails. If the worker remains alive for one second after closing IPC,
@@ -229,10 +231,10 @@ close IPC and report code 71 with the system explanation; a worker that ignores
 SIGTERM cannot leave an export spinning without an active metadata deadline.
 Worker-side injection and finalization reply waits also retry EINTR. A permanent
 poll failure returns 71 with its system cause. Injection responses have a
-100-second deadline and finalization responses a two-second deadline; either
+355-second deadline and finalization responses a two-second deadline; either
 expiry returns 124, including a finalization reply delivered after poll or its
 body read crossed that deadline, and an injection reply whose progress snapshot
-or body read crossed its existing deadline. Cancellation keeps its signal-based status,
+or body read crossed its absolute deadline. Cancellation keeps its signal-based status,
 and an ordinary disconnected finalization response remains 71.
 If a Foundation/private-service exception escapes a job, the supervisor terminates
 and reaps its output worker, closes IPC and returns 70. FrontBoard's inner finally
@@ -298,7 +300,7 @@ Failed injected summaries carry a numeric errorCode alongside the diagnostic.
 Each fresh injected session first creates an exclusive `.terminal` directory
 and a closed `pending.json` token record. Finalization stages it as `finishing.json`
 after summary/done, then records its post-stage monotonic clock in `checked.json`.
-An observation at or past the 25-second deadline expires the session with 124.
+An observation at or past the 300-second deadline expires the session with 124.
 A timely receipt precedes the final `finishing.json` -> `complete.json` rename.
 The watchdog competes for either pending or finishing by renaming it to `timeout.json`;
 it cannot revoke an already published complete record. The worker requires exactly
@@ -329,7 +331,7 @@ override an existing timeout status. If the first timeout-summary serialization
 fails, the fallback summary retains errorCode 124 and the original timeout cause,
 since FrontBoard can only read the files. If both serializations fail, no done
 marker is published and the injected process still exits 124.
-The injected 25-second absolute deadline
+The injected 300-second absolute deadline
 starts when the launch gate switches to metadata and also covers summary
 serialization and writing. The finalizer checks before encoding, after encoding
 and after the summary and done writes; expiry withdraws any just-written done
@@ -339,7 +341,7 @@ watchdog first claims timeout before reporting or terminating; final terminal
 commit makes a late timer inert. Its independent one-second backstop performs no
 filesystem work and still exits if claiming/reporting is stuck. After staging,
 receipt I/O and final publication also have a separate one-second exit backstop,
-including a writer stalled after its receipt is visible. The 25-second budget is
+including a writer stalled after its receipt is visible. The 300-second budget is
 checked after staging; this bounded final publication does not make clock reads,
 filesystem renames and process exit one atomic operation. Terminal records
 govern provisional summary/done, rather than trying to atomically publish both

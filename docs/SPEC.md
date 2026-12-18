@@ -56,7 +56,7 @@ Works on encrypted App Store apps because classes are read from the live process
   queue dumps requested already-loaded images to HDUMP_OUT, writes a done marker + json summary,
   commits its terminal token record, then _exit(0). A fresh exclusive .terminal/pending.json
   moves to finishing.json after summary/done. The finalizer records the monotonic clock
-  observed after that staging rename in checked.json; an observation at/past the 25 s
+  observed after that staging rename in checked.json; an observation at/past the 300 s
   deadline fails with 124. A timely receipt precedes the final atomic finishing -> complete
   rename. Expiry competes for pending or finishing by renaming it to timeout.json; a final
   complete record is immutable. The worker requires the matching finite numeric receipt
@@ -71,9 +71,11 @@ Works on encrypted App Store apps because classes are read from the live process
   Under Dopamine the jailbreak's spawn hook honours
   DYLD_INSERT_LIBRARIES for root-spawned processes; also support the fallback of a RootHide tweak-style
   filter is NOT needed. Wait for launch <=30 s from injection entry, including main-queue
-  scheduling and request preparation; injected metadata has a 20 s cooperative budget,
-  checks 32-unit batches and yields after roughly 5 ms of work and has an independent 25 s watchdog. hdump kills an unfinished
-  injected process after 60 s (FrontBoard submission waits separately, worker IPC <=100 s).
+  scheduling and request preparation; injected metadata has a 300 s deadline, with generation
+  stopping five seconds early for finalization. It checks 32-unit batches, yields after roughly
+  5 ms of work and has an independent 300 s watchdog. hdump allows 335 s for runtime launch
+  and export; FrontBoard submission has a separate 20 s budget and injected-job IPC allows
+  355 s total while forwarding progress.json updates throughout.
   Local non-injected system exports retain the 30 s metadata watchdog.
 - Header generator (shared): classes with superclass, adopted protocols, ivars (type decoding incl. structs, blocks,
   pointers, bitfields), properties with attributes (nonatomic, copy, weak, readonly, getter=, setter=),

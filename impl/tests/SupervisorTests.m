@@ -10,6 +10,7 @@
 #import "HDumpProcess.h"
 #import "HDumpFiles.h"
 #import "HDumpLaunch.h"
+#import "HDumpDeadlines.h"
 #include <CommonCrypto/CommonDigest.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -649,7 +650,7 @@ static void SupervisorCompletionDeadline(unsigned phase){
     int expected=phase==4?143:124;
     Check(advanced && supervisorDeadlineReaped && WIFEXITED(supervisorDeadlineStatus) && WEXITSTATUS(supervisorDeadlineStatus)==(phase==3?65:0),@"Production supervisor reaps a real completed worker before only its host clock advances");
     Check(result==expected,@"A late metadata/finalization result is 124; observed cancellation retains 143");
-    NSString *message=phase==4?@"ERR Export interrupted.\n":phase==1?@"ERR Runtime image export completion arrived after its 5-second deadline.\n":@"ERR Export finalization completion arrived after its 300-second deadline.\n";
+    NSString *message=phase==4?@"ERR Export interrupted.\n":phase==1?@"ERR Runtime image export completion arrived after its 5-second deadline.\n":[NSString stringWithFormat:@"ERR Export finalization completion arrived after its %d-second deadline.\n",HD_EXPORT_FINALIZATION_BUDGET_SECONDS];
     Check([output isEqualToString:message],@"Late result diagnostic names the actual phase/budget without claiming an already-exited worker was killed");
     Check(supervisorDeadlineLateSignals==0,@"Late completion never signals a reaped worker or its old process group");
     int status=0;errno=0;Check(waitpid(child,&status,WNOHANG)<0 && errno==ECHILD,@"Completed worker is already reaped");

@@ -6,6 +6,7 @@
 #import "HDumpProcess.h"
 #import "HDumpFiles.h"
 #import "HDumpLaunch.h"
+#import "HDumpDeadlines.h"
 #import <CoreFoundation/CoreFoundation.h>
 #include <fcntl.h>
 #include <dirent.h>
@@ -461,7 +462,7 @@ static BOOL HDRunFrontBoardJob(NSString *bundleID,NSDictionary *job,NSString *ru
         // but FrontBoard debug environments can still carry DYLD_INSERT_LIBRARIES.
         NSString *injected=[HDTweaksDirectory stringByAppendingPathComponent:[HDTweakName stringByAppendingString:@".dylib"]];
         if(!HDLaunchAppViaFBS(bundleID,@{@"DYLD_INSERT_LIBRARIES":injected},&pid,error))return NO;
-        NSString *container=nil,*base=nil;double end=HDClock()+60,exitedAt=0;BOOL finished=NO;
+        NSString *container=nil,*base=nil;double end=HDClock()+HD_RUNTIME_EXPORT_WAIT_BUDGET_SECONDS,exitedAt=0;BOOL finished=NO;
         for(;;){
             if(hdSignal)break;
             if(!container)container=HDAppDataContainer(bundleID);
@@ -472,7 +473,7 @@ static BOOL HDRunFrontBoardJob(NSString *bundleID,NSDictionary *job,NSString *ru
                 marker=([NSFileManager.defaultManager fileExistsAtPath:[terminal stringByAppendingPathComponent:@"complete.json"]] && [NSFileManager.defaultManager fileExistsAtPath:[terminal stringByAppendingPathComponent:@"checked.json"]]) || [NSFileManager.defaultManager fileExistsAtPath:[terminal stringByAppendingPathComponent:@"timeout.json"]];
             }
             // Container reads, the PID probe and scheduling all consume this
-            // same 60 s window. Do not accept a late stable completion first.
+            // same runtime export window. Do not accept a late stable completion first.
             int state=HDFrontBoardWaitStep(&pid,marker,end,&exitedAt);
             if(state<0)break;
             if(state>0){finished=YES;break;}
@@ -481,7 +482,7 @@ static BOOL HDRunFrontBoardJob(NSString *bundleID,NSDictionary *job,NSString *ru
         if(pid>0){kill(pid,SIGKILL);pid=0;}
         if(hdSignal || !finished){
             BOOL started=base && [NSFileManager.defaultManager fileExistsAtPath:base];
-            NSString *message=hdSignal?@"Export interrupted.":(started?@"FrontBoard-launched app did not finish launch and metadata export within 60 seconds.":[NSString stringWithFormat:@"HeaderDump runtime was not loaded into %@. Enable tweak injection for this app in your jailbreak manager, or use --mode ipsw.",bundleID]);
+            NSString *message=hdSignal?@"Export interrupted.":(started?[NSString stringWithFormat:@"FrontBoard-launched app did not finish launch and metadata export within %d seconds.",HD_RUNTIME_EXPORT_WAIT_BUDGET_SECONDS]:[NSString stringWithFormat:@"HeaderDump runtime was not loaded into %@. Enable tweak injection for this app in your jailbreak manager, or use --mode ipsw.",bundleID]);
             if(error)*error=HDError(hdSignal?128+hdSignal:124,message);return NO;
         }
         // The unprivileged worker collects the container after this reply.
@@ -522,7 +523,7 @@ static BOOL HDReadReply(int channel,NSError **error){
 BOOL HDRequestFinalization(int channel,NSError **error){
     HDJobRequest request={.index=UINT32_MAX};
     if(!HDSocketTransfer(channel,&request,sizeof request,YES,1)){if(error)*error=HDError(hdSignal?128+hdSignal:71,@"Cannot request export finalization.");return NO;}
-    struct pollfd event={.fd=channel,.events=POLLIN};double deadline=HDClock()+2;
+    struct pollfd event={.fd=channel,.events=POLLIN};double deadline=HDClock()+HD_FINALIZATION_REPLY_WAIT_BUDGET_SECONDS;
     while(!hdSignal && HDClock()<deadline){
         int ready=poll(&event,1,50);
         if(ready<0 && errno==EINTR)continue;
@@ -546,9 +547,9 @@ BOOL HDRequestInjectedJob(int channel,NSUInteger index,NSDictionary *job,NSError
     HDJobRequest request={.index=(uint32_t)index};
     if(!HDJobDigest(job,request.digest,error))return NO;
     if(!HDSocketTransfer(channel,&request,sizeof request,YES,1)){if(error)*error=HDError(hdSignal?128+hdSignal:71,@"Root supervisor request interrupted or disconnected.");return NO;}
-    // FrontBoard may spend 25 s submitting launch, then the target waits for
-    // startup before its background metadata budget. Keep IPC outside both.
-    NSUInteger previous=NSUIntegerMax;NSString *previousItem=nil;double deadline=HDClock()+100;
+    // Forward progress throughout the absolute wait; progress updates do not
+    // reset its budget or turn metadata work into an idle-timeout path.
+    NSUInteger previous=NSUIntegerMax;NSString *previousItem=nil;double deadline=HDClock()+HD_RUNTIME_JOB_REPLY_WAIT_BUDGET_SECONDS;
     NSString *container=HDContainerOutput(job);
     for(;;){
         struct pollfd p={.fd=channel,.events=POLLIN};int ready=poll(&p,1,100);
@@ -644,7 +645,7 @@ int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString 
         if(finalizationRequest){
             unsigned char zero[CC_SHA256_DIGEST_LENGTH]={0};
             if(finalizing || timedOut || (deadline && HDClock()>=deadline) || nextJob!=jobs.count || memcmp(request.digest,zero,sizeof(zero))!=0)error=HDError(77,@"Invalid or expired export finalization transition.");
-            else{finalizing=YES;deadline=HDClock()+300;}
+            else{finalizing=YES;deadline=HDClock()+HD_EXPORT_FINALIZATION_BUDGET_SECONDS;}
         }
         else if(finalizing || index!=nextJob || index>=jobs.count)error=HDError(77,@"Invalid injection job index.");
         else {
@@ -663,7 +664,7 @@ int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString 
                 pid_t pid=0;BOOL frontboard=[launcher isEqualToString:@"fbs"];int spawnCode=0;
                 if(!frontboard){
                     spawnCode=HDSpawn(HDHostPath(job[@"executable"]),@[],env,YES,-1,&pid,&error);
-                    if(!spawnCode)HDWait(pid,60,-1,nil,&error);
+                    if(!spawnCode)HDWait(pid,HD_RUNTIME_EXPORT_WAIT_BUDGET_SECONDS,-1,nil,&error);
                     else launchUnavailable=spawnCode==202 || spawnCode==EPERM || spawnCode==EACCES || spawnCode==ENOEXEC || spawnCode==ENOTSUP;
                 }
                 if((frontboard || spawnCode) && !hdSignal && ![launcher isEqualToString:@"spawn"]){
@@ -702,7 +703,7 @@ int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString 
     // that cancellation as a timeout while waiting for the worker to terminate.
     if(hdSignal){fprintf(stderr,"ERR Export interrupted.\n");return 128+hdSignal;}
     if(timedOut){
-        const char *phase=finalizing?"Export finalization":"Runtime image export";double limit=finalizing?300.0:workerTimeout;
+        const char *phase=finalizing?"Export finalization":"Runtime image export";double limit=finalizing?HD_EXPORT_FINALIZATION_BUDGET_SECONDS:workerTimeout;
         if(completionLate)fprintf(stderr,"ERR %s completion arrived after its %.0f-second deadline.\n",phase,limit);
         else fprintf(stderr,"ERR %s exceeded %.0f seconds; its worker was terminated.\n",phase,limit);
         return 124;
