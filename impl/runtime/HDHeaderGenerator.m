@@ -448,17 +448,21 @@ static NSDictionary *HDGenerateHeadersBody(NSString *image,NSString *directory,H
     // the main thread). Keep only inert pointers and use runtime C APIs below.
     NSMutableArray *skipped=[NSMutableArray array];NSMutableDictionary<NSString *,NSValue *> *classes=[NSMutableDictionary dictionary];
     unsigned count=0;const char **names=objc_copyClassNamesForImage(imagePath,&count);
-    if(count>1000000)[decoder warn:@"Image class inventory exceeds 1000000 entries; remaining classes were omitted."];
-    for(unsigned i=0;names && i<MIN(count,1000000u);i++){
-        [decoder checkpoint];
-        NSString *name=HDString(names[i]);
-        if(!HDClassIdentifier(name)||[name hasPrefix:@"_Tt"]||[name hasPrefix:@"$s"]){
-            [skipped addObject:HDDemangle(name)?:name];
-            if(HDIdentifier(name) && !HDClassIdentifier(name))[decoder warn:[NSString stringWithFormat:@"Class name '%@' is a language keyword or conflicts with a generated preamble name; skipped.",name]];
-            continue;
+    // These copied inventories are C allocations. ARC does not release them
+    // when a cooperative deadline or metadata exception unwinds a scan.
+    @try{
+        if(count>1000000)[decoder warn:@"Image class inventory exceeds 1000000 entries; remaining classes were omitted."];
+        for(unsigned i=0;names && i<MIN(count,1000000u);i++){
+            [decoder checkpoint];
+            NSString *name=HDString(names[i]);
+            if(!HDClassIdentifier(name)||[name hasPrefix:@"_Tt"]||[name hasPrefix:@"$s"]){
+                [skipped addObject:HDDemangle(name)?:name];
+                if(HDIdentifier(name) && !HDClassIdentifier(name))[decoder warn:[NSString stringWithFormat:@"Class name '%@' is a language keyword or conflicts with a generated preamble name; skipped.",name]];
+                continue;
+            }
+            Class __unsafe_unretained cls=objc_lookUpClass(names[i]);if(cls)classes[name]=[NSValue valueWithPointer:(__bridge const void *)cls];
         }
-        Class __unsafe_unretained cls=objc_lookUpClass(names[i]);if(cls)classes[name]=[NSValue valueWithPointer:(__bridge const void *)cls];
-    }free(names);
+    }@finally{free(names);}
     NSSet *local=[NSSet setWithArray:classes.allKeys];
     for(NSString *name in [classes.allKeys sortedArrayUsingSelector:@selector(compare:)]){
         @autoreleasepool {@try{
@@ -468,23 +472,26 @@ static NSDictionary *HDGenerateHeadersBody(NSString *image,NSString *directory,H
         }@catch(NSException *exception){if([exception.name isEqualToString:@"HDMetadataDeadline"])@throw;[skipped addObject:name];[decoder warn:HDComment(exception.reason?:@"Class metadata exception.")];}}
     }
     unsigned externalCount=0;Class __unsafe_unretained *external=objc_copyClassList(&externalCount);
-    if(externalCount>1000000)[decoder warn:@"Global class inventory exceeds 1000000 entries; the category scan was truncated."];
-    for(unsigned i=0;external && i<MIN(externalCount,1000000u);i++){
-        [decoder checkpoint];
-        NSString *name=HDString(class_getName(external[i]));if([local containsObject:name])continue;
-        @autoreleasepool {@try{
-            NSString *body=HDExternalCategories(external[i],imagePath,decoder);
-            if(body)bodies[HDHeaderFile(name,@"+Categories.h")]=body;
-        }@catch(NSException *exception){if([exception.name isEqualToString:@"HDMetadataDeadline"])@throw;[decoder warn:HDComment(exception.reason?:@"Category metadata exception.")];}}
-    }
-    free(external);
+    @try{
+        if(externalCount>1000000)[decoder warn:@"Global class inventory exceeds 1000000 entries; the category scan was truncated."];
+        for(unsigned i=0;external && i<MIN(externalCount,1000000u);i++){
+            [decoder checkpoint];
+            NSString *name=HDString(class_getName(external[i]));if([local containsObject:name])continue;
+            @autoreleasepool {@try{
+                NSString *body=HDExternalCategories(external[i],imagePath,decoder);
+                if(body)bodies[HDHeaderFile(name,@"+Categories.h")]=body;
+            }@catch(NSException *exception){if([exception.name isEqualToString:@"HDMetadataDeadline"])@throw;[decoder warn:HDComment(exception.reason?:@"Category metadata exception.")];}}
+        }
+    }@finally{free(external);}
     // Adopted protocols plus protocols physically residing in this image, where dladdr can attribute them.
     Protocol *__unsafe_unretained *all=objc_copyProtocolList(&count);
-    if(count>1000000)[decoder warn:@"Global protocol inventory exceeds 1000000 entries; the image protocol scan was truncated."];
-    for(unsigned i=0;all && i<MIN(count,1000000u);i++){
-        [decoder checkpoint];
-        Dl_info info={0};if(dladdr((__bridge const void *)all[i],&info) && info.dli_fname && strcmp(info.dli_fname,imagePath)==0)HDCollectProtocol(all[i],protocols,0,decoder);
-    }free(all);
+    @try{
+        if(count>1000000)[decoder warn:@"Global protocol inventory exceeds 1000000 entries; the image protocol scan was truncated."];
+        for(unsigned i=0;all && i<MIN(count,1000000u);i++){
+            [decoder checkpoint];
+            Dl_info info={0};if(dladdr((__bridge const void *)all[i],&info) && info.dli_fname && strcmp(info.dli_fname,imagePath)==0)HDCollectProtocol(all[i],protocols,0,decoder);
+        }
+    }@finally{free(all);}
     // Types can refer to unadopted protocols. Resolve those too, to a bounded fixed point.
     NSMutableSet *processed=[NSMutableSet set];
     for(NSUInteger pass=0;pass<64;pass++){

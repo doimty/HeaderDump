@@ -1,4 +1,10 @@
 # DEVLOG
+## 模块：顶层runtime清单在预算/异常退出时释放（2026-12-18 CST）
+- 从干净403757f接续，deploy key fetch后feature0/0；未重触发构建、main未合。继续审阅HDGenerateHeadersBody确认objc_copyClassNamesForImage/objc_copyClassList/objc_copyProtocolList返回的C数组原只在for末尾free，checkpoint抛HDMetadataDeadline或元数据/回调异常可绕过释放；ARC不管理这些数组。只读核对Apple objc4-818.2 runtime-new中copy实现与free约定，未在本机执行runtime。
+- 三个顶层数组各以@try/@finally覆盖获取后诊断/扫描，所有正常/异常出口恰一次free；原unsafe Class/Protocol指针与不消息目标类、分片/期限/错误分类和输出时序保持。仅覆盖这三份顶层清单，不声称固定内存上限或所有嵌套member表已释放。
+- 原Mac HeaderGeneratorTests增加三类清单×预算拒绝/普通回调异常六场景：host seam仍调用真实copy、只记录返回分配并将free转发真实allocator；shouldContinue在选定清单已分配后的首个扫描点拒绝/抛异常，检查copy/free各一次、124/原异常不变、无成功清单或头文件。系统stdlib/runtime声明先导入再在host-only header替换，fixture立即#undef；既有真实custom-RR零retain/initialize断言涵盖这些失败导出。仍沿原generator入口，无新增编译/执行任务。
+- 同范围全量静态suite通过（5Python/4shell+wrapper/10heredoc/4plist、workflow6脚本/工具链/两个分支/3产物、82双语键/95lookup、UIKit/字体、8Markdown/链接、十类Mac入口/HDInjection syntax gate、四份生产抽取逐字比对、38份ObjC/C括号与diff）；另逐项检查三处finally与fixture宏/注册/六分支接线，未编译或运行原生/UI/设备。CI两报告/deb/SHA256与discover原机复验保持待验收，goal active、不合main。
+
 ## 接续检查点（2026-12-18 CST，本批协议与删除修复）
 - 从换机后实际干净8b310c2恢复并fetch确认同步，未丢弃既有工作。逐模块deploy key非force推送31fda64（协议对象setter保留独立required/optional/类实例状态）和c7d85b4（后台删除路径登记与新导出互斥），模块记录见下；当前功能HEAD为c7d85b4，main仍9e51db2，未合并。
 - 两模块全量静态suite通过，最新82双语键/95字面量调用，其余5Python AST、4shell/postinst+wrapper、10Python heredoc、4plist/entitlements、workflow6脚本/指定工具链/两个分支/3产物、UIKit/字体、8Markdown/链接、十类Mac入口/真实HDInjection syntax gate、四份生产文本抽取逐字比对、38份ObjC/C括号与diff；setter额外比对固定Clang/objc4源码与真实fixture注册/声明范围，删除核对主队列顺序/双回调释放/九组路径表达式边界。上述均非Apple编译或原生/UI/设备执行，CI用例仍待运行。

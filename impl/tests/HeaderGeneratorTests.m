@@ -1,4 +1,7 @@
 #undef objc_copyClassNamesForImage
+#undef objc_copyClassList
+#undef objc_copyProtocolList
+#undef free
 #undef dladdr
 #undef dlopen
 #import <Foundation/Foundation.h>
@@ -22,6 +25,25 @@ static NSUInteger runtimeLoadAttempts;
 void *HDTestDlopen(const char *path,int mode){runtimeLoadAttempts++;return dlopen(path,mode);}
 static NSArray<NSString *> *longHeaderInventory,*preambleInventory;
 static const void *longHeaderCategoryMethod,*preambleCategoryMethod;
+static unsigned inventoryPhase;
+static void *inventoryAllocation;
+static NSUInteger inventoryCopies,inventoryReleases;
+// Only count the selected real runtime copy, never replace its contents. The
+// production free is observed before forwarding it to the real allocator.
+void HDTestGeneratorFree(void *allocation){
+    if(inventoryPhase && allocation && allocation==inventoryAllocation)inventoryReleases++;
+    free(allocation);
+}
+Class __unsafe_unretained *HDTestCopyClassList(unsigned int *count){
+    Class __unsafe_unretained *classes=objc_copyClassList(count);
+    if(inventoryPhase==2){inventoryCopies++;inventoryAllocation=(void *)classes;}
+    return classes;
+}
+Protocol *__unsafe_unretained *HDTestCopyProtocolList(unsigned int *count){
+    Protocol *__unsafe_unretained *protocols=objc_copyProtocolList(count);
+    if(inventoryPhase==3){inventoryCopies++;inventoryAllocation=(void *)protocols;}
+    return protocols;
+}
 // Filter only the image inventory for focused SDK and long-name fixtures. The
 // production generator still reads real class/method/property/protocol metadata;
 // its normal executable inventory remains unchanged.
@@ -36,7 +58,11 @@ const char **HDTestCopyClassNamesForImage(const char *image,unsigned int *count)
     const char *name=NULL;
     if(strcmp(image,"/fixture/FoundationString")==0)name="NSString";
     if(strcmp(image,"/fixture/FoundationProxy")==0)name="NSProxy";
-    if(!name)return objc_copyClassNamesForImage(image,count);
+    if(!name){
+        const char **names=objc_copyClassNamesForImage(image,count);
+        if(inventoryPhase==1){inventoryCopies++;inventoryAllocation=(void *)names;}
+        return names;
+    }
     const char **names=calloc(2,sizeof(char *));
     if(!names){*count=0;return NULL;}
     names[0]=class_getName(objc_getClass(name));*count=1;return names;
@@ -393,6 +419,26 @@ static void RegisterSetterMetadata(Class cls,Protocol *protocol){
         else Check(class_addMethod(cls,selector,(IMP)HDInvalidArgument,"v@:@"),@"Register erased object setter method");
     }
 }
+static void CheckInventoryUnwind(NSString *image,NSString *root){
+    for(unsigned phase=1;phase<=3;phase++)for(unsigned exception=0;exception<2;exception++){
+        inventoryPhase=phase;inventoryAllocation=NULL;inventoryCopies=inventoryReleases=0;
+        NSString *directory=[root stringByAppendingFormat:@"-InventoryUnwind-%u-%u",phase,exception];
+        NSError *error=nil;NSDictionary *summary=nil;BOOL caught=NO;
+        @try{
+            summary=HDGenerateHeadersControlled(image,directory,^BOOL{
+                if(!inventoryAllocation)return YES;
+                if(exception)@throw [NSException exceptionWithName:@"HDInventoryFixture" reason:@"Inventory callback exception" userInfo:nil];
+                return NO;
+            },&error);
+        }@catch(NSException *failure){
+            caught=[failure.name isEqualToString:@"HDInventoryFixture"];
+        }@finally{inventoryPhase=0;}
+        Check(inventoryAllocation && inventoryCopies==1 && inventoryReleases==1,@"Each copied image-class/global-class/global-protocol inventory is freed exactly once when its real scan unwinds");
+        Check(!summary && (exception?(caught && !error):(!caught && error.code==124)),@"Inventory cleanup preserves deadline 124 and propagates other callback exceptions without publishing success");
+        Check([NSFileManager.defaultManager contentsOfDirectoryAtPath:directory error:nil].count==0,@"An interrupted inventory scan leaves no published headers");
+    }
+    inventoryAllocation=NULL;
+}
 int main(int argc,const char *argv[]){
     @autoreleasepool {
         if(argc!=2)return 64;
@@ -718,6 +764,7 @@ int main(int argc,const char *argv[]){
         Check([protocol containsString:@"- (long long)optionalCount;"] && [protocol containsString:@"- (void)setOptionalCount:(long long)arg1;"],@"Optional property accessors survive when runtime property descriptors are unavailable");
         Check([read(@"NSObject+Categories.h") containsString:@"hd_fixtureExtra"],@"External category methods attributed to image");
         Check(summary[@"warnings"]!=nil,@"Metadata diagnostics are present");
+        CheckInventoryUnwind(image,root);
         __block NSUInteger budgetChecks=0;error=nil;
         NSString *cancelledRoot=[root stringByAppendingString:@"-BudgetExpired"];
         NSDictionary *expired=HDGenerateHeadersControlled(image,cancelledRoot,^BOOL{return ++budgetChecks<8;},&error);
