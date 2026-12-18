@@ -71,6 +71,7 @@ done
 "$work/check-supervisor" --cancel-suspended-spawn
 "$work/check-supervisor" --cancel-deadline-int
 "$work/check-supervisor" --cancel-deadline-term
+"$work/check-supervisor" --helper-completion-cancel
 env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
   -include "$impl/tests/host/FrontBoardOverrides.h" \
   -I"$impl/cli" "$impl/tests/FrontBoardLaunchTests.m" "$impl/cli/HDumpLaunch.m" \

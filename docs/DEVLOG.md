@@ -1,4 +1,10 @@
 # DEVLOG
+## 模块：helper 收割与最后诊断排空后的期限（2026-12-18 CST）
+- `306177d`已deploy key非force推送，随后ls-remote确认feature精确一致、工作树干净，main仍`9e51db2`。继续审阅发现HDWait在循环中waitpid成功后立即break，先前诊断读取或收割调度跨过期限仍能接受exit0；最后diagnostic drain也没有期限复查。此函数共用于ipsw helper和直接注入子进程等待。
+- 在最终诊断排空后、解释子进程状态前复查同一绝对end，逾期返回HeaderDump/124与明确Child completion arrived after its deadline；取消优先原128+signal，永久diagnostic read错误仍74。该分支子进程已被收割，不再向旧PID/进程组发送信号，不延长原60/300秒预算。
+- 原Mac supervisor fixture增加真实`/bin/sh exit 0`与私有pipe/waitpid场景：收割返回跨期、收割后最后read跨期，以及收割同时收到SIGINT的独立进程。host forced include先导入sys/wait.h真实声明再替换waitpid，seam调用真实函数并仅推进clock边界/显式取消；断言真实exit0已reap、结果124或130、具体诊断、零late kill以及fd关闭。此前EINTR/EAGAIN/EIO和正常helper回归保持，没有在本机运行这些程序。
+- 全量本机静态suite与diff通过，额外核对waitpid宏仅host编译/fixture立即undef、时钟偏移每例复位、取消场景独立接入、原生产系统调用及错误优先级。README CLI与VALIDATION同步，原生CI未编译执行；仍需对应新deb/两报告与原设备watchdog复验，不手动重触发成功构建、不合main，goal active。
+
 ## 模块：暂存收尾后的期限证据与有界最终发布（2026-12-18 CST）
 - 换机恢复先核对分支/四份未提交草稿，deploy key fetch确认HEAD与origin/feat/v0.1同为`5ad095c`，main仍`9e51db2`。保留草稿继续核对：原先pending直接改为complete后不再读时钟，rename本身跨过25秒而timer迟到可接受成功；草稿在complete后写checked又会过早关闭watchdog，不能直接提交。
 - 现分两次源记录争用：summary/done写完后pending→finishing，记录暂存rename返回后的单调时钟到checked.json，再以finishing→complete发布最终终态。watchdog可把pending或finishing改为timeout，不能撤销最终complete；在检查收尾文件状态后才撤销complete的竞态方案未保留。暂存返回时恰好/超过25秒退出124，时间确认需同token、有限非负非布尔数字，缺失/无效证据或仍pending/finishing均不授权成功。确认写入和最终发布另设独立一秒退出兜底，不访问Foundation/filesystem；原metadata watchdog在finishing阶段仍可争用。25秒为暂存后观测期限，之后一秒是发布收尾边界，不声称clock/rename/exit原子化或所有文件系统停滞均可诊断为124。

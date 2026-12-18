@@ -128,6 +128,10 @@ static int HDWait(pid_t pid,NSTimeInterval timeout,int diagnosticFD,NSMutableDat
     if(!diagnosticError)diagnosticError=HDDrainDiagnostics(diagnosticFD,diagnostics);
     if(hdSignal){if(error)*error=HDError(HDInterruptionStatus(),@"Export interrupted.");return HDInterruptionStatus();}
     if(diagnosticError){if(error)*error=HDError(74,[NSString stringWithFormat:@"Cannot read child diagnostics: %s",strerror(diagnosticError)]);return 74;}
+    // waitpid may reap a success after draining diagnostics or scheduling has
+    // consumed the remaining budget. The final drain is inside that same
+    // deadline too. The child is already reaped here: never signal its old PID.
+    if(HDClock()>=end){if(error)*error=HDError(124,@"Child completion arrived after its deadline.");return 124;}
     if(WIFSIGNALED(status)){int code=128+WTERMSIG(status);if(error)*error=HDError(code,[NSString stringWithFormat:@"Child terminated by signal %d.",WTERMSIG(status)]);return code;}
     int code=WIFEXITED(status)?WEXITSTATUS(status):70;
     if(code&&error)*error=HDError(code,[NSString stringWithFormat:@"Child exited with status %d.",code]);return code;

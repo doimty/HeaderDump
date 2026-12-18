@@ -123,6 +123,9 @@ Interrupted reads retry, temporary EAGAIN waits for more data, and permanent
 diagnostic-pipe read errors terminate/reap the helper and fail with 74 plus the
 system cause and captured prefix. They cannot turn into a successful export;
 cancellation still takes precedence with its signal status.
+The same absolute helper/injected-child deadline is checked after waitpid reaps
+the child and after the final diagnostic drain. A successful exit observed too
+late is still 124; this path does not signal a reaped PID or its old process group.
 A retained prefix ending inside a UTF-8 character discards that incomplete tail before
 decoding, so earlier Chinese diagnostics remain readable within the same bound.
 A supervisor watchdog also limits local system-image runtime

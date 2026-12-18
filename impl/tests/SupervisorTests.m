@@ -4,6 +4,7 @@
 #undef posix_spawn
 #undef kill
 #undef clock_gettime
+#undef waitpid
 #import <Foundation/Foundation.h>
 #import "HDumpProcess.h"
 #import "HDumpFiles.h"
@@ -79,13 +80,32 @@ static void FrontBoardCompletion(void){
 static const char *const cancelledSpawnPath="/fixture/HeaderDumpCancelled.app/HeaderDumpCancelled";
 static pid_t cancelledSpawnPID;
 static NSUInteger cancelledSpawnCalls,cancelledSpawnResumes;
+static unsigned helperDeadlinePhase;
+static pid_t helperDeadlinePID;
+static BOOL helperDeadlineReaped;
+static int helperDeadlineStatus,helperDeadlineReadFD=-1;
+static NSUInteger helperDeadlineLateSignals;
 int HDTestKill(pid_t pid,int signal){
     if(pid==cancelledSpawnPID && signal==SIGCONT)cancelledSpawnResumes++;
+    if(helperDeadlinePhase && helperDeadlineReaped && (pid==helperDeadlinePID || pid==-helperDeadlinePID))helperDeadlineLateSignals++;
     return kill(pid,signal);
+}
+pid_t HDTestWaitPID(pid_t pid,int *status,int options){
+    pid_t result=waitpid(pid,status,options);
+    if(helperDeadlinePhase && pid==helperDeadlinePID && result==pid){
+        helperDeadlineReaped=YES;helperDeadlineStatus=*status;
+        if(helperDeadlinePhase!=2)atomic_store(&injectionClockOffset,101);
+        if(helperDeadlinePhase==3)Check(raise(SIGINT)==0,@"Deliver cancellation as the real helper is reaped");
+    }
+    return result;
 }
 int HDTestPosixSpawn(pid_t *pid,const char *path,const posix_spawn_file_actions_t *actions,
                      const posix_spawnattr_t *attributes,char *const argv[],char *const environment[]){
-    if(strcmp(path,cancelledSpawnPath)!=0)return posix_spawn(pid,path,actions,attributes,argv,environment);
+    if(strcmp(path,cancelledSpawnPath)!=0){
+        int result=posix_spawn(pid,path,actions,attributes,argv,environment);
+        if(result==0 && helperDeadlinePhase)helperDeadlinePID=*pid;
+        return result;
+    }
     cancelledSpawnCalls++;
     // Only this fake app path uses a stopped C/POSIX child. There is no iOS
     // program or target initializer here, even with the regressed resume path.
@@ -141,6 +161,10 @@ static int diagnosticReadFault,diagnosticReadCalls,diagnosticReadDescriptor=-1;
 static pid_t diagnosticReadPID;
 static char diagnosticReadPrefix[128];static size_t diagnosticReadPrefixLength;
 ssize_t HDTestRead(int fd,void *bytes,size_t length){
+    if(helperDeadlinePhase && length==4096){
+        helperDeadlineReadFD=fd;
+        if(helperDeadlinePhase==2 && helperDeadlineReaped)atomic_store(&injectionClockOffset,101);
+    }
     if(injectionProgressLength && length==injectionProgressLength){
         injectionProgressLength=0;atomic_store(&injectionClockOffset,101);
     }
@@ -501,8 +525,24 @@ static void DiagnosticReadFailure(int fault){
     }else Check(code==0 && !error && diagnosticReadCalls>=2,@"Interrupted or temporarily unavailable diagnostics remain retryable and permit a real successful helper");
     errno=0;Check(diagnosticReadDescriptor>=0 && fcntl(diagnosticReadDescriptor,F_GETFD)<0 && errno==EBADF,@"Helper diagnostic channel is closed after success or read failure");
 }
+static void HelperCompletionDeadline(unsigned phase){
+    helperDeadlinePhase=phase;helperDeadlinePID=0;helperDeadlineReaped=NO;helperDeadlineStatus=0;helperDeadlineReadFD=-1;helperDeadlineLateSignals=0;
+    atomic_store(&injectionClockOffset,0);
+    NSError *error=nil;int code=HDRunTool(@"/bin/sh",@[@"-c",@"exit 0"],@[@"PATH=/usr/bin:/bin"],5,&error);
+    BOOL advanced=atomic_load(&injectionClockOffset)==101;
+    helperDeadlinePhase=0;atomic_store(&injectionClockOffset,0);
+    Check(advanced && helperDeadlineReaped && WIFEXITED(helperDeadlineStatus) && WEXITSTATUS(helperDeadlineStatus)==0,@"Late-result fixture reaps a real successful host shell and advances only the monotonic-clock boundary");
+    NSInteger expected=phase==3?130:124;
+    NSString *message=phase==3?@"Export interrupted.":@"Child completion arrived after its deadline.";
+    Check(code==expected && [error.domain isEqualToString:@"HeaderDump"] && error.code==expected && [error.localizedDescription isEqualToString:message],@"A reaped or final-drain result past the helper deadline cannot return success, and cancellation keeps its signal status");
+    Check(helperDeadlineLateSignals==0,@"Late completion never signals a reaped PID or its old process group");
+    int status=0;errno=0;
+    Check(helperDeadlinePID>0 && waitpid(helperDeadlinePID,&status,WNOHANG)<0 && errno==ECHILD,@"The late successful helper is already reaped when its timeout is returned");
+    errno=0;Check(helperDeadlineReadFD>=0 && fcntl(helperDeadlineReadFD,F_GETFD)<0 && errno==EBADF,@"Late completion closes its private diagnostic descriptor");
+}
 int main(int argc,const char *argv[]){
     @autoreleasepool {
+        if(argc==2 && strcmp(argv[1],"--helper-completion-cancel")==0){HDInstallSignalHandlers();HelperCompletionDeadline(3);return failures?1:0;}
         if(argc==2 && strcmp(argv[1],"--cancel-deadline-int")==0)return CancelAcrossDeadline(SIGINT);
         if(argc==2 && strcmp(argv[1],"--cancel-deadline-term")==0)return CancelAcrossDeadline(SIGTERM);
         if(argc==2 && strcmp(argv[1],"--cancel-suspended-spawn")==0)return CancelSuspendedSpawn();
@@ -532,6 +572,7 @@ int main(int argc,const char *argv[]){
         LongErrorReply();
         ExceptionCleanup();
         DiagnosticReadFailure(EINTR);DiagnosticReadFailure(EAGAIN);DiagnosticReadFailure(EIO);
+        HelperCompletionDeadline(1);HelperCompletionDeadline(2);
         NSError *error=nil;
         NSArray *environment=@[@"PATH=/usr/bin:/bin",@"LC_ALL=C"];
         int code=HDRunTool(@"/bin/sh",@[@"-c",@"printf '\\033[31mparse failed\\033[0m\\nERR forged\\n' >&2; exit 65"],environment,5,&error);
