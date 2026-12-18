@@ -9,6 +9,11 @@ host-checks.txt 与最新代码的设备/UI 验收仍需归档；功能闭环未
 遵守 SPEC 的本机限制：不在此 Linux 环境构建、不运行设备代码。Codemagic 构建由
 supervising agent 触发；将构建日志和产物信息写入本文件及 DEVLOG 后继续修复。
 
+最新功能提交为`9501654`，后续验收构建需同时覆盖本批`306177d`（暂存时钟确认及最终终态争用）、
+`f171266`（子进程收割/最后诊断后的期限）和`9501654`（FrontBoard提交/回复期限），以及此前全部
+小红书启动watchdog修复。28个注入收尾场景、helper三场景与FrontBoard15个增量组合仅完成源码和
+CI接入静态检查，尚无这些提交对应的host-checks/deb/package-check或原机复验，不能标成已交付。
+
 | 项目 | 已有源码/检查入口 | 完成所需的权威证据 | 当前状态 |
 | --- | --- | --- | --- |
 | RootHide 单 deb、app/hdump/runtime/ipsw 路径和包元数据 | `impl/scripts/package-local.sh`、DEBIAN、`check-package.py` | 对应提交 workflow 成功、deb 与 package-check.json | 待 CI |

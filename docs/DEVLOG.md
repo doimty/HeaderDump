@@ -1,4 +1,10 @@
 # DEVLOG
+## 接续检查点（2026-12-18 CST，feat/v0.1）
+- 本批从同步`5ad095c`及四份未提交草稿恢复，完整保留并逐模块deploy key非force推送`306177d`（pending/finishing/final两次争用、暂存后的时钟确认、独立一秒最终发布兜底）、`f171266`（HDWait收割/最后诊断排空后同一期限复查）、`9501654`（FrontBoard提交前起算20秒、取出回复后复查）。记录前feature与fetch后origin同为`9501654`，工作树干净；main仍`9e51db2`，未合并。
+- 全量本机静态suite再次通过5 Python AST、4 shell/postinst、9 Python heredoc、4 plist/entitlements、workflow6脚本/指定机型与Xcode16.4/两分支/3产物、81双语键/92引用、UIKit/字体、8 Markdown/链接、九类native入口、括号及`5ad095c..HEAD` diff。三份CI生产抽取实际执行并逐字比对；收尾28独立场景、23类时间证据、12类worker结果、helper三场景、FrontBoard15个增量组合均已接入但未编译执行。本机没有构建/运行原生fixture/UI或设备代码。
+- 继续通读现有UIKit四页/桥任务与分享预览、runtime裸Class/loaded-only/协作预算、CLI等待/FrontBoard/收集与打包链，没有把已具备保护的路径写成新修复。正式打包入口确认CLI不链接constructor、dylib带scheduler与共享files、app先clean、package来源核对完整commit，workflow仍headerdump-roothide。不在无证据时重触发既有成功构建。
+- 下一份验收须覆盖`9501654`及全部前序启动watchdog修复，归档完整Codemagic build ID/终态、deb/SHA256、host-checks.txt和package-check.json，再于discover9.59.1/iOS15.1.1/iPhone14,3原场景检查启动响应、单/全映像、超时取消、临时状态清理和mobile归属。25秒为暂存rename后的时钟检查，最终发布有独立一秒退出兜底；仍不将文件系统/时钟/exit称为原子操作，FrontBoard不返回的私有同步调用仍需外层监督。当前无对应新产物或live build handle；goal active，不合main。后继优先真实构建/设备证据，否则继续现有实现上有依据的小模块审计，勿重复提交或丢草稿。
+
 ## 模块：FrontBoard 提交与回复的同一20秒期限（2026-12-18 CST）
 - `f171266`已deploy key非force推送，工作树干净后继续通读runtime类指针/loaded-only、UIKit四页与FrontBoard。未为已有保护的UI导航/分享或类初始化路径增加猜测补丁；确认生产launcher的20秒起点在同步selector返回后，semaphore_wait成功后也不复查期限，慢提交或迟到回调可被当作成功。
 - 将原deadline起点移到提交selector之前，取出回复error快照后再检查同一期限；恰好/超过20秒返回124，已观察取消仍实际信号码。原submitted/finally的新PID交接与client Mach port释放保持，外层60秒/worker100秒预算不增加。此guard拒绝迟到响应，不宣称可以中断不返回的私有同步服务调用。
