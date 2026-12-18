@@ -78,19 +78,6 @@ env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
   -I"$impl/cli" -I"$impl/runtime" "$impl/tests/FrontBoardLaunchTests.m" "$impl/cli/HDumpLaunch.m" \
   -framework Foundation -o "$work/check-frontboard"
 "$work/check-frontboard"
-# Compile only the exact permission helper against process/syscall boundaries;
-# never run FairPlay, fork or ptrace in the Mac regression.
-python3 - "$impl/cli/HDumpDecrypt.m" "$work/HDDecryptPermission.inc" <<'DECRYPT_PERMISSION'
-from pathlib import Path
-import sys
-source = Path(sys.argv[1]).read_text()
-start = source.index('#define HD_CS_OPS_STATUS ')
-end = source.index('int HDArm64SliceRank(', start)
-Path(sys.argv[2]).write_text(source[start:end])
-DECRYPT_PERMISSION
-env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
-  -I"$work" "$impl/tests/DecryptPermissionTests.m" -framework Foundation -o "$work/check-decrypt-permission"
-"$work/check-decrypt-permission"
 # The scheduler fixture does not link the real dyld constructor. Type-check that
 # production entry separately without linking/running it on the Mac host.
 env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \

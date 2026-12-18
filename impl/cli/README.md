@@ -20,27 +20,26 @@ accepts `--decrypt` as an experimental opt-in for encrypted static input. Withou
 it, encrypted images fail with `<name> is encrypted. Re-run with --decrypt
 (experimental) or use --mode runtime.` The flag is preserved across worker re-exec.
 Static exports create the empty output directory and `.hdump-decrypted` as mobile,
-then restore root in the supervisor. Before staging an encrypted `MH_EXECUTE`, it
-enumerates processes with `proc_listpids`/`proc_pidpath` and compares realpaths;
-a match fails with `<name> is running; quit it (or reboot userspace) before --decrypt.`
+then restore root in the supervisor. Clear Mach-Os (`cryptid=0`) are copied directly.
 
-Decryption requires the nearest enclosing `.app` or `.appex` bundle and its
-`SC_Info` directory. The supervisor creates a root-owned 0700
-`.hdump-decrypted/.stage-<random>/<BundleDirName>/`, byte-copies the executable
-under its original filename into a fresh vnode, and recursively copies regular
-`SC_Info` files beside it. Symlinks and special files are rejected. Only the staged
-copy is mapped with `PROT_READ|PROT_EXEC` and passed to `mremap_encrypted` (syscall
-489 fallback); the original is never mapped. Mapping the installed main executable
-caused a PMAP_CS duplicate-platform-main-binary kernel panic on iOS 15.1.1 with
-Dopamine RootHide/PPL. Quit the target before using `--decrypt`; this mitigation
-still requires device validation.
+For encrypted files, the supervisor selects the same device-compatible arm64e/arm64
+slice used by ipsw, parses encryption info, `LC_UUID`, and 64-bit segments, then
+launches the corresponding executable suspended. An `.app` main executable uses
+`HDLaunchApplicationSuspended` through FrontBoard, which first kills its previous
+instance; other executables, including extensions, use `posix_spawn` with
+`POSIX_SPAWN_START_SUSPENDED`. The supervisor obtains the task with `task_for_pid`,
+walks VM regions and nested submaps, and finds the mapped image by CPU type/subtype
+and UUID (up to 15 seconds, retrying every 50 ms with cancellation checks).
 
-Final copies are created exclusively, owned by mobile:mobile with mode 0644 and
-cryptid cleared; the mobile worker passes those paths to ipsw without launching
-the target. Fat files select the device-compatible arm64e/arm64 slice, also
-selected with ipsw's `--arch` flag. The entire private staging tree is removed on
-success and failure, including exception unwinding; partial output copies are
-removed on failure.
+The encrypted file range is translated from segment file offsets to the image's
+runtime address and read from the task in chunks of at most 1 MiB. The final copy
+starts as a byte-for-byte copy of the source, then receives the plaintext range and
+`cryptid=0`; it is `fsync`ed, owned by mobile:mobile, and mode 0644. The supervisor
+always kills the launched PID and deallocates the task port; it also waits for a
+`posix_spawn` child and removes partial output on failure. No executable mapping,
+`mremap_encrypted`, or staging bundle is used. The older direct mapping path caused
+a PMAP_CS duplicate-platform-main-binary kernel panic on iOS 15.1.1 with Dopamine
+RootHide/PPL; the task-based replacement still requires device validation.
 
 `--launcher auto|spawn|fbs` defaults to auto; a failed direct spawn falls back to
 FrontBoard for application executables. The supervisor writes a root-owned 0644 request under jbroot's
@@ -183,22 +182,12 @@ success, NSError, submission/PID exceptions and cancellation check PID handoff a
 Mach send-right release through both selectors. Valid/null/missing port APIs and
 no fallback, injection environment forwarding, and cancellation during port creation
 are included. It starts no application and cannot verify device service behavior.
-Experimental decryption checks cancellation during process enumeration, executable/
-SC_Info copy and page writes, and before executable mapping/decryption. It cannot
-interrupt a kernel call already in progress; normal cancellation unwinds the private
-staging tree and removes an incomplete decrypted copy.
-If the first staged executable mmap or encrypted remap fails with EPERM, hdump
-checks CS_DEBUGGED and, if needed, uses a private child with only PT_TRACE_ME and
-_exit before checking the actual parent flag. Permission preparation polls waitpid
-with a two-second monotonic deadline and cancellation checks. Stopped/failed children
-cannot authorize a retry; pending children are killed individually and reaped before
-staging cleanup. A reaped PID is never signalled. The original mapping/remap error is
-retained alongside setup failures (77 denied, 124 preparation timeout, 71 system
-failure; cancellation keeps 128+signal). No private ptrace header is required.
-This guard cannot interrupt a kernel call or force the killed child's reap to return.
-The Mac fixture extracts this exact helper and substitutes process/syscall boundaries
-for 19 status, cancellation, wait, cleanup and late-completion cases; it never runs
-ptrace, fork or encrypted mappings. Actual AMFI/PPL behavior remains unverified.
+Experimental decryption checks cancellation during source copying and task-memory
+reads/writes, image discovery and before launch. It cannot interrupt a Mach or other
+kernel call already in progress; normal cancellation kills the suspended target and
+removes an incomplete decrypted copy. Task acquisition or memory reads can fail due
+to device permissions or jailbreak behavior, and the returned Mach error is included
+in the diagnostic. The code path has not been validated on-device.
 The output supervisor also checks its current metadata or 300-second finalization
 deadline after reaping the worker. Completion observed after that same deadline is
 124 even if the worker exited successfully or with another status; an observed

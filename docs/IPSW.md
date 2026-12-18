@@ -6,27 +6,19 @@ HeaderDump 使用 blacktop/ipsw 生成磁盘 Mach-O 和 dyld shared cache 的 Ob
 显式指定 `hdump dump --mode ipsw <target> --decrypt` 才由 root supervisor 尝试实验性
 FairPlay 解密；需安装 setuid root 的 hdump。加密应用也可使用 `--mode runtime`。
 
-使用 `--decrypt` 前先退出目标应用及扩展。对于 `MH_EXECUTE`，supervisor 在暂存前通过
-`proc_listpids(PROC_ALL_PIDS)` + `proc_pidpath` 枚举进程并比较真实路径；仍在运行时拒绝：
-`<name> is running; quit it (or reboot userspace) before --decrypt.`
-源文件必须位于 `.app` 或 `.appex` 内，且最近的该 bundle 必须含 `SC_Info`，缺少时明确报错。
+使用 `--decrypt` 会启动一个新的挂起进程并在结束时终止它。若源文件是 `.app` 的主程序，
+supervisor 通过 `HDLaunchApplicationSuspended` 交由 FrontBoard 启动（先结束旧实例）；其他程序，
+包括 `.appex`，由 `posix_spawn` 的 `POSIX_SPAWN_START_SUSPENDED` 启动。源文件不必依赖暂存 bundle
+或 `SC_Info`。supervisor 使用 `task_for_pid` 获取任务，遍历 VM region/submap，并以 Mach-O
+架构和 `LC_UUID` 匹配映像；最多等待 15 秒，每 50 ms 重试并检查取消。
 
-root 在 `.hdump-decrypted/.stage-<随机值>/<原 BundleDirName>/` 中创建新 vnode 的副本，
-保留原可执行文件名，旁边递归复制 bundle 的 `SC_Info` 普通文件与目录（拒绝符号链接及特殊文件），
-供 FairPlay 查找 `.sinf`/`.supp`。暂存目录归 root、权限 0700；只对暂存副本执行
-`mmap(PROT_READ|PROT_EXEC)` 与 `mremap_encrypted`，绝不映射原文件。成功或失败（含异常）后
-均删除整个暂存目录。最终副本保存到 `.hdump-decrypted/`（mobile:mobile、0644、
-`cryptid=0`），再交给 mobile worker 调用 ipsw。iOS 15.1.1 Dopamine RootHide/PPL 曾因直接映射
-原主程序触发 PMAP_CS 内核 panic，详情见 `DEVLOG.md`；当前 staging 缓解的设备安全性仍未验证。
-
-设备另报暂存副本的可执行映射被AMFI以EPERM拒绝。只有首次`mmap`/`mremap_encrypted`
-返回EPERM时，才尝试查询当前进程的`CS_DEBUGGED`；尚无该标志时fork一个仅执行
-`PT_TRACE_ME` syscall与`_exit`的私有子进程，再查询父进程的实际标志后最多重试一次。
-不依赖公开iPhoneOS SDK缺失的`sys/ptrace.h`。权限准备的等待使用两秒单调时钟期限，检查
-取消，非正常退出/trace stop不视为成功；超时或取消先终止并回收该私有子进程，再由既有路径
-清理暂存树。错误保留最初映射/解密的原因并附权限准备失败，权限拒绝77、准备超时124、
-系统调用失败71，取消仍为实际130/143。该期限不宣称能中断不返回的内核调用或强制终止后的
-回收；AMFI/PPL是否允许此路径仍需对应新deb上机验证。
+解析所选 arm64/arm64e slice 的 `LC_ENCRYPTION_INFO(_64)`、`LC_UUID` 和段表后，按文件偏移定位
+加密段，并从挂起任务以最多 1 MiB 的块读取明文。输出先复制原文件，再写入明文、将 `cryptid`
+清零并 `fsync`；最终副本保存到 `.hdump-decrypted/`（mobile:mobile、0644），再交给 mobile worker
+调用 ipsw。清晰的 `cryptid=0` 输入只复制。所有成功和失败路径都会终止目标进程、释放 task
+端口；由 `posix_spawn` 启动的进程还会被 `waitpid` 回收，失败时删除不完整输出。旧的直接可执行
+映射曾在 iOS 15.1.1 Dopamine RootHide/PPL 触发 PMAP_CS 内核 panic；新路径不执行可执行映射，
+但 task 权限和设备行为仍需对应新 deb 上机验证，详见 `DEVLOG.md`。
 
 ## 固定版本与编译
 

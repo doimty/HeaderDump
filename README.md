@@ -105,19 +105,19 @@ CLI 安装为 root:wheel、4755，仅允许 root/mobile 调用。root supervisor
 
 默认 `--launcher auto` 先尝试挂起启动；直接启动失败时对 App 使用 FrontBoard 回退。排查时可指定 `--launcher spawn` 或 `--launcher fbs`。FrontBoard 路径使用 bundle 专属、120 秒过期的临时请求和 tweak-loader 过滤器，同时尝试经调试环境传入 `DYLD_INSERT_LIBRARIES`；服务不提供有效 client port 时使用无端口启动 API。目标在自身容器 tmp 中导出，由 mobile worker 收集。supervisor 在成功、失败、超时或中断后清理请求与临时 tweak。环境是否被服务保留及越狱注入开关的影响仍需设备验证；未发现运行时输出时，错误会指出运行时可能未加载，并提示检查注入或改用 ipsw。
 
-**`--decrypt` 是 CLI 的显式实验选项，界面默认不启用。** 此前直接映射原主程序曾在 iOS 15.1.1 RootHide/PPL 上触发 PMAP_CS 内核 panic；当前缓解尚待真机验证。优先使用运行时模式。若自行测试静态解密，先退出目标应用及扩展：
+**`--decrypt` 是 CLI 的显式实验选项，界面默认不启用。** 旧实现直接映射原主程序曾在 iOS 15.1.1 RootHide/PPL 上触发 PMAP_CS 内核 panic。新实现从挂起目标进程的 task 读取明文，不映射可执行页；该路径尚待真机验证。优先使用运行时模式。静态解密会结束已有主程序，并在解密后结束本次挂起进程：
 
 ```sh
 hdump dump --mode ipsw com.example.app --decrypt -o /var/mobile/Documents/HeaderDump/Example-decrypt-test
 ```
 
-仍在运行的主程序会被拒绝；可退出或重启 userspace 后重试。解密要求最近的 `.app`/`.appex` bundle 含 `SC_Info`。supervisor 把原文件名和 SC_Info 复制到新建、root 0700 的暂存 bundle，只映射暂存 vnode；拒绝符号链接及特殊文件，并在完成/失败后删除暂存树。解密副本保存在输出的 `.hdump-decrypted`，归 mobile:mobile、0644，清除所选 slice 的 cryptid。详细约束见 [docs/IPSW.md](docs/IPSW.md)。
+主程序由 FrontBoard 以挂起状态启动；其他可执行文件（包括扩展）由 supervisor 挂起启动。解密要求 Mach-O 含 `LC_UUID`、加密信息及可定位的 `__TEXT` 段。supervisor 通过 task 读取所选 slice 的明文加密范围，复制源文件后写回并清除该 slice 的 cryptid。副本保存在输出的 `.hdump-decrypted`，归 mobile:mobile、0644。进程发现与 task 读取可能因设备权限或越狱环境失败；详细限制见 [docs/IPSW.md](docs/IPSW.md)。
 
 ## Codemagic 与源码构建
 
 工作流 **`headerdump-roothide`** 使用 `mac_mini_m2`、Xcode **16.4**、Apple clang/swiftc 及 Homebrew `ldid dpkg go`，不依赖 Theos。`feat/v0.1` 和 main 的 push 可触发构建，前提是 Codemagic 项目和仓库 webhook 已连接；也可在 Codemagic 手动选择此分支与 workflow。
 
-流程依次获取固定 RootHide 依赖、运行 Mac 主机上的类型解码/Mach-O/ZIP/头文件生成/supervisor/FrontBoard 假服务/解密权限边界/启动调度/注入收尾/JSON 十类回归检查、交叉编译固定 `blacktop/ipsw v3.1.600`、构建 app/CLI/runtime 并打包。FrontBoard 假服务覆盖真实启动函数的失败收尾；解密权限检查抽取生产 helper 并模拟进程边界，不调用 ptrace、fork 或加密映射；注入收尾检查直接抽取生产 finalizer 和请求执行函数，覆盖成功、普通失败、超时与标记写入失败的退出状态，以及准备/启动放行时达到或超过 30 秒的拒绝边界。这些检查不启动 iOS 应用或执行注入 constructor。`out/host-checks.txt` 归档对应源码 SHA、Mac clang 版本和回归输出，失败仍保留日志。helper 同时固定 commit，并应用精确架构匹配、iOS framework 路径、SDK 隔离和头文件写入错误传播四处补丁，随包记录来源。arm64e ObjC 使用 `-fno-ptrauth-objc-class-ro`，Swift importer 传入相同选项。CLI/app/runtime 带 arm64 + arm64e；Go helper 为 iOS arm64。
+流程依次获取固定 RootHide 依赖、运行 Mac 主机上的类型解码/Mach-O/ZIP/头文件生成/supervisor/FrontBoard 假服务/启动调度/注入收尾/JSON 九类回归检查、交叉编译固定 `blacktop/ipsw v3.1.600`、构建 app/CLI/runtime 并打包。FrontBoard 假服务覆盖真实启动函数的失败收尾；注入收尾检查直接抽取生产 finalizer 和请求执行函数，覆盖成功、普通失败、超时与标记写入失败的退出状态，以及准备/启动放行时达到或超过 30 秒的拒绝边界。这些检查不启动 iOS 应用或执行注入 constructor。`out/host-checks.txt` 归档对应源码 SHA、Mac clang 版本和回归输出，失败仍保留日志。helper 同时固定 commit，并应用精确架构匹配、iOS framework 路径、SDK 隔离和头文件写入错误传播四处补丁，随包记录来源。arm64e ObjC 使用 `-fno-ptrauth-objc-class-ro`，Swift importer 传入相同选项。CLI/app/runtime 带 arm64 + arm64e；Go helper 为 iOS arm64。
 
 产物为 `out/com.doimty.headerdump_0.1.0_iphoneos-arm64e.deb`。**Check package** 拆分每个架构检查签名权限、RootHide 链接、iOS 平台/最低版本、包信息与资源，不执行 iOS 二进制；包内 `usr/share/doc/com.doimty.headerdump/build-info.json` 记录源码 commit、工作区状态及工具版本，CI 要求与当前干净提交一致。ipsw 的 `UPSTREAM` 另带本地构建脚本、补丁与签名输入的 SHA-256 指纹，缓存复用和包检查都要求与当前源码一致。`out/package-check.json` 保存这些来源信息、逐架构结果和 deb SHA-256。CI 通过不能替代安装、注入、导出内容及 UI 真机验收。
 
