@@ -106,6 +106,9 @@ List commands also consume SIGINT/SIGTERM after inventory calls, between metadat
 and text rows, after JSON serialization and at final output handling. An observed
 interruption returns 130/143 with ERR, taking priority over a simultaneous EPIPE
 or discovery/write error; an in-progress filesystem API must return first.
+Lists also register the optional UI stdin socket before discovery, so the app's
+failed-read cancellation request reaches those same checks. This remains cooperative;
+no socket monitor can interrupt an in-progress filesystem call or blocked write.
 The help command checks its stderr output as well and returns 74 if it cannot be written.
 Dump completion also checks the stderr protocol stream. Failed status writes return
 74 while retaining generated files; an ERR cannot be delivered through a broken stream.
@@ -245,8 +248,8 @@ Malformed JSON uses input exit code 65; JSON write failures use I/O exit code 74
 The filename and Foundation explanation remain in the diagnostic, while Cocoa's
 error numbers are not treated as CLI exit codes (or reduced to software error 70).
 The UIKit bridge optionally supplies a socket on stdin with `HDUMP_CANCEL_STDIN=1`.
-Only the supervisor monitors it; a byte or disconnection requests the same cleanup as
-SIGTERM. Interrupted receives retry immediately; a temporary not-ready result waits
+The dump supervisor or directly executing list command monitors it; a byte or
+disconnection requests cancellation as SIGTERM. Interrupted receives retry immediately; a temporary not-ready result waits
 for readiness again. A permanent receive failure also requests cleanup, since that
 socket can no longer deliver Stop Export. Separate Mac fixture invocations exercise
 the production monitor with real sockets and injected receive faults; no signal state

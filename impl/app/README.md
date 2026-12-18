@@ -21,6 +21,10 @@ privilege model. No shell is involved in spawning the CLI.
 Both output pipes distinguish interrupted reads, EOF and other read failures.
 A failed read requests cancellation and produces an error even if the child exits
 with zero, so an incomplete output stream cannot become a successful UI result.
+List commands subscribe to the same stdin cancellation socket as exports before
+discovering or formatting results. A failed list-pipe read therefore reaches their
+existing interruption checks instead of leaving that socket unobserved; cancellation
+is cooperative and cannot interrupt a filesystem/runtime call already in progress.
 
 `jbroot("/usr/bin/hdump")` locates the tool, with `/var/jb/usr/bin/hdump` fallback.
 The bridge translates host filesystem views through `/rootfs` when RootHide exposes it,

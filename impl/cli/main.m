@@ -275,6 +275,10 @@ static int HDMain(int argc,const char *argv[]) {
         if(argc<3)return HDFail(HDError(64,@"list requires apps, system, or images."));
         NSString *what=@(argv[2]);NSMutableArray *pos=[NSMutableArray array];BOOL json=NO;
         for(int i=3;i<argc;i++){if(strcmp(argv[i],"--json")==0)json=YES;else if(argv[i][0]=='-')return HDFail(HDError(64,@"Unknown list option."));else [pos addObject:@(argv[i])];}
+        // The app uses the same stdin socket for every command. A failed pipe
+        // read requests cancellation even for lists; feed that request into the
+        // existing interruption checks before collecting/formatting JSON.
+        if(!HDMonitorCancellation(&error))return HDListResult(error);
         NSMutableArray *items=[NSMutableArray array];
         if([what isEqualToString:@"apps"] && !pos.count){
             NSArray *apps=HDInstalledApps(&error);if(!apps)return HDListResult(error?:HDError(70,@"Cannot discover installed applications."));

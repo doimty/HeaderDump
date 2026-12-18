@@ -1,4 +1,10 @@
 # DEVLOG
+## 模块：list命令启用既有UI取消通道（2026-12-18 CST）
+- `25c2399`已deploy key非force推送。继续检查UIKit/CLI衔接确认HDBridge为所有命令传HDUMP_CANCEL_STDIN/socket，HDumpClient双pipe永久read错误均handle.cancel后等待child，但原main只有dump调用HDMonitorCancellation；list apps/system/images虽然有HDInterrupted/HDListResult检查，却收不到该socket请求。
+- 在list选项解析后、三类枚举/元数据/JSON组装前启用相同监听，设置失败经HDListResult保留错误/取消优先级。byte/EOF/永久recv失败沿原监听置SIGTERM；无环境开关的终端调用仍立即跳过，不改变已有head/EPIPE规则。只补入口接线，不增加新的source实现或另一个线程；取消仍协作式，不声称能中断正在执行的文件系统API或阻塞stdout写入。
+- 未为该小型调用接线新增原生程序；原supervisor五类真实socket/dispatch monitor用例（byte/EOF/EINTR/EAGAIN/reset）保持，不能代替list端到端通过。专项静态核对bridge环境/双pipe失败→handle.cancel、monitor先于三类inventory且恰一次、错误经HDListResult、dump原入口独立保留、无开关return与143出口；app/CLI文档及验收表同步真实验证边界。
+- 同范围全量静态suite通过（5Python AST、4shell/postinst+wrapper、10Python heredoc、4plist、workflow6脚本/工具链/两分支/3产物、82双语键/95lookup、UIKit/字体、8Markdown/链接、十类Mac入口/注入syntax gate、四份生产抽取逐字比对、38ObjC/C括号与diff）。未编译或运行原生/UI/设备，list输出读失败/断连/取消及普通列表仍待CI/设备；未重触发既有成功构建、不合main，goal active。
+
 ## 模块：聚合类型使用独立C tag名称空间（2026-12-18 CST）
 - 从干净同步8e9e95e继续，deploy key fetch后feature0/0。审阅公共头确认decoder原为每个聚合输出typedef struct HD_Point HD_Point；真实ObjC类也可名HD_Point，@class/接口与该别名在普通名称空间中冲突，聚合prefix无法排除这种合法类名。只读核对固定LLVM llvmorg-19.1.7 SemaDeclObjC的LookupOrdinaryName/err_redefinition_different_kind、SemaDecl的LookupTagName及SemaLookup在非C++时的IDNS_Tag，未调用编译器。
 - 所有聚合的HDType.base改用显式struct/union+原tag，公共头只前置声明tag，不再生成普通聚合typedef。普通/匿名/union、指针/数组/atomic及按值方法共享同一声明树；既有aggregateTag身份/完整布局/依赖拓扑/递归与opaque回退保持，NSZone指针仍使用已知SDK兼容分支。显式tag从解码开始确定，因此先拼出聚合声明后才发现同名类也不会失效；保留实际类名和对象属性，不用省略目标类型绕过冲突。输出头格式变化已同步中文README与CLI文档。

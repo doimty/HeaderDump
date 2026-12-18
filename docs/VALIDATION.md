@@ -20,6 +20,9 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 继续修复公共聚合typedef与真实ObjC类同名：统一用显式struct/union tag声明和引用，保留完整类名、
 布局、指针/数组/atomic及依赖顺序。原decoder新增双向发现顺序/匿名边界，generator加入真实同名
 类和对象属性，两类头沿原独立clang gate；本机仅静态核验，仍待Mac编译与设备样本。
+随后让直接执行的list命令在枚举前启用既有UI stdin取消监听，app读取输出失败发出的停止请求
+可进入原HDListResult/JSON/逐项检查；终端无通道时沿原行为。仅源码接线复核，已有五个monitor
+主机场景不等于list端到端验证，真实列表读失败/断连与143、非UI早退管道仍待CI/设备。
 前批逐模块推送`31fda64`与`c7d85b4`。前者修复协议对象setter的
 独立requirement：required属性与optional setter不再因跨段去重丢失方法约束，参数从已接受
 属性恢复并诊断；默认/自定义×类/实例四组真实元数据与重复/反向作用域检查沿原generator/
@@ -144,6 +147,7 @@ PROT_EXEC映射EPERM；`b16e4d3`的CS_DEBUGGED获取/重试同样未经新构建
 | PROGRESS/OK/ERR、超时/信号/取消 | CLI 协议、30s metadata/300s 收尾等待、有界 helper 诊断、Mac supervisor/files fixture、UI socket | host 握手/正常 EOF/报错关闭/断连停滞/截断协议/watchdog/噪声 pipe/长中文 IPC 与 32 KiB helper 截断/emoji 边界/孤立 surrogate/异常后 reap 与 fd 关闭/SIGINT=130/SIGTERM=143/预先取消不启动 helper 回归；设备直接启动/FBS/ipsw 进度、取消后不再 persona 重试或 FrontBoard 回退、stdout 写失败或 dump/help 状态通道关闭后返回 74、FBS 超时且容器不完整仍返回 124、预检与解密的实际信号码、具体错误、超时/停止清理和非零退出 | 用例已写，待 CI/设备 |
 | list 输出与早退管道 | 文本逐行检查 printf、JSON 写入/最终 fflush 检查 | 文本/JSON list 接提前关闭的管道安静退出 0；首个 EPIPE 不被后续元数据格式化覆盖，其他 stdout 写入错误仍 ERR/74，完整列表字段保持 | 源码已补，静态复核通过，待设备 |
 | list 信号退出状态 | 直接命令 HDListResult 消费既有 signal handler 状态，枚举后/元数据项/文本行/JSON 编码后/最终输出出口检查 | apps/system/images 的文本/JSON 收到 SIGINT/SIGTERM 后返回 130/143 与 ERR；空列表、枚举失败、输出失败或同时 EPIPE 均不覆盖已观察到的信号，未中断的 head 管道仍安静 0 | 调用链/出口静态复核通过，未运行 CLI，待 CI/设备 |
+| list 的UI取消通道接入 | list解析选项后/枚举前调用既有HDMonitorCancellation；app双pipe失败调用CommandHandle.cancel，原monitor已有五类host场景 | apps/system/images读取输出失败后，socket byte/断连进入原中断检查并返回143，监听设置失败保留实际错误；正常列表与终端无通道的head/EPIPE仍可用。取消为协作式，进行中的文件系统调用/阻塞写需返回 | 入口顺序/三list路径/双pipe失败/既有monitor接线静态复核，未新增独立原生程序或执行端到端列表，待CI/设备 |
 | 原生中文 UI、四个 Tab、浅/深、Dynamic Type、44pt、对比度 | UIKit、Theme、zh-Hans/en，无 SwiftUI/等宽字体，输出子目录名按 UTF-8 字节预算，大目录搜索用可取消后台队列/结果 revision | iPhone14,3 iOS15.1.1 截图/操作、VoiceOver、大字体、按压反馈/对齐、长中文应用名仍能创建独立导出目录；连续输入/清空/刷新期间只应用最新查询，应用/系统页刷新失败保留已有目录且离页后返回仍可见错误 footer，首次失败有重试；详情空映像仅一个加载/重试行，重试立即清除旧错误/展示 spinner，加载中禁用重试和导出，有结果才展示全部映像；含元数据 warning 的成功结果不误报跳过映像 | 待设备；文案键静态一致 |
 | 已导出预览/ZIP 分享/Filza/删除/设置 | UIKit controllers，扫描中刷新合并/部分读取失败 footer、逐项属性读取错误隔离、目录分享新快照/重复请求合并、后台可取消搜索、预览页内读取状态 | .h 比例字体高亮、预览读满初始大小且读取期间截断/增长明确报错、读取失败在切 Tab/其他呈现后返回仍可见、大目录连续查询/清空/扫描刷新仅显示最新过滤结果、分享有效 ZIP、删除子文件后分享父目录不含旧文件、快速连点仅一份归档、归档中切页/弹窗后不展示且临时快照清理、Filza 真路径、活动目录/最终 ZIP/同级 ZIP.UUID.tmp 均不能分享或删除、自定义中文/空格路径有效且内部控制字符被拒绝；扫描时切换输出根/导出完成后新结果可见，总览 footer 在任务持续运行时更新进度且不重扫/替换列表，消失项不丢后续 sibling，历史根错误可见，已浏览目录被外部删除后刷新显示读取错误 | 待设备 |
 | 直接文件分享时的当前类型 | 公共 share 入口在呈现系统分享前以 lstat 检查普通文件，覆盖列表文件/预览头文件/目录 ZIP 快照 | 扫描或预览后删除文件、替换为链接/目录/FIFO 时显示具体错误而不呈现分享，自己的临时快照失败后清理；正常文件分享可用 | 待设备 |
