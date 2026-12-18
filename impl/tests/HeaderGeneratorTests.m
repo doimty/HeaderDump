@@ -38,6 +38,10 @@ static void *inventoryAllocation;
 static NSUInteger inventoryCopies,inventoryReleases;
 static NSMutableSet<NSValue *> *memberAllocations;
 static NSUInteger memberCopies,memberReleases;
+static Protocol *skippedBudgetProtocol;
+static void *skippedBudgetAllocation;
+static BOOL skippedBudgetActive;
+static NSUInteger skippedBudgetCopies,skippedBudgetReleases;
 static void HDTrackMemberCopy(void *allocation,unsigned count,unsigned phase){
     if(inventoryPhase<4 || !allocation)return;
     [memberAllocations addObject:[NSValue valueWithPointer:allocation]];memberCopies++;
@@ -46,6 +50,7 @@ static void HDTrackMemberCopy(void *allocation,unsigned count,unsigned phase){
 // Only count the selected real runtime copy, never replace its contents. The
 // production free is observed before forwarding it to the real allocator.
 void HDTestGeneratorFree(void *allocation){
+    if(skippedBudgetActive && allocation==skippedBudgetAllocation){skippedBudgetActive=NO;skippedBudgetReleases++;}
     if(inventoryPhase && allocation && allocation==inventoryAllocation)inventoryReleases++;
     NSValue *pointer=allocation && memberAllocations?[NSValue valueWithPointer:allocation]:nil;
     if(pointer && [memberAllocations containsObject:pointer]){[memberAllocations removeObject:pointer];memberReleases++;}
@@ -83,7 +88,13 @@ objc_property_t *HDTestProtocolCopyPropertyList2(Protocol *protocol,unsigned int
     objc_property_t *result=protocol_copyPropertyList2(protocol,count,required,instance);HDTrackMemberCopy(result,*count,10);return result;
 }
 struct objc_method_description *HDTestProtocolCopyMethodDescriptionList(Protocol *protocol,BOOL required,BOOL instance,unsigned int *count){
-    struct objc_method_description *result=protocol_copyMethodDescriptionList(protocol,required,instance,count);HDTrackMemberCopy(result,*count,11);return result;
+    struct objc_method_description *result=protocol_copyMethodDescriptionList(protocol,required,instance,count);HDTrackMemberCopy(result,*count,11);
+    // Observe the real copied duplicate table without changing its metadata.
+    // The controlled budget is active only until production frees this table.
+    if(protocol==skippedBudgetProtocol && required && instance && result && *count==128){
+        skippedBudgetAllocation=result;skippedBudgetActive=YES;skippedBudgetCopies++;
+    }
+    return result;
 }
 // Filter only the image inventory for focused SDK and long-name fixtures. The
 // production generator still reads real class/method/property/protocol metadata;
@@ -507,6 +518,39 @@ static void CheckMemberUnwind(NSString *image,NSString *root){
     }
     inventoryAllocation=NULL;
 }
+static void CheckSkippedMemberBudget(NSString *image,NSString *root){
+    for(unsigned setter=0;setter<2;setter++){
+        NSString *name=setter?@"HDGeneratorSkippedSetterBudget":@"HDGeneratorDuplicateBudget";
+        Protocol *protocol=objc_allocateProtocol(name.UTF8String);
+        Check(protocol!=nil,@"Allocate a real protocol for an omitted-member budget boundary");if(!protocol)continue;
+        const char *selector=setter?"setHd_skippedBudgetObject:":"hd_duplicateBudget";
+        if(setter){
+            objc_property_attribute_t attributes[]={{"T","@\"NSString\""},{"N",""},{"C",""}};
+            protocol_addProperty(protocol,"hd_skippedBudgetObject",attributes,3,YES,YES);
+        }
+        for(unsigned i=0;i<128;i++)protocol_addMethodDescription(protocol,sel_registerName(selector),setter?"v@:@":"i@:",YES,YES);
+        objc_registerProtocol(protocol);
+        unsigned count=0;struct objc_method_description *methods=protocol_copyMethodDescriptionList(protocol,YES,YES,&count);
+        BOOL realDuplicates=methods && count==128;
+        for(unsigned i=0;methods && i<count;i++)if(methods[i].name!=sel_registerName(selector))realDuplicates=NO;
+        free(methods);
+        Check(realDuplicates,@"The runtime preserves all 128 actual duplicate method descriptions");
+        Check(!setter || protocol_getProperty(protocol,"hd_skippedBudgetObject",YES,YES)!=NULL,@"The setter scenario has actual accepted object property metadata");
+        Check(class_addProtocol(HDGeneratorBase.class,protocol),@"Adopt the real budget protocol without invoking a target method");
+        skippedBudgetProtocol=protocol;skippedBudgetAllocation=NULL;skippedBudgetActive=NO;
+        skippedBudgetCopies=skippedBudgetReleases=0;
+        __block NSUInteger checks=0;NSError *error=nil;NSDictionary *summary=nil;
+        NSString *directory=[root stringByAppendingFormat:@"-SkippedMemberBudget-%u",setter];
+        @try{summary=HDGenerateHeadersControlled(image,directory,^BOOL{
+            return !skippedBudgetActive || ++checks<32;
+        },&error);}
+        @finally{skippedBudgetProtocol=nil;}
+        Check(!summary && error.code==124 && checks==32,@"A budget ending during omitted protocol methods fails before leaving their table, rather than succeeding after an unchecked duplicate scan");
+        Check(skippedBudgetCopies==1 && skippedBudgetReleases==1 && !skippedBudgetActive,@"The interrupted real duplicate/accessor table is copied and freed exactly once");
+        Check([NSFileManager.defaultManager contentsOfDirectoryAtPath:directory error:nil].count==0,@"A timeout while skipping method declarations publishes no headers or successful manifest");
+        skippedBudgetAllocation=NULL;skippedBudgetActive=NO;
+    }
+}
 int main(int argc,const char *argv[]){
     @autoreleasepool {
         if(argc!=2)return 64;
@@ -887,6 +931,7 @@ int main(int argc,const char *argv[]){
         }
         CheckLongHeaderNames(root);
         CheckPreambleClassNames(root);
+        CheckSkippedMemberBudget(image,root);
         Check(metadataInitializations==0 && metadataRetains==0,@"Repeated, loaded-image, external-category and failed exports never message the custom-RR target");
         fprintf(stderr,"Header generator: %s (%lu failures)\n",failures?"FAILED":"passed",(unsigned long)failures);
         return failures?1:0;

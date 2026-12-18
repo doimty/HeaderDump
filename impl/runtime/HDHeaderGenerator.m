@@ -309,6 +309,9 @@ static NSString *HDProtocolHeader(Protocol *p,HDTypeDecoder *decoder) {
                 [decoder checkpoint];
                 if(count>65536)[decoder warn:[NSString stringWithFormat:@"Protocol %@ has more than 65536 methods in a section; remaining methods were omitted.",HDString(protocol_getName(p))]];
                 for(unsigned i=0;methods && i<MIN(count,65536u);i++){
+                    // Duplicate/implicit accessors still consume scan time even
+                    // when they never reach HDMethod's decoding checkpoint.
+                    [decoder checkpoint];
                     if(!methods[i].name)continue;
                     NSString *selector=HDString(sel_getName(methods[i].name));
                     // Runtime additions can repeat a selector, even across the
@@ -401,6 +404,7 @@ static NSString *HDClassHeader(Class __unsafe_unretained cls,HDTypeDecoder *deco
             BOOL adoptsRoot=NO;
             for(Class __unsafe_unretained walk=cls;rootProtocol && walk && !adoptsRoot;walk=class_getSuperclass(walk))adoptsRoot=class_conformsToProtocol(walk,rootProtocol);
             for(unsigned i=0;properties && i<MIN(count,65536u);i++){
+                [decoder checkpoint];
                 // Runtime encodings cannot tell NSUInteger (unsigned long) from unsigned
                 // long long. Redeclaring <NSObject>'s hash/description/... from metadata
                 // can contradict the SDK's protocol type under -Werror, and adds nothing.
@@ -420,8 +424,8 @@ static NSString *HDClassHeader(Class __unsafe_unretained cls,HDTypeDecoder *deco
             [decoder checkpoint];
             if(count>65536)[decoder warn:[NSString stringWithFormat:@"Class %@ has more than 65536 methods in a section; remaining methods were omitted.",name]];
             for(unsigned i=0;methods && i<MIN(count,65536u);i++){
-                NSString *selector=HDString(sel_getName(method_getName(methods[i])));if([seen containsObject:selector])continue;[seen addObject:selector];
                 [decoder checkpoint];
+                NSString *selector=HDString(sel_getName(method_getName(methods[i])));if([seen containsObject:selector])continue;[seen addObject:selector];
                 if(propertySetters[metaclass][selector])continue;
                 NSString *fallback=propertyGetters[metaclass][selector];
                 char *resultType=fallback.length?method_copyReturnType(methods[i]):NULL;

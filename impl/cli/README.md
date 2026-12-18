@@ -450,7 +450,10 @@ protocols) are freed even when a metadata deadline or exception unwinds their sc
 Nested class/category methods, ivars, properties and attribute tables, along with
 protocol adoption/property/method tables, also release their runtime copies through
 exception cleanup. Each table checks the budget after its copy, including empty
-tables. Class entries remain unretained runtime pointers; freeing these arrays does
+tables. Per-entry checks also precede omitted protocol methods/property setters,
+duplicate class methods and inherited NSObject property omissions, so a table of
+skipped declarations still participates in cooperative checks and background yields.
+Class entries remain unretained runtime pointers; freeing these arrays does
 not message or initialize the targets. Generated declarations still have no fixed
 memory bound, and an in-progress runtime query must return before cleanup can run.
 Zero-width `b0` bitfields remain unnamed alignment barriers in aggregate layouts;

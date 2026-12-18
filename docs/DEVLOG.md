@@ -1,4 +1,10 @@
 # DEVLOG
+## 模块：省略成员也纳入逐项协作预算（2026-12-18 CST）
+- 换机后从干净0f25ea8恢复，deploy key fetch确认feature0/0；远端新增独立feat/liquid-glass-ui，未切换或合并。继续审计发现HDProtocolHeader方法循环只有进入HDMethod才逐项checkpoint，重复selector/属性提供的setter/空selector直接continue；类方法的重复项检查在checkpoint前，类属性的NSObject省略分支也绕过HDProperty的检查。表复制后的单次检查不能覆盖长串省略项的分片。
+- 协议方法与类属性循环首部加checkpoint，类方法原checkpoint移到selector去重前。所有省略/恢复typed setter路径消耗同一协作预算/32单元yield，既有声明去重/required优先、属性恢复、空表copy后检查、finally释放和独立watchdog保持；不声称可打断进行中的runtime查询。
+- 原generator fixture沿既有protocol_copyMethodDescriptionList/free转发观察选中真实表的存活期，不替换内容。两组真实协议各注册128条重复普通方法/对象属性setter，先读回确认数量/selector及有效属性，再让受控预算仅在该表复制后到free前累计32次；要求124、无成功清单或已发布头、copy/free各一次。回归若重新跳过逐项检查，离表后预算不再失效，不能靠后续checkpoint误通过。两组沿原generator程序；类方法/NSObject属性分支另按源码顺序核验，没有新建测试编译入口。
+- 按需重建/tmp/headerdump-static-audit.py并通过同范围静态suite：5Python AST、4shell/postinst+wrapper、10Python heredoc、4plist、workflow6脚本/工具链/两分支/3产物、82双语键/95lookup、UIKit/字体、8Markdown/链接、十类Mac入口/注入syntax gate、四份生产抽取逐字比对、38ObjC/C括号与diff。专项核对三循环首checkpoint、两组真实注册/读回、仅表存活期计数/先解除再free及原入口，未编译或执行原生/UI/设备。新增回归与deb/报告仍待CI/设备，不重复触发成功构建、不合main，goal active。
+
 ## 接续检查点（2026-12-18 CST，类型名称空间与list取消）
 - 从干净同步8e9e95e继续，逐模块deploy key非force推送25c2399（聚合显式struct/union tag与真实同名类共存）及1da4626（list接入UI既有stdin取消监听）。记录前feature本地/远端同为1da4626bd54daa63906b7cff26e633add862d66c、工作树干净；main仍9e51db215b4ad86a7142de2500ea4046c1936607，未合并。
 - 两模块各完成同范围全量静态suite（5Python AST、4shell/postinst+wrapper、10heredoc、4plist、workflow6脚本/工具链/两分支/3产物、82双语键/95lookup、UIKit/字体、8Markdown/链接、十类Mac入口/注入syntax gate、四份生产抽取逐字相等、38ObjC/C括号与diff）和模块专项接线复核；固定LLVM名称空间证据见25c2399记录。没有Apple/Go/Swift编译或原生/UI/设备执行，不能据此认定新tag头/取消交互已通过。

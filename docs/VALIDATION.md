@@ -25,6 +25,9 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 随后让直接执行的list命令在枚举前启用既有UI stdin取消监听，app读取输出失败发出的停止请求
 可进入原HDListResult/JSON/逐项检查；终端无通道时沿原行为。仅源码接线复核，已有五个monitor
 主机场景不等于list端到端验证，真实列表读失败/断连与143、非UI早退管道仍待CI/设备。
+续接补省略成员的逐项预算：协议方法在重复/属性setter省略前、类方法在重复省略前、类属性在
+NSObject省略前checkpoint。原generator用真实128条重复方法/属性setter表检查在表内超时124、
+copy/free一次及无发布头，预算仅在选中表存活期启用；仅静态核验，未编译或执行。
 前批逐模块推送`31fda64`与`c7d85b4`。前者修复协议对象setter的
 独立requirement：required属性与optional setter不再因跨段去重丢失方法约束，参数从已接受
 属性恢复并诊断；默认/自定义×类/实例四组真实元数据与重复/反向作用域检查沿原generator/
@@ -103,6 +106,7 @@ PROT_EXEC映射EPERM；`b16e4d3`的CS_DEBUGGED获取/重试同样未经新构建
 | runtime 每文件发布临时对象 | 依赖校验/普通头发布的局部autoreleasepool，pool外strong missing/failure；沿原Mac generator完整清单/依赖/类头写失败/最终头预算回归 | 每文件辅助对象及时排空，依赖名与NSError跨pool后仍有效，失败仍65/74且保留详情，完整导出/最终预算正常；大应用设备内存与响应另实测，不声称固定内存上限 | 源码/ARC寿命静态复核，原生回归未执行，待CI/设备 |
 | 顶层runtime清单异常释放 | HDGenerateHeadersBody三份copy数组各有@finally；原generator fixture调用真实copy、host-only转发free并计数 | 映像类名/全局类/全局协议三类扫描中预算终止或普通回调异常时，选定数组恰好copy/free一次，状态仍124/原异常且无成功清单/已发布头；不retain/initialize目标类，不声称全部嵌套表或固定内存界限 | 六场景接线/unsafe类型/宏隔离/finally与固定objc4源码静态核验，未编译执行，待CI/设备 |
 | 局部runtime成员表异常释放 | 类/category方法、ivar、属性/attribute与协议父表/属性/方法复制数组均用@finally，copy后checkpoint；原generator fixture八类真实copy/free计数 | 每类表中断时选定copy/free各一次，所有嵌套外层copy/free相等且零遗留表、仍124/无已发布头；空表/省略条目不绕过预算，查询返回后再释放；unsafe Class传递不触发custom-RR | 八场景/十处member finally/宏隔离/作用域与预算顺序静态复核，未编译执行，待CI/设备 |
+| 省略成员的逐项协作预算 | 协议方法/类方法/类属性在早退前checkpoint，沿原generator的真实重复协议描述表和copy/free边界 | 128条重复方法或属性已提供的setter表中，在第32次表内检查返回124；表copy/free各一次，无已发布头/成功清单。重复类方法/NSObject属性省略也先检查，正常声明/独立watchdog保持 | 三循环顺序与两组真实元数据/存活期预算/原入口静态核验，未编译执行，待CI/设备 |
 | runtime 超长头文件名与导入 | HDHeaderFile 共用于类/协议/category 文件及父类/协议导入/依赖校验，原 Mac generator 的真实动态元数据与既有 clang gate | 三类恰好255字节叶名不变；超长叶名227字节且同前缀不覆盖，完整声明名保留；manifest指向实际文件、所有导入可解析，父子类/协议头clang检查通过，重复导出映射稳定 | 源码/fixture已补，仅静态复核，未编译执行，待CI/设备 |
 | 注入失败标记退出码 | runtime summary 的 errorCode、直接 spawn 失败详情/FBS 完成读取、原 Mac JSON fixture 写盘/读取记录 | token 与双方失败状态验证后保留合法退出码和中文诊断，旧版/布尔/零/小数/非数值/越界回退 70；异常成功标记和清单不能覆盖状态，runtime 失败仍 fatal、不成为扩展启动跳过 | 用例已写，待 CI/设备 |
 | 注入timeout的直接退出状态 | HDInjection在写JSON前记住timeout原因，finalizer直接退出124；worker只用同为124的有效失败标记细化已有timeout | watchdog reporter进入finalizer退出时不旁路124，summary/done写失败仍124；有效timeout标记保留具体原因，其他失败标记不覆盖supervisor已给出的124；普通失败仍70后读详情 | 生产入口/worker调用链静态复核，原入口Mac syntax gate与JSON记录124边界已接入，真实finalizer/进程时序未运行，待CI/设备 |
