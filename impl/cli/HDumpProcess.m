@@ -95,7 +95,7 @@ static BOOL HDSocketTransfer(int fd,void *buffer,size_t size,BOOL writing,NSTime
     return YES;
 }
 static void HDKill(pid_t pid){kill(-pid,SIGKILL);kill(pid,SIGKILL);}
-static void HDReapChild(pid_t pid,int *status){
+void HDReapChild(pid_t pid,int *status){
     for(;;){
         pid_t result=waitpid(pid,status,0);
         if(result<0 && errno==EINTR)continue;

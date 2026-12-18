@@ -255,6 +255,9 @@ than reporting completion while the child still exists. Blocking cleanup after
 SIGKILL also waits past intermediate statuses until termination or a wait error,
 including the RootHide rc=202 and cancelled-suspended-spawn paths. This does not
 add a hard bound to an individual kernel wait or resume a stopped target.
+The CLI entry point uses that same cleanup for a worker already killed by the
+RootHide spawn hook before rc=202; both IPC sockets close first, and the launch
+failure still reports ERR with exit code 71.
 Worker-side injection and finalization reply waits also retry EINTR. A permanent
 poll failure returns 71 with its system cause. Injection responses have a
 100-second deadline and finalization responses a two-second deadline; either

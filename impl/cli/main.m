@@ -12,7 +12,6 @@
 #include <mach-o/loader.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
-#include <sys/wait.h>
 #include <unistd.h>
 #include <spawn.h>
 #include <signal.h>
@@ -400,7 +399,7 @@ static int HDMain(int argc,const char *argv[]) {
     if(spawnError!=0){
         close(channel[0]);close(channel[1]);
         // RootHide can return 202 after creating and killing this child.
-        if(spawnError==202 && worker>0)while(waitpid(worker,NULL,0)<0 && errno==EINTR){}
+        if(spawnError==202 && worker>0){int status=0;HDReapChild(worker,&status);}
         return HDFail(HDError(71,spawnError==202?@"RootHide refused the output worker after jbdSpawnPatchChild failed (rc=202).":@(strerror(spawnError))));
     }
     NSTimeInterval workerTimeout=[mode isEqualToString:@"runtime"] && !jobs.count?30:0;

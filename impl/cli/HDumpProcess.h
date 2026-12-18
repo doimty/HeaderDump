@@ -11,6 +11,9 @@ BOOL HDExecutableIsExtension(NSString *executable);
 BOOL HDInjectionFailureMaySkipExtension(NSError *_Nullable error);
 BOOL HDCollectContainerOutput(NSDictionary *job, NSError **error);
 int HDRunTool(NSString *tool, NSArray<NSString *> *arguments, NSArray<NSString *> *environment, NSTimeInterval timeout, NSError **error);
+// Reap a positive child PID after termination has been requested. Intermediate
+// traced-stop reports and EINTR are retried; status must point to writable storage.
+void HDReapChild(pid_t pid, int *status);
 void HDInstallSignalHandlers(void);
 BOOL HDMonitorCancellation(NSError **error);
 BOOL HDInterrupted(void);

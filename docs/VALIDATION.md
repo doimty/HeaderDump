@@ -17,6 +17,8 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 中间停止报告；四组真实host子进程及模拟wait状态沿原supervisor，尚未编译执行。
 桥接层hd_wait及rc202收割也等待实际终止；原supervisor增量抽取精确生产POSIX函数，
 真实host成功/65失败/SIGKILL三场景先报告停止，尚未编译执行。
+CLI主入口的worker rc202同样复用HDReapChild，先关两端IPC、仅对正PID收割并保留ERR/71；
+原helper/worker清理fixture覆盖共用实现的中间停止重试，本次接线仅静态核验，待CI/设备。
 当前源码续接补齐Clang上下文宏名过滤：11个object-like builtin不再进入未改名的类/协议/
 成员/selector声明；原decoder/generator增加真实动态元数据及既有clang gate覆盖，尚未编译执行。
 随后修正FrontBoard首次ESRCH就释放旧PID，独立退出状态保留一秒收集宽限；原supervisor生产

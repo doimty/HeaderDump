@@ -1,4 +1,9 @@
 # DEVLOG
+## 模块：CLI主入口复用worker拒绝后的完整收割（2026-12-18 CST）
+- 换机接续后确认feat/v0.1为fa8cdbd、工作树干净，deploy key fetch后feature与origin同SHA且0/0，main仍9e51db2。重新读取SPEC/MATERIALS与现有实现；保留全部异步启动修复，未切换/合并独立UI分支，未重触发构建。
+- 主入口worker spawn错误仍有一处waitpid(worker,NULL,0)只重试EINTR，RootHide rc202已创建并kill的worker若先报告traced stop，收尾会提前返回。将原HDReapChild通过既有Process头暴露，主入口在关闭两端socket后仅对rc202且正PID调用，等待实际终止或wait错误；不重复发信号，原ERR/71和启动诊断保持。移除main不再使用的sys/wait.h。
+- 既有supervisor真实helper超时/worker监控失败fixture已通过同一生产收割函数注入中间停止后再真实waitpid，无需另建重复测试程序。本模块只做声明/链接源列表、两IPC关闭顺序、rc202/正PID guard及全套文本静态核验；本机未编译或执行原生/Swift/UI/Go/设备程序，CI回归与当前源码deb/设备交付仍待权威证据，goal active、不合main。
+
 ## 模块：App桥接层等待CLI实际终止（2026-12-18 CST）
 - cf6ec51已deploy key非force推送，工作树随后干净feature0/0。沿同一XNU停止状态规则复核HDBridge，确认hd_wait阻塞waitpid只要返回即解释状态，不是退出/信号时就返回127；rc202又用NULL status只等一次，可能在traced stop后提前放弃CLI子进程。
 - 原hd_wait改为持续等待，EINTR继续、永久wait失败127保持，只在实际WIFEXITED/WIFSIGNALED时交付原exit或128+signal。hd_spawn的rc202调用同一函数收割，错误仍返回rc202，不自行SIGCONT、不影响正常spawn的pipe/socket归属。
