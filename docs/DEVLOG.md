@@ -1,4 +1,10 @@
 # DEVLOG
+## 接续检查点（2026-12-18 CST，上下文宏与FrontBoard退出身份）
+- 本轮从干净d90cc2a接续现有实现，逐模块deploy key非force推送7e33d3517bbb3919228cc86901bdf14e3ab1285e（11个Clang上下文宏名精确过滤、原decoder/generator回归）和875e9ab（FrontBoard首次ESRCH释放PID、独立一秒退出宽限及原supervisor回归）。记录前工作树干净、feature与origin同875e9ab且0/0；main仍9e51db2，未合并。最后fetch仅发现独立UI分支更新至829f01b，未切换/合并。
+- /tmp辅助文件曾再次清空，已重建headerdump-static-audit.py并通过5Python AST、4shell/postinst+wrapper、10heredoc、4plist、workflow6脚本/工具链/两分支/3产物、82双语键/94lookup、UIKit/字体、8Markdown/链接、十类Mac入口/注入syntax gate、四生产文本抽取实际执行逐字相等、38ObjC/C括号/diff及两模块专项静态检查。PPMacroExpansion固定LLVM19.1.7注册与11名逐项相等；FrontBoard清PID先于取消/期限、已退出与无PID状态分开、两清理guard保持。未编译执行原生/Go/Swift/UI/设备，不能记作新增回归运行通过。
+- 后续只读核对固定LLVM19.1.7 SemaObjCProperty/SemaDeclObjC中alloc/copy/new属性诊断、当前CLI收尾/回退与UIKit四页；相关诊断位于实现合成阶段，未据此增加推测family回退。当前无其他代码草稿，下一步优先真实CI/设备反馈，否则只修有证据的缺口。临时脚本不属构建输入，重启可按上列范围重建。
+- 本批仍需覆盖875e9ab、7e33d35及前序所有异步入口/最外层idle/裸Class/预算/终态修复的完整Codemagic build ID/终态/源码对应、deb/SHA256、host-checks.txt、package-check.json和discover9.59.1/iOS15.1.1原机启动响应/单全映像/取消超时/清理归属与UIKit四页操作。未触发已有成功构建，公开7e33d35 checks/Actions空且status pending无statuses不代表live构建；未取得当前批产物，不重复写同一入口阻塞或标blocked，goal active、不合main。
+
 ## 模块：FrontBoard首次确认退出立即释放PID（2026-12-18 CST）
 - 7e33d35已deploy key非force推送，工作树随后干净、本地/origin feature一致0/0。沿收尾控制流发现HDFrontBoardWaitStep原只在完整一秒收集宽限结束后清PID；首次ESRCH虽已证明旧目标退出，宽限中取消/60秒到期仍可能把该旧PID交回kill清理，重复probe又可能把复用该数字的其他进程当作原目标。
 - HDFrontBoardOutputSettled改为持有pid指针，首次ESRCH立即清零并记录独立exitObserved/宽限起点；后续不再probe该身份，已退出但无marker仍保留完整一秒后交worker诊断。从未取得PID时只依赖终态marker且消失重置宽限；活着/EPERM仍保留PID供既有取消/期限清理。wait step仍在probe/目录读取后复查同一绝对期限，不改终态授权、收集顺序或FrontBoard启动方法。

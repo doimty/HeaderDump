@@ -9,6 +9,8 @@ host-checks.txt 与最新代码的设备/UI 验收仍需归档；功能闭环未
 遵守 SPEC 的本机限制：不在此 Linux 环境构建、不运行设备代码。Codemagic 构建由
 supervising agent 触发；将构建日志和产物信息写入本文件及 DEVLOG 后继续修复。
 
+最近已推送功能提交为`875e9ab`（首次确认FrontBoard退出即释放PID）与`7e33d35`
+（Clang上下文宏名过滤），两项均未取得对应构建/deb/设备证据。
 当前源码续接补齐Clang上下文宏名过滤：11个object-like builtin不再进入未改名的类/协议/
 成员/selector声明；原decoder/generator增加真实动态元数据及既有clang gate覆盖，尚未编译执行。
 随后修正FrontBoard首次ESRCH就释放旧PID，独立退出状态保留一秒收集宽限；原supervisor生产
