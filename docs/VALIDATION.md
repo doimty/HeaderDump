@@ -17,6 +17,8 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 外围指针/数组及后续方法参数保留；原decoder/generator回归和头检查增量仅静态核验。
 随后补FrontBoard启动前的旧应用退出观察：首次ESRCH结束等待、不重复probe旧PID；
 新PID仍须与旧数字不同，成功/错误交接保持。五场景×三API仅静态接线，待CI/设备。
+应用/系统页搜索空结果时开始刷新也立即显示读取状态，按当前可见清单判断；
+保留原始清单和后台filter/revision，未编译执行UI，待设备交互。
 续接新增runtime头文件大小写冲突映射：仅冲突项使用摘要别名，父类/协议import与manifest
 统一；真实大小写不同的动态类/协议/category与原clang gate增量仅静态接线，待CI/设备。
 随后补HDWait/HDSupervise仅在WIFEXITED/WIFSIGNALED时结束等待，主动收尾共用helper跳过

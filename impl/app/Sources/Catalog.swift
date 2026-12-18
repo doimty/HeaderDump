@@ -82,7 +82,10 @@ final class CatalogController: HouseTableController, UISearchResultsUpdating {
     @objc private func reload() {
         guard !loading else { return }; loading = true; problem = nil
         navigationItem.rightBarButtonItem?.isEnabled = false
-        if apps.isEmpty && images.isEmpty { showEmpty(L("loading")) }
+        // Search can leave no visible rows while the retained inventory is
+        // nonempty. Refresh must replace that old no-results/retry state too.
+        let empty = system ? filteredImages.isEmpty : filteredApps.isEmpty
+        if empty { showEmpty(L("loading")) }
         if system {
             HDumpClient.shared.systemImages { [weak self] result in
                 guard let self = self else { return }

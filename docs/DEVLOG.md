@@ -1,4 +1,9 @@
 # DEVLOG
+## 模块：搜索空结果的列表刷新状态（2026-12-18 CST）
+- 2010612已deploy key非force推送且工作树随后干净。审阅UIKit四页发现Catalog.reload开始时仅apps/images完整清单为空才更新loading背景；搜索筛成0条但原清单非空时，用户点刷新后旧no-results/retry一直显示到CLI返回，读取状态与真实请求不符。
+- 空态判断改为当前页的filteredApps/filteredImages，空搜索结果刷新立即用既有双语loading替换并移除retry；原清单保留、刷新按钮禁用、后台搜索及revision检查和失败footer不变，应用/系统两页共用。无需新增文案、UIKit层或实现镜像测试。
+- 仅Swift分支/两Tab调用链/主线程状态及同范围全套静态suite复核，未编译或执行UI/原生/设备；app说明与VALIDATION同步交互待验收，当前源码deb/两报告/原机仍待，goal active、不合main。
+
 ## 模块：FrontBoard启动前释放已退出的旧PID（2026-12-18 CST）
 - 0ac6757已deploy key非force推送，工作树随后干净、feature与origin一致。继续审阅启动前旧App清理，确认SIGKILL或循环probe已返回ESRCH后仍额外kill(old,0)，数字复用会将真实退出误报为“previous process did not exit”。
 - 启动前保存SIGKILL结果，只在尚未观察退出时有界probe，首次ESRCH即结束；保留最多60×50ms睡眠和最终一次存活观察，取消优先、EPERM不当退出。复核FBS返回值没有进程出生信息后，未保留草稿中同数字新PID接收的改动，提交后正常查询/finally仍要求p!=old；无提交不查询/接管，错误及异常交接/释放client port保持。没有延长20/60/100秒窗口，也不声称观察期间固定了内核进程身份。
