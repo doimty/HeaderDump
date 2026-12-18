@@ -27,6 +27,9 @@ BOOL HDIdentifier(NSString *name);
 // Plain declaration names exclude language keywords. Selectors accept only
 // the keyword tokens allowed by Clang's Objective-C selector grammar.
 BOOL HDDeclarationIdentifier(NSString *name);
+// Also reject type/macro names from the objc/objc.h + NSZone preamble in class
+// positions, without rejecting typedef spellings in other identifier scopes.
+BOOL HDClassIdentifier(NSString *name);
 BOOL HDSelectorIdentifier(NSString *name);
 NSString *HDComment(NSString *text);
 NSString *_Nullable HDDemangle(NSString *name);

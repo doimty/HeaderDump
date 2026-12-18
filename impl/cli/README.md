@@ -336,6 +336,11 @@ with a specific warning; legal empty keyword pieces such as combine:: remain.
 Declaration names also exclude C/Objective-C language keywords: invalid property
 and ivar names are omitted with warnings, and unrepresentable object type names
 fall back to id without emitting invalid class/protocol forward declarations.
+Class positions also exclude the generated preamble's runtime typedefs and
+macros (such as id, Class, SEL, IMP, BOOL and NSZone). Named object encodings
+that conflict use id while preserving valid protocol qualifiers; conflicting
+runtime classes/categories are skipped and superclass clauses are omitted with
+a reason. Typedef spellings remain valid property/ivar/selector identifiers.
 Keyword selectors such as int: or return remain legal, as do prefixed aggregate
 tags and field labels that are made unique with an index suffix.
 Selector validation follows Clang's keyword subset; tokens such as _Atomic and

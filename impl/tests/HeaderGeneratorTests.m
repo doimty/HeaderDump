@@ -20,17 +20,18 @@ gid_t HDTestGetGID(void){return HD_MOBILE_GID;}
 gid_t HDTestGetEGID(void){return HD_MOBILE_GID;}
 static NSUInteger runtimeLoadAttempts;
 void *HDTestDlopen(const char *path,int mode){runtimeLoadAttempts++;return dlopen(path,mode);}
-static NSArray<NSString *> *longHeaderInventory;
-static const void *longHeaderCategoryMethod;
+static NSArray<NSString *> *longHeaderInventory,*preambleInventory;
+static const void *longHeaderCategoryMethod,*preambleCategoryMethod;
 // Filter only the image inventory for focused SDK and long-name fixtures. The
 // production generator still reads real class/method/property/protocol metadata;
 // its normal executable inventory remains unchanged.
 const char **HDTestCopyClassNamesForImage(const char *image,unsigned int *count) {
-    if(strcmp(image,"/fixture/LongHeaders")==0){
-        const char **names=calloc(longHeaderInventory.count+1,sizeof(char *));
+    if(strcmp(image,"/fixture/LongHeaders")==0 || strcmp(image,"/fixture/PreambleNames")==0){
+        NSArray<NSString *> *inventory=strcmp(image,"/fixture/LongHeaders")==0?longHeaderInventory:preambleInventory;
+        const char **names=calloc(inventory.count+1,sizeof(char *));
         if(!names){*count=0;return NULL;}
-        for(NSUInteger i=0;i<longHeaderInventory.count;i++)names[i]=longHeaderInventory[i].UTF8String;
-        *count=(unsigned)longHeaderInventory.count;return names;
+        for(NSUInteger i=0;i<inventory.count;i++)names[i]=inventory[i].UTF8String;
+        *count=(unsigned)inventory.count;return names;
     }
     const char *name=NULL;
     if(strcmp(image,"/fixture/FoundationString")==0)name="NSString";
@@ -233,6 +234,7 @@ int HDTestDladdr(const void *address,Dl_info *info) {
     // Dynamic classes have no on-disk image. Attribute only the dedicated C
     // IMP to the synthetic image; method tables and declarations remain real.
     if(address==longHeaderCategoryMethod)info->dli_fname="/fixture/LongHeaders";
+    if(address==preambleCategoryMethod)info->dli_fname="/fixture/PreambleNames";
     // Only symbol attribution is fixed here: all four IMPs and their metadata
     // come from the real category above. Do not depend on local-symbol export
     // choices of the Mac linker to exercise category recovery deterministically.
@@ -254,6 +256,33 @@ static NSUInteger PropertyCount(NSString *header,NSString *name) {
 static void HDInvalidReturn(id object,SEL selector){(void)object;(void)selector;}
 static void HDInvalidArgument(id object,SEL selector,void *value){(void)object;(void)selector;(void)value;}
 static void HDLongCategory(id object,SEL selector){(void)object;(void)selector;}
+static int HDPreambleValue(void *object,SEL selector){(void)object;(void)selector;return 1;}
+static void CheckPreambleClassNames(NSString *root){
+    NSArray<NSString *> *names=@[@"id",@"Class",@"SEL",@"IMP",@"BOOL",@"objc_objectptr_t",@"NSZone"];
+    for(NSString *name in names){
+        Class __unsafe_unretained cls=objc_lookUpClass(name.UTF8String);
+        if(!cls){
+            cls=objc_allocateClassPair(objc_lookUpClass("NSObject"),name.UTF8String,0);
+            Check(cls!=Nil,@"Allocate real metadata with a class name that conflicts with a generated preamble typedef");if(!cls)return;
+            Check(class_addMethod(cls,sel_registerName("hd_preambleValue"),(IMP)HDPreambleValue,"i@:"),@"Register category-attributable metadata on the conflicting class without messaging it");
+            objc_registerClassPair(cls);
+        }
+    }
+    Class __unsafe_unretained child=objc_allocateClassPair(objc_lookUpClass("BOOL"),"HDGeneratorPreambleChild",0);
+    Check(child!=Nil,@"Allocate a child whose real superclass name conflicts with BOOL");if(!child)return;
+    Check(class_addMethod(child,sel_registerName("hd_childPreambleValue"),(IMP)HDPreambleValue,"i@:"),@"Register ordinary child metadata beneath a conflicting superclass");objc_registerClassPair(child);
+    preambleCategoryMethod=(const void *)(IMP)HDPreambleValue;
+    preambleInventory=[names arrayByAddingObject:@"HDGeneratorPreambleChild"];
+    NSString *directory=[root stringByAppendingString:@"-PreambleNames"];NSError *error=nil;
+    NSDictionary *summary=HDGenerateHeaders(@"/fixture/PreambleNames",directory,&error);
+    Check(summary!=nil,error.localizedDescription?:@"Generate real preamble-conflicting metadata with declarable fallbacks");if(!summary)return;
+    NSArray *files=summary[@"files"],*skipped=summary[@"skippedSwiftOrInvalid"];
+    Check([summary[@"classes"] unsignedIntegerValue]==1 && files.count==2,@"Conflicting class and external-category headers are omitted while the child and shared types survive");
+    for(NSString *name in names)Check([skipped containsObject:name],@"The skipped-class manifest retains every conflicting runtime name");
+    NSString *header=[NSString stringWithContentsOfFile:[directory stringByAppendingPathComponent:@"HDGeneratorPreambleChild.h"] encoding:NSUTF8StringEncoding error:nil];
+    Check([header containsString:@"@interface HDGeneratorPreambleChild\n"] && [header containsString:@"- (int)hd_childPreambleValue;"] && [header containsString:@"// Superclass BOOL cannot be declared as a class in this header."],@"A conflicting superclass is documented instead of becoming an invalid inheritance clause");
+    Check([[summary[@"warnings"] componentsJoinedByString:@"\n"] containsString:@"conflicts with a generated preamble name"],@"Skipped preamble class names carry a concrete warning");
+}
 static void CheckLongHeaderNames(NSString *root) {
     NSString *stem=[@"HDGeneratorLongHeader" stringByPaddingToLength:280 withString:@"X" startingAtIndex:0];
     NSString *parent=[stem stringByAppendingString:@"Parent"],*peer=[stem stringByAppendingString:@"Peer"];
@@ -692,6 +721,7 @@ int main(int argc,const char *argv[]){
             Check([NSData dataWithContentsOfFile:[destination stringByAppendingPathComponent:@"HDGeneratorBase.h"]].length>0,@"Header write failure retains previously generated headers for inspection");
         }
         CheckLongHeaderNames(root);
+        CheckPreambleClassNames(root);
         Check(metadataInitializations==0 && metadataRetains==0,@"Repeated, loaded-image, external-category and failed exports never message the custom-RR target");
         fprintf(stderr,"Header generator: %s (%lu failures)\n",failures?"FAILED":"passed",(unsigned long)failures);
         return failures?1:0;

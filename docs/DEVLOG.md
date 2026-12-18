@@ -1,4 +1,9 @@
 # DEVLOG
+## 模块：生成公共头的类名前置声明冲突（2026-12-18 CST）
+- 从干净同步 `10c29fc` 接续，decoder原将id/Class/SEL/IMP/BOOL/objc_objectptr_t/NSZone视作普通对象类名，产生与objc/objc.h及自有NSZone typedef冲突的@class；动态runtime类、父类与外部category还有相同入口。只读核对Apple objc4-818.2 objc.h与LLVM llvmorg-19.1.7 SemaDeclObjC.cpp的ActOnForwardClassDeclaration，不同种已有声明会报err_redefinition_different_kind；未调用编译器验证。
+- 新增仅类位置的HDClassIdentifier，在原语言关键字规则上排除公共头中已知typedef/宏。命名对象回退id并保留合法协议限定、输出具体warning；冲突runtime类/category跳过，类清单保留原名/原因，父类省略继承并加注释。普通标识符/selector校验保持，不能将BOOL等typedef拼写在其他合法作用域一律禁用。
+- 原decoder fixture加入14个公共头拼写和真实生成头声明；原generator fixture分配七个真实冲突类/一个子类，仅inventory/dladdr归属使用原host seam，类/方法/父类元数据和实际生成文件沿production。检查manifest跳过清单、仅子类/共享头产出、父类注释及方法；新子类沿原独立clang -Werror gate。全量静态检查通过5 Python/4 shell/8 heredoc/4 plist、workflow6脚本/工具链/分支/3产物、81双语键/92引用、UIKit/字体、8 Markdown/链接、九类native接入、括号与diff，另核对四入口共用校验与Class全程unsafe/C API。未编译或运行原生/设备程序；对应CI/deb/包检查/原机复验待补，不重触发旧成功构建、不合main。
+
 ## 模块：worker 注入回复读取跨过期限（2026-12-18 CST）
 - `c69dbf6` 收尾回复超时修复已deploy key非force推送，工作树随后干净。继续核对发现HDRequestInjectedJob只在poll后检查100秒期限，随后进度文件读取和HDReadReply正文读取都能跨期并仍接受已排队成功；因此前一模块未覆盖注入等待的相同问题。
 - 在读取/处理进度快照后及完整回复返回后复查原绝对期限，超时保持HeaderDump/124与Injection response timed out；回复返回后取消仍优先实际信号码。原100秒/一秒stream边界与进度去重规则保持，没有重新授予预算。

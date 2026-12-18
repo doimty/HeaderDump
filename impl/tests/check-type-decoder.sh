@@ -49,7 +49,8 @@ env -u SDKROOT "$compiler" -isysroot "$sdk" -x objective-c-header -fobjc-arc -fb
   -fsyntax-only -Werror "$work/header-fixtures-FoundationString/NSString.h" \
   "$work/header-fixtures-FoundationProxy/NSProxy.h"
 env -u SDKROOT "$compiler" -isysroot "$sdk" -x objective-c-header -fobjc-arc -fblocks \
-  -fsyntax-only -Werror "$work/header-fixtures-LongHeaders/HDGeneratorLongHeaderChild.h"
+  -fsyntax-only -Werror "$work/header-fixtures-LongHeaders/HDGeneratorLongHeaderChild.h" \
+  "$work/header-fixtures-PreambleNames/HDGeneratorPreambleChild.h"
 # Extract the completion decision only; the fixture never launches FrontBoard.
 python3 - "$impl/cli/HDumpProcess.m" "$work/HDFrontBoardCompletion.inc" <<'FRONTBOARD_COMPLETION'
 from pathlib import Path

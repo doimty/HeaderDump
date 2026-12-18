@@ -28,6 +28,17 @@ BOOL HDDeclarationIdentifier(NSString *s) {
     });
     return ![reserved containsObject:s];
 }
+BOOL HDClassIdentifier(NSString *s) {
+    if(!HDDeclarationIdentifier(s))return NO;
+    static NSSet<NSString *> *runtimeNames;static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        // objc.h defines these types/macros before our @class declarations;
+        // structureHeader also declares NSZone. A dynamic runtime class with
+        // one of these names cannot be redeclared in that generated header.
+        runtimeNames=[NSSet setWithArray:@[@"id",@"Class",@"SEL",@"IMP",@"BOOL",@"objc_objectptr_t",@"NSZone",@"bool",@"true",@"false",@"YES",@"NO",@"nil",@"Nil"]];
+    });
+    return ![runtimeNames containsObject:s];
+}
 BOOL HDSelectorIdentifier(NSString *s) {
     if(!HDIdentifier(s))return NO;
     if(HDDeclarationIdentifier(s))return YES;
@@ -171,10 +182,10 @@ NSString *HDDemangle(NSString *name) {
                 }
             }
             NSString *adopt=protocols.count?[NSString stringWithFormat:@"<%@>",[protocols componentsJoinedByString:@", "]]:@"";
-            if(HDDeclarationIdentifier(cls)){[self.classes addObject:cls];t.base=[NSString stringWithFormat:@"%@%@ *",cls,adopt];}
+            if(HDClassIdentifier(cls)){[self.classes addObject:cls];t.base=[NSString stringWithFormat:@"%@%@ *",cls,adopt];}
             else {
                 t.base=[@"id" stringByAppendingString:adopt];
-                if(cls.length)[self warn:[NSString stringWithFormat:@"Object type name '%@' is not a declaration identifier; represented as id.",HDComment(cls)]];
+                if(cls.length)[self warn:[NSString stringWithFormat:@"Object type name '%@' cannot be declared as a class in the generated header; represented as id.",HDComment(cls)]];
             }
             break;
         }

@@ -166,6 +166,16 @@ int main(int argc,const char *argv[]) {
         HDType *keywordObject=[decoder decode:"@\"int<return><NSCopying>\""];
         HDCheck([[keywordObject declaration:@"keywordObject"] isEqualToString:@"id<NSCopying> keywordObject"],@"Keyword class/protocol names use a declarable object fallback and retain valid adoptions");
         HDCheck(![decoder.classes containsObject:@"int"] && ![decoder.protocols containsObject:@"return"] && [decoder.warnings componentsJoinedByString:@"\n"].length>0,@"Keyword names cannot enter generated forward declarations");
+        NSMutableString *preambleDeclarations=[NSMutableString string];NSUInteger preambleIndex=0;
+        for(NSString *name in @[@"id",@"Class",@"SEL",@"IMP",@"BOOL",@"objc_objectptr_t",@"NSZone",@"bool",@"true",@"false",@"YES",@"NO",@"nil",@"Nil"]){
+            NSString *encoding=[NSString stringWithFormat:@"@\"%@<NSCopying>\"",name];
+            HDType *type=[decoder decode:encoding.UTF8String];
+            HDCheck(!HDClassIdentifier(name) && ![decoder.classes containsObject:name] && [[type declaration:@"value"] isEqualToString:@"id<NSCopying> value"],@"A generated preamble type or macro cannot become a conflicting class forward declaration; valid protocol qualification survives");
+            [preambleDeclarations appendFormat:@"\nstruct HDPreambleObject%lu { %@; };\n",(unsigned long)preambleIndex++,[type declaration:@"value"]];
+        }
+        HDCheck(HDClassIdentifier(@"NSObject") && HDClassIdentifier(@"Protocol") && HDClassIdentifier(@"class") && !HDClassIdentifier(@"int"),@"Class validation retains ordinary runtime class names and the separate language-keyword rule");
+        for(NSString *name in @[@"id",@"Class",@"SEL",@"IMP",@"BOOL",@"NSZone"])
+            HDCheck(HDDeclarationIdentifier(name) && HDSelectorIdentifier(name),@"Class-only typedef conflicts do not reject property/ivar/selector identifiers in other namespaces");
         [decoder decode:"{int=\"return\"i}"];
         HDCheck([decoder.structureHeader containsString:@"struct HD_int {"] && [decoder.structureHeader containsString:@"int return_0;"],@"Prefixed aggregate tags and suffixed fields can retain source keyword labels");
         HDTypeDecoder *qualifiers=[HDTypeDecoder new];
@@ -259,6 +269,7 @@ int main(int argc,const char *argv[]) {
             [arrayProtocol appendString:@"@end\n"];
             NSMutableString *declarations=[NSMutableString stringWithFormat:@"\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n%@;\n",[pair declaration:@"pair"],[[decoder decode:"^[3i]"] declaration:@"arrayPointer"],[bitfieldPointer declaration:@"bitfieldPointer"],[pointerArray declaration:@"pointerArray"],[opaque declaration:@"opaqueValue"],[opaqueArray declaration:@"opaqueArray"],[opaquePointer declaration:@"opaquePointer"],[[decoder decode:"^?"] declaration:@"callback"],[[decoder decode:"^^?"] declaration:@"callbackPointer"],[[decoder decode:"[2^?]"] declaration:@"callbacks"]];
             [declarations appendString:arrayProtocol];
+            [declarations appendString:preambleDeclarations];
             [declarations appendFormat:@"\n%@;\n%@ HDDecoderObjectUnionRoundTrip(%@ value);\n",[objectUnion declaration:@"objectUnion"],objectUnion.abstractType,objectUnion.abstractType];
             [declarations appendFormat:@"\n%@;\n%@;\n",[opaqueAtomicPointer declaration:@"opaqueAtomicPointer"],[atomicOpaquePointer declaration:@"atomicOpaquePointer"]];
             [declarations appendFormat:@"\n%@;\n",[keywordObject declaration:@"keywordObject"]];

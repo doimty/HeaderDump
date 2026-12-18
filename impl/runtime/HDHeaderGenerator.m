@@ -202,7 +202,7 @@ static NSString *HDCategory(Method method,NSString *className) {
 // implementation image so categories extending classes in other images are exported.
 static NSString *HDExternalCategories(Class __unsafe_unretained cls,const char *imagePath,HDTypeDecoder *decoder) {
     NSString *name=HDString(class_getName(cls));
-    if(!HDDeclarationIdentifier(name) || [name hasPrefix:@"_Tt"] || [name hasPrefix:@"$s"])return nil;
+    if(!HDClassIdentifier(name) || [name hasPrefix:@"_Tt"] || [name hasPrefix:@"$s"])return nil;
     NSMutableDictionary<NSString *,NSMutableArray<NSString *> *> *groups=[NSMutableDictionary dictionary];
     for(unsigned meta=0;meta<2;meta++){
         unsigned count=0;Method *methods=class_copyMethodList(meta?object_getClass(cls):cls,&count);
@@ -325,9 +325,9 @@ static NSString *HDProtocolHeader(Protocol *p,HDTypeDecoder *decoder) {
 static NSString *HDClassHeader(Class __unsafe_unretained cls,HDTypeDecoder *decoder,NSMutableDictionary *protocols,NSSet *localClasses) {
     NSString *name=HDString(class_getName(cls));Class __unsafe_unretained superClass=class_getSuperclass(cls);NSString *superName=HDString(class_getName(superClass));
     NSMutableString *out=[NSMutableString string];
-    if(superClass && !HDDeclarationIdentifier(superName)){
-        [out appendFormat:@"// Superclass %@ has no representable Objective-C identifier.\n",HDComment(HDDemangle(superName)?:superName)];
-        [decoder warn:[NSString stringWithFormat:@"Superclass of %@ is not an Objective-C identifier; omitted the inheritance clause.",name]];
+    if(superClass && !HDClassIdentifier(superName)){
+        [out appendFormat:@"// Superclass %@ cannot be declared as a class in this header.\n",HDComment(HDDemangle(superName)?:superName)];
+        [decoder warn:[NSString stringWithFormat:@"Superclass of %@ cannot be represented in the generated header; omitted the inheritance clause.",name]];
         superClass=Nil;
     }
     if(superClass && [localClasses containsObject:superName])[out appendFormat:@"#import \"%@\"\n",HDHeaderFile(superName,@".h")];
@@ -441,9 +441,9 @@ static NSDictionary *HDGenerateHeadersBody(NSString *image,NSString *directory,H
     for(unsigned i=0;names && i<MIN(count,1000000u);i++){
         [decoder checkpoint];
         NSString *name=HDString(names[i]);
-        if(!HDDeclarationIdentifier(name)||[name hasPrefix:@"_Tt"]||[name hasPrefix:@"$s"]){
+        if(!HDClassIdentifier(name)||[name hasPrefix:@"_Tt"]||[name hasPrefix:@"$s"]){
             [skipped addObject:HDDemangle(name)?:name];
-            if(HDIdentifier(name) && !HDDeclarationIdentifier(name))[decoder warn:[NSString stringWithFormat:@"Class name '%@' is a language keyword; skipped.",name]];
+            if(HDIdentifier(name) && !HDClassIdentifier(name))[decoder warn:[NSString stringWithFormat:@"Class name '%@' is a language keyword or conflicts with a generated preamble name; skipped.",name]];
             continue;
         }
         Class __unsafe_unretained cls=objc_lookUpClass(names[i]);if(cls)classes[name]=[NSValue valueWithPointer:(__bridge const void *)cls];
