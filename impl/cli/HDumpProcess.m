@@ -95,6 +95,16 @@ static BOOL HDSocketTransfer(int fd,void *buffer,size_t size,BOOL writing,NSTime
     return YES;
 }
 static void HDKill(pid_t pid){kill(-pid,SIGKILL);kill(pid,SIGKILL);}
+static void HDReapChild(pid_t pid,int *status){
+    for(;;){
+        pid_t result=waitpid(pid,status,0);
+        if(result<0 && errno==EINTR)continue;
+        // A traced stop can be reported without WUNTRACED. SIGKILL has
+        // already been sent by the caller; keep waiting for actual termination.
+        if(result==pid && !WIFEXITED(*status) && !WIFSIGNALED(*status))continue;
+        return;
+    }
+}
 static int HDDrainDiagnostics(int fd,NSMutableData *diagnostics){
     // Continue draining after the retained prefix is full, without letting a noisy
     // child prevent the supervisor from checking its deadline or cancellation.
@@ -122,12 +132,12 @@ static int HDWait(pid_t pid,NSTimeInterval timeout,int diagnosticFD,NSMutableDat
             // A failed pipe cannot be drained and may strand a chatty helper.
             // Preserve its already captured prefix, but never accept success
             // or leave that process running until the ordinary deadline.
-            HDKill(pid);while(waitpid(pid,&status,0)<0 && errno==EINTR){}break;
+            HDKill(pid);HDReapChild(pid,&status);break;
         }
         pid_t rc=waitpid(pid,&status,WNOHANG);
-        if(rc==pid)break;
+        if(rc==pid && (WIFEXITED(status) || WIFSIGNALED(status)))break;
         if(rc<0&&errno!=EINTR){if(error)*error=HDError(71,@(strerror(errno)));return 71;}
-        if(hdSignal || HDClock()>=end){HDKill(pid);while(waitpid(pid,&status,0)<0&&errno==EINTR){}if(error)*error=HDError(hdSignal?128+hdSignal:124,hdSignal?@"Export interrupted.":@"Child timed out; its process group was killed.");return hdSignal?128+hdSignal:124;}
+        if(hdSignal || HDClock()>=end){HDKill(pid);HDReapChild(pid,&status);if(error)*error=HDError(hdSignal?128+hdSignal:124,hdSignal?@"Export interrupted.":@"Child timed out; its process group was killed.");return hdSignal?128+hdSignal:124;}
         struct timespec delay={.tv_sec=0,.tv_nsec=50000000};nanosleep(&delay,NULL);
     }
     if(!diagnosticError)diagnosticError=HDDrainDiagnostics(diagnosticFD,diagnostics);
@@ -182,7 +192,7 @@ static int HDSpawn(NSString *tool,NSArray<NSString *> *arguments,NSArray<NSStrin
     if(!rc && hdSignal)rc=ECANCELED;
     if(!rc)rc=posix_spawn(pid,tool.fileSystemRepresentation,&actions,&attr,argv,env);
     posix_spawn_file_actions_destroy(&actions);posix_spawnattr_destroy(&attr);
-    if(rc==202&&*pid>0){int status;while(waitpid(*pid,&status,0)<0&&errno==EINTR){}*pid=0;} // RootHide hook killed the child after jbdSpawnPatchChild failed
+    if(rc==202&&*pid>0){int status;HDReapChild(*pid,&status);*pid=0;} // RootHide hook killed the child after jbdSpawnPatchChild failed
     if(usePersona&&rc&&!hdSignal){fprintf(stderr,"hdump: persona spawn failed (rc=%d), retrying as root without persona\n",rc);continue;}
     break;
     }
@@ -191,7 +201,7 @@ static int HDSpawn(NSString *tool,NSArray<NSString *> *arguments,NSArray<NSStrin
         // new child is still suspended; do not run its initializers after cancel.
         if(hdSignal)rc=ECANCELED;
         else if(kill(*pid,SIGCONT)!=0)rc=errno;
-        if(rc){HDKill(*pid);int status;while(waitpid(*pid,&status,0)<0&&errno==EINTR){}*pid=0;}
+        if(rc){HDKill(*pid);int status;HDReapChild(*pid,&status);*pid=0;}
     }
 done:
     free(argv);free(env);
@@ -602,7 +612,7 @@ int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString 
     if(geteuid()==0){
         gid_t group=HD_MOBILE_GID;
         if(setgroups(1,&group)!=0){
-            kill(worker,SIGKILL);while(waitpid(worker,&status,0)<0 && errno==EINTR){}
+            kill(worker,SIGKILL);HDReapChild(worker,&status);
             close(channel);fprintf(stderr,"ERR Cannot restrict supervisor supplementary groups.\n");return 77;
         }
     }
@@ -614,7 +624,7 @@ int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString 
             if(now-interruptedAt>1)HDKill(worker);else kill(worker,SIGTERM);
         }
         pid_t done=waitpid(worker,&status,WNOHANG);
-        if(done==worker){
+        if(done==worker && (WIFEXITED(status) || WIFSIGNALED(status))){
             // Scheduling or waitpid itself can consume the remaining metadata
             // or finalization window. This PID is already reaped: reject the
             // late result without sending it another termination signal.
@@ -632,7 +642,7 @@ int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString 
             // Do not keep sending SIGTERM to a worker that may ignore it while
             // an unbounded app/ipsw plan has no overall deadline yet.
             pollError=errno?:EIO;HDKill(worker);
-            while(waitpid(worker,&status,0)<0 && errno==EINTR){}break;
+            HDReapChild(worker,&status);break;
         }
         if(!(p.revents&POLLIN)){
             if(p.revents&(POLLHUP|POLLERR|POLLNVAL)){channelOpen=NO;channelClosedAt=HDClock();}
@@ -646,7 +656,7 @@ int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString 
         HDJobRequest request={0};
         if(available<0 || !HDSocketTransfer(channel,&request,sizeof request,NO,1)){
             protocolFailed=YES;HDKill(worker);
-            while(waitpid(worker,&status,0)<0 && errno==EINTR){}break;
+            HDReapChild(worker,&status);break;
         }
         NSError *error=nil;HDReply reply={0};BOOL launchUnavailable=NO;
         uint32_t index=request.index;BOOL finalizationRequest=index==UINT32_MAX;
@@ -697,12 +707,12 @@ int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString 
         }
         if(!HDSocketTransfer(channel,&reply,sizeof reply,YES,1)){
             protocolFailed=YES;HDKill(worker);
-            while(waitpid(worker,&status,0)<0 && errno==EINTR){}break;
+            HDReapChild(worker,&status);break;
         }
     }}@catch(NSException *exception){
         // FrontBoard's own finally cleans injection state, but the output worker
         // still belongs to this supervisor and may be waiting for an IPC reply.
-        HDKill(worker);while(waitpid(worker,&status,0)<0 && errno==EINTR){}
+        HDKill(worker);HDReapChild(worker,&status);
         fprintf(stderr,"ERR Supervisor failed: %s\n",HDProtocolText(exception.reason?:@"Unexpected exception.").UTF8String);
         return 70;
     }@finally{close(channel);}

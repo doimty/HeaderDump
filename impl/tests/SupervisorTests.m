@@ -136,14 +136,33 @@ static pid_t supervisorDeadlinePID;
 static BOOL supervisorDeadlineReaped;
 static int supervisorDeadlineStatus;
 static NSUInteger supervisorDeadlineLateSignals;
+// Report an intermediate traced-stop status without tracing or consuming the
+// actual host child. Subsequent calls still reach the real waitpid and reap it.
+static unsigned stoppedWaitPhase;
+static pid_t stoppedWaitPID;
+static BOOL stoppedWaitReported,stoppedReapReported,stoppedWaitReaped;
+static int stoppedWaitStatus,stoppedWaitReadFD=-1;
+static NSUInteger stoppedWaitLateSignals;
 int HDTestKill(pid_t pid,int signal){
     if(pid==cancelledSpawnPID && signal==SIGCONT)cancelledSpawnResumes++;
     if(helperDeadlinePhase && helperDeadlineReaped && (pid==helperDeadlinePID || pid==-helperDeadlinePID))helperDeadlineLateSignals++;
     if(supervisorDeadlinePhase && supervisorDeadlineReaped && (pid==supervisorDeadlinePID || pid==-supervisorDeadlinePID))supervisorDeadlineLateSignals++;
+    if(stoppedWaitPhase && stoppedWaitReaped && (pid==stoppedWaitPID || pid==-stoppedWaitPID))stoppedWaitLateSignals++;
     return kill(pid,signal);
 }
 pid_t HDTestWaitPID(pid_t pid,int *status,int options){
+    if(stoppedWaitPhase && pid==stoppedWaitPID){
+        if(options==WNOHANG && !stoppedWaitReported){
+            stoppedWaitReported=YES;*status=(SIGSTOP<<8)|0x7f;
+            if(stoppedWaitPhase==2)atomic_store(&injectionClockOffset,101);
+            return pid;
+        }
+        if(options==0 && !stoppedReapReported && (stoppedWaitPhase==2 || stoppedWaitPhase==4)){
+            stoppedReapReported=YES;*status=(SIGSTOP<<8)|0x7f;return pid;
+        }
+    }
     pid_t result=waitpid(pid,status,options);
+    if(stoppedWaitPhase && pid==stoppedWaitPID && result==pid && (WIFEXITED(*status) || WIFSIGNALED(*status))){stoppedWaitReaped=YES;stoppedWaitStatus=*status;}
     if(helperDeadlinePhase && pid==helperDeadlinePID && result==pid){
         helperDeadlineReaped=YES;helperDeadlineStatus=*status;
         if(helperDeadlinePhase!=2)atomic_store(&injectionClockOffset,101);
@@ -164,6 +183,7 @@ int HDTestPosixSpawn(pid_t *pid,const char *path,const posix_spawn_file_actions_
     if(strcmp(path,cancelledSpawnPath)!=0){
         int result=posix_spawn(pid,path,actions,attributes,argv,environment);
         if(result==0 && helperDeadlinePhase)helperDeadlinePID=*pid;
+        if(result==0 && stoppedWaitPhase && stoppedWaitPhase<=2)stoppedWaitPID=*pid;
         return result;
     }
     cancelledSpawnCalls++;
@@ -228,6 +248,7 @@ static int diagnosticReadFault,diagnosticReadCalls,diagnosticReadDescriptor=-1;
 static pid_t diagnosticReadPID;
 static char diagnosticReadPrefix[128];static size_t diagnosticReadPrefixLength;
 ssize_t HDTestRead(int fd,void *bytes,size_t length){
+    if(stoppedWaitPhase && stoppedWaitPhase<=2 && length==4096)stoppedWaitReadFD=fd;
     if(helperDeadlinePhase && length==4096){
         helperDeadlineReadFD=fd;
         if(helperDeadlinePhase==2 && helperDeadlineReaped)atomic_store(&injectionClockOffset,101);
@@ -651,6 +672,48 @@ static void DiagnosticReadFailure(int fault){
     }else Check(code==0 && !error && diagnosticReadCalls>=2,@"Interrupted or temporarily unavailable diagnostics remain retryable and permit a real successful helper");
     errno=0;Check(diagnosticReadDescriptor>=0 && fcntl(diagnosticReadDescriptor,F_GETFD)<0 && errno==EBADF,@"Helper diagnostic channel is closed after success or read failure");
 }
+static void BeginStoppedWait(unsigned phase,pid_t pid){
+    stoppedWaitPhase=phase;stoppedWaitPID=pid;stoppedWaitReported=stoppedReapReported=stoppedWaitReaped=NO;
+    stoppedWaitStatus=0;stoppedWaitReadFD=-1;stoppedWaitLateSignals=0;atomic_store(&injectionClockOffset,0);
+}
+static void CheckStoppedWaitReaped(void){
+    int status=0;errno=0;pid_t result=stoppedWaitPID>0?waitpid(stoppedWaitPID,&status,WNOHANG):0;
+    Check(stoppedWaitPID>0 && result<0 && errno==ECHILD,@"The production wait has already reaped the real child after ignoring its intermediate status");
+    // A regression must not leave a live CI fixture behind.
+    if(stoppedWaitPID>0 && result==0){kill(-stoppedWaitPID,SIGKILL);kill(stoppedWaitPID,SIGKILL);while(waitpid(stoppedWaitPID,NULL,0)<0 && errno==EINTR){}}
+}
+static void HelperStoppedWait(BOOL timedOut){
+    BeginStoppedWait(timedOut?2:1,0);
+    NSError *error=nil;NSString *script=timedOut?@"while :; do :; done":@"exit 0";
+    int code=HDRunTool(@"/bin/sh",@[@"-c",script],@[@"PATH=/usr/bin:/bin"],5,&error);
+    stoppedWaitPhase=0;atomic_store(&injectionClockOffset,0);
+    Check(stoppedWaitReported && stoppedWaitReaped && (timedOut?WIFSIGNALED(stoppedWaitStatus):(WIFEXITED(stoppedWaitStatus) && WEXITSTATUS(stoppedWaitStatus)==0)),@"Helper completion requires the real terminal wait status after a simulated traced stop");
+    Check(timedOut?(code==124 && error.code==124 && stoppedReapReported):(code==0 && !error && !stoppedReapReported),@"An intermediate helper stop preserves normal success or timeout cleanup, including another stop during blocking reap");
+    Check(stoppedWaitLateSignals==0,@"Intermediate helper statuses never cause signals after real termination has been reaped");
+    errno=0;Check(stoppedWaitReadFD>=0 && fcntl(stoppedWaitReadFD,F_GETFD)<0 && errno==EBADF,@"Helper status handling still closes its diagnostic descriptor");
+    CheckStoppedWaitReaped();
+}
+static void SupervisorStoppedWait(BOOL monitorFailure){
+    int channel[2];if(socketpair(AF_UNIX,SOCK_STREAM,0,channel)!=0){Check(NO,@"Create stopped-status worker socket");return;}
+    fflush(NULL);pid_t child=fork();
+    if(child==0){
+        close(channel[0]);if(setpgid(0,0)!=0)_exit(93);
+        char ready=1;if(!Transfer(channel[1],&ready,1,YES))_exit(94);
+        if(monitorFailure)for(;;)pause();
+        int result=Transition(channel[1],NO);close(channel[1]);_exit(result);
+    }
+    close(channel[1]);if(child<0){close(channel[0]);Check(NO,@"Create the real host worker");return;}
+    char ready=0;Check(Transfer(channel[0],&ready,1,NO) && ready==1,@"The host worker has its own process group before production supervision");
+    BeginStoppedWait(monitorFailure?4:3,child);
+    pollDescriptor=monitorFailure?channel[0]:-1;pollFault=monitorFailure?ENOMEM:0;pollCalls=0;
+    int result=HDSupervise(child,channel[0],@[],@"",@"spawn",5);
+    stoppedWaitPhase=0;pollDescriptor=-1;pollFault=0;
+    Check(stoppedWaitReported && stoppedWaitReaped && (monitorFailure?WIFSIGNALED(stoppedWaitStatus):(WIFEXITED(stoppedWaitStatus) && WEXITSTATUS(stoppedWaitStatus)==0)),@"Supervisor completion requires the real worker's termination after a simulated traced stop");
+    Check(result==(monitorFailure?71:0) && stoppedReapReported==monitorFailure,@"An intermediate worker stop preserves real finalization or monitor-error cleanup through another stop during blocking reap");
+    Check(stoppedWaitLateSignals==0,@"Supervisor never signals a worker after real terminal reaping");
+    errno=0;Check(fcntl(channel[0],F_GETFD)<0 && errno==EBADF,@"Intermediate worker status handling still closes IPC");
+    CheckStoppedWaitReaped();
+}
 static void HelperCompletionDeadline(unsigned phase){
     helperDeadlinePhase=phase;helperDeadlinePID=0;helperDeadlineReaped=NO;helperDeadlineStatus=0;helperDeadlineReadFD=-1;helperDeadlineLateSignals=0;
     atomic_store(&injectionClockOffset,0);
@@ -741,6 +804,9 @@ int main(int argc,const char *argv[]){
             @[@"/fixture/Ordinary.app/Ordinary",@NO]
         ])ExtensionRefusalReply(entry[0],[entry[1] boolValue]);
         ExceptionCleanup();
+        Check(WIFSTOPPED((SIGSTOP<<8)|0x7f) && !WIFEXITED((SIGSTOP<<8)|0x7f) && !WIFSIGNALED((SIGSTOP<<8)|0x7f),@"The host status boundary represents a stop rather than process termination");
+        HelperStoppedWait(NO);HelperStoppedWait(YES);
+        SupervisorStoppedWait(NO);SupervisorStoppedWait(YES);
         DiagnosticReadFailure(EINTR);DiagnosticReadFailure(EAGAIN);DiagnosticReadFailure(EIO);
         HelperCompletionDeadline(1);HelperCompletionDeadline(2);
         SupervisorCompletionDeadline(1);SupervisorCompletionDeadline(2);SupervisorCompletionDeadline(3);

@@ -1,4 +1,10 @@
 # DEVLOG
+## 模块：helper/worker等待区分停止与实际退出（2026-12-18 CST）
+- 18e80ba已deploy key非force推送且工作树随后干净。继续审阅真实进程收尾，发现HDWait及HDSupervise的WNOHANG等待只要返回PID就break，未验证status；XNU xnu-8019.41.5 bsd/kern/kern_exit.c明确在P_LTRACED或WUNTRACED时对SSTOP返回PID/W_STOPCODE，被调试子进程停止不代表已reap。原清理等待也只检查返回值/EINTR，会因中间停止报告提前放弃活子进程。
+- 两条常规等待只以WIFEXITED/WIFSIGNALED认定终止，中间停止继续沿原单调期限/信号/poll或诊断循环，不自行SIGCONT；公共HDReapChild在主动kill后的阻塞收尾跳过中间状态、重试EINTR，真实终止或wait错误才返回。覆盖helper诊断失败/超时、挂起注入取消/rc202与supervisor权限/IPC/poll/异常清理，保留原退出码优先级和已reap身份不再signal，不声称个别内核wait有硬期限。
+- 原SupervisorTests已有forced-include waitpid/kill/spawn/read边界新增四组：真实host shell正常/超时，真实C/POSIX worker正常finalization/永久ENOMEM poll错误；仅选定waitpid先返回停止status而不消费真实child，错误路径阻塞reap再报告一次停止，其后均真实waitpid。检查实际终止、0/124/0/71、ECHILD、诊断fd或IPC关闭、无reap后信号；回归失败的host子进程另有清理，不调用ptrace、不启动iOS或metadata，无新编译入口。
+- 同范围全套静态suite和XNU条件/两常规guard/九处共用收割/四fixture与时钟复位专项核验通过，未编译或执行原生/Swift/UI/Go/设备。CLI说明与VALIDATION保留待CI/对应deb、两报告和原机复验，未重触发成功构建、不合main，goal active。
+
 ## 模块：runtime头文件大小写冲突保留声明（2026-12-18 CST）
 - VM恢复后核对feat/v0.1/27ccf48干净，deploy key fetch确认feature0/0，保留7e33d35/875e9ab与前序异步启动修复。重新通读SPEC/MATERIALS、当前生成器/decoder、supervisor与UIKit四页，未丢未提交内容。只读27ccf48公开checks/Actions均0、status pending且statuses空，不能确认为live Codemagic；没有重触发已成功构建，也没有切换或合并独立UI分支。
 - 明确缺口：ObjC类/协议名区分大小写，但原HDHeaderFile只映射超长名，Foo/FOO等合法runtime名称生成的路径在不区分大小写的APFS目的卷上互相覆盖，summary的精确字符串去重又无法发现。发布前现按lowercaseString分组，先预留所有原叶名（含Structs头），仅冲突项分配带完整SHA256的稳定别名，碰到已占用别名再加编号。复用原超长名称摘要helper且普通/原超长格式保留，别名最多248个ASCII字节，类/协议标识符不变。

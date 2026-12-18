@@ -248,6 +248,13 @@ the supervisor kills its process group and reports code 71 instead of waiting in
 An interrupted poll retries. Other poll errors terminate and reap the worker,
 close IPC and report code 71 with the system explanation; a worker that ignores
 SIGTERM cannot leave an export spinning without an active metadata deadline.
+Helper and output-worker waits accept only an exited or signalled wait status
+as termination. Darwin may report a traced stop even without WUNTRACED; that
+intermediate status keeps the original cancellation/deadline loop active rather
+than reporting completion while the child still exists. Blocking cleanup after
+SIGKILL also waits past intermediate statuses until termination or a wait error,
+including the RootHide rc=202 and cancelled-suspended-spawn paths. This does not
+add a hard bound to an individual kernel wait or resume a stopped target.
 Worker-side injection and finalization reply waits also retry EINTR. A permanent
 poll failure returns 71 with its system cause. Injection responses have a
 100-second deadline and finalization responses a two-second deadline; either
