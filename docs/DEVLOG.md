@@ -1,4 +1,9 @@
 # DEVLOG
+## 接续检查点（2026-12-18 CST，本批协议与删除修复）
+- 从换机后实际干净8b310c2恢复并fetch确认同步，未丢弃既有工作。逐模块deploy key非force推送31fda64（协议对象setter保留独立required/optional/类实例状态）和c7d85b4（后台删除路径登记与新导出互斥），模块记录见下；当前功能HEAD为c7d85b4，main仍9e51db2，未合并。
+- 两模块全量静态suite通过，最新82双语键/95字面量调用，其余5Python AST、4shell/postinst+wrapper、10Python heredoc、4plist/entitlements、workflow6脚本/指定工具链/两个分支/3产物、UIKit/字体、8Markdown/链接、十类Mac入口/真实HDInjection syntax gate、四份生产文本抽取逐字比对、38份ObjC/C括号与diff；setter额外比对固定Clang/objc4源码与真实fixture注册/声明范围，删除核对主队列顺序/双回调释放/九组路径表达式边界。上述均非Apple编译或原生/UI/设备执行，CI用例仍待运行。
+- 本批没有新的Codemagic完整build ID/终态、deb/SHA256、host-checks/package-check或discover9.59.1原机复验；未重触发既有成功构建，不把旧b0351e3的同步constructor日志当当前异步实现复验。下一份交付证据须覆盖c7d85b4及前序全部启动watchdog修复，并补协议头clang与删除并发交互。后继先核对远端，保留新证据/草稿，goal active；不合main，不依赖/tmp检查脚本跨换机保留。
+
 ## 模块：后台递归删除与新导出的路径互斥（2026-12-18 CST）
 - `31fda64`已deploy key非force推送。继续审查UIKit输出/清理发现canDelete只保护正在运行的export：确认删除后removeItem在后台执行，新导出仍可从其他Tab/详情/设置后的目录启动。若删除对象是输出根或其祖先，递归删除可吞掉刚创建的新导出；反方向的运行中导出保护不能覆盖此时序。
 - 在原ExportFiles内用独立UUID记录已确认删除的解析后路径，主队列登记后才派发后台删除；ExportJob在改running/output或启动CLI前检查新输出与所有删除路径的相等/祖先/后代关系。重叠导出或重复删除显示新增中英文本，兄弟路径不互锁；删除成功/失败两条main回调均在weak self检查前释放自己token，页面释放/切Tab不遗留锁，也不会解除其他并发删除。保留原导出期间拒删/异步移除/失败保留及刷新行为，不宣称覆盖外部工具的文件系统变化。
