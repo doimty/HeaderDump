@@ -117,8 +117,17 @@ static BOOL HDInjectedResults(NSDictionary *job,NSMutableArray *results,NSError 
     NSString *session=HDHostPath(job[@"session"]);
     NSError *terminal=HDRuntimeTerminalError(session,job[@"token"]);
     if(terminal){if(error)*error=terminal.code==124?(HDInjectedFailureDetails(job)?:terminal):terminal;return NO;}
-    id marker=HDReadJSONWithLimit([session stringByAppendingPathComponent:@"done.json"],1024u*1024u,error);
-    if(!marker)return NO;
+    NSString *markerPath=[session stringByAppendingPathComponent:@"done.json"];
+    NSError *markerError=nil;
+    id marker=HDReadJSONWithLimit(markerPath,1024u*1024u,&markerError);
+    if(!marker){
+        // A FrontBoard-launched app that exits or crashes during launch leaves no
+        // completion record. Name that case instead of surfacing a bare ENOENT.
+        if(access(markerPath.fileSystemRepresentation,F_OK)!=0 && errno==ENOENT)
+            markerError=HDError(70,[NSString stringWithFormat:@"%@ exited without a runtime completion record; the injected dump did not run or the app crashed during launch. Check the device crash log or use --mode ipsw --decrypt.",job[@"executable"].lastPathComponent]);
+        if(error)*error=markerError;
+        return NO;
+    }
     id summary=HDReadJSONWithLimit([session stringByAppendingPathComponent:@"summary.json"],HD_JSON_SUMMARY_LIMIT,error);
     if(!summary)return NO;
     if(![marker isKindOfClass:NSDictionary.class] || ![summary isKindOfClass:NSDictionary.class] || ![marker[@"token"] isEqual:job[@"token"]] || ![summary[@"token"] isEqual:job[@"token"]]){

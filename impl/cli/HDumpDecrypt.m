@@ -14,8 +14,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/ptrace.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/sysctl.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 // libproc is exported by libSystem but is absent from some iOS SDK header sets.
@@ -29,10 +32,30 @@ extern int proc_pidpath(int,void *,uint32_t);
 #endif
 
 extern int mremap_encrypted(void *,size_t,uint32_t,uint32_t,uint32_t) __attribute__((weak_import));
+extern int csops(pid_t,unsigned int,void *,size_t);
+#define HD_CS_OPS_STATUS 0
+#define HD_CS_DEBUGGED 0x10000000
 
 static BOOL HDDecryptCancelled(void) {
     if(!HDInterrupted())return NO;
     errno=ECANCELED;return YES;
+}
+
+// The staged copy of an App Store binary is not a trusted main executable, so
+// AMFI refuses an executable mmap with EPERM. A process carrying CS_DEBUGGED
+// may map invalid pages; the dumpdecrypted/FLEXdecrypt trick is a forked child
+// that declares itself traced (PT_TRACE_ME), which marks this process as its
+// debugger.
+static BOOL HDDecryptAllowExecutablePages(void) {
+    uint32_t flags=0;
+    if(csops(getpid(),HD_CS_OPS_STATUS,&flags,sizeof(flags))==0 && (flags&HD_CS_DEBUGGED))return YES;
+    pid_t child=fork();
+    if(child<0)return NO;
+    if(child==0){syscall(SYS_ptrace,PT_TRACE_ME,0,0,0);_exit(0);}
+    int status=0;
+    while(waitpid(child,&status,0)<0 && errno==EINTR){}
+    flags=0;
+    return csops(getpid(),HD_CS_OPS_STATUS,&flags,sizeof(flags))==0 && (flags&HD_CS_DEBUGGED);
 }
 
 int HDArm64SliceRank(uint32_t subtype) {
@@ -223,10 +246,20 @@ BOOL HDDecryptMachO(NSString *src,NSString *dst,NSError **error) {
             mapLength=(size_t)((length+page-1)/page*page);
             if(HDDecryptCancelled())goto finish;
             // Mapping the installed MH_EXECUTE vnode here can panic PMAP_CS on RootHide/PPL.
+            // The staged copy is not a trusted executable, so AMFI refuses PROT_EXEC with
+            // EPERM until this process carries CS_DEBUGGED. vm_map_apple_protected (called
+            // by mremap_encrypted) also requires VM_PROT_EXECUTE on the mapping, so a
+            // read-only fallback cannot work.
             mapping=mmap(NULL,mapLength,PROT_READ|PROT_EXEC,MAP_PRIVATE,stagedInput,(off_t)aligned);
+            if(mapping==MAP_FAILED && errno==EPERM && HDDecryptAllowExecutablePages())
+                mapping=mmap(NULL,mapLength,PROT_READ|PROT_EXEC,MAP_PRIVATE,stagedInput,(off_t)aligned);
             if(mapping==MAP_FAILED){failure=[NSString stringWithFormat:@"Cannot map encrypted pages: %s",strerror(errno)];goto finish;}
             if(HDDecryptCancelled())goto finish;
-            int rc=mremap_encrypted?mremap_encrypted(mapping,mapLength,encryption.cryptid,(uint32_t)header.cputype,(uint32_t)header.cpusubtype):(int)syscall(489,mapping,mapLength,encryption.cryptid,(uint32_t)header.cputype,(uint32_t)header.cpusubtype);
+            int rc=0;
+            for(int attempt=0;;attempt++){
+                rc=mremap_encrypted?mremap_encrypted(mapping,mapLength,encryption.cryptid,(uint32_t)header.cputype,(uint32_t)header.cpusubtype):(int)syscall(489,mapping,mapLength,encryption.cryptid,(uint32_t)header.cputype,(uint32_t)header.cpusubtype);
+                if(!rc || errno!=EPERM || attempt || !HDDecryptAllowExecutablePages())break;
+            }
             if(rc!=0){failure=[NSString stringWithFormat:@"mremap_encrypted failed (rc=%d, cryptid=%u): %s",rc,encryption.cryptid,strerror(errno)];goto finish;}
         }
         if(HDDecryptCancelled())goto finish;
