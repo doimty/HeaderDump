@@ -42,7 +42,17 @@ a PMAP_CS duplicate-platform-main-binary kernel panic on iOS 15.1.1 with Dopamin
 RootHide/PPL; the task-based replacement still requires device validation.
 
 `--launcher auto|spawn|fbs` defaults to auto; a failed direct spawn falls back to
-FrontBoard for application executables. The supervisor writes a root-owned 0644 request under jbroot's
+FrontBoard for application executables. Runtime FrontBoard launches request
+`ActivateSuspended` to run the target in the background without unlocking the
+device. Only a rejected background launch retries the old foreground options,
+within the same submission deadline; debug environment injection is preserved.
+As soon as its PID is known, the root supervisor holds a RunningBoard
+`com.apple.common` / `FinishTaskUnbounded` assertion for the job, including the
+`HD_METADATA_BUDGET_SECONDS` metadata window. A legacy `BKSProcessAssertion` with
+flags `1|2|4` and reason `10` is the fallback. Success, failure, timeout and
+cancellation invalidate the assertion. If both APIs fail, one `WARN` line goes
+to the status stream and the background export continues.
+The supervisor writes a root-owned 0644 request under jbroot's
 `/usr/lib/hdump/requests/<bundleID>.json` (directory 0755),
 copies the runtime to `/Library/MobileSubstrate/DynamicLibraries/zzzHeaderDumpRuntime.dylib`
 and writes a bundle-only XML filter beside it (both 0644). The runtime uses

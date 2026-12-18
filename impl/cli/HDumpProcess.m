@@ -6,6 +6,7 @@
 #import "HDumpProcess.h"
 #import "HDumpFiles.h"
 #import "HDumpLaunch.h"
+#import "HDumpAssertion.h"
 #import "HDumpDeadlines.h"
 #import <CoreFoundation/CoreFoundation.h>
 #include <fcntl.h>
@@ -452,7 +453,7 @@ static int HDFrontBoardWaitStep(pid_t *pid,BOOL marker,double deadline,double *s
 }
 static BOOL HDRunFrontBoardJob(NSString *bundleID,NSDictionary *job,NSString *runtime,NSString *json,NSError **error){
     int lock=HDLockFrontBoard(error);if(lock<0)return NO;
-    pid_t pid=0;BOOL ok=NO;
+    pid_t pid=0;BOOL ok=NO;id assertion=nil;
     @try{
         if(!HDCleanupFrontBoardJob(error))return NO;
         if(hdSignal){if(error)*error=HDError(128+hdSignal,@"Export interrupted.");return NO;}
@@ -462,6 +463,7 @@ static BOOL HDRunFrontBoardJob(NSString *bundleID,NSDictionary *job,NSString *ru
         // but FrontBoard debug environments can still carry DYLD_INSERT_LIBRARIES.
         NSString *injected=[HDTweaksDirectory stringByAppendingPathComponent:[HDTweakName stringByAppendingString:@".dylib"]];
         if(!HDLaunchAppViaFBS(bundleID,@{@"DYLD_INSERT_LIBRARIES":injected},&pid,error))return NO;
+        assertion=HDCreateProcessAssertion(pid);
         NSString *container=nil,*base=nil;double end=HDClock()+HD_RUNTIME_EXPORT_WAIT_BUDGET_SECONDS,exitedAt=0;BOOL finished=NO;
         for(;;){
             if(hdSignal)break;
@@ -489,6 +491,7 @@ static BOOL HDRunFrontBoardJob(NSString *bundleID,NSDictionary *job,NSString *ru
         ok=YES;
     }@finally{
         if(pid>0)kill(pid,SIGKILL);
+        HDInvalidateProcessAssertion(assertion);
         NSError *cleanupError=nil;
         if(!HDCleanupFrontBoardJob(&cleanupError)){if(error && !*error)*error=cleanupError;ok=NO;}
         // Keep the lock inode: unlinking it would let another caller lock a different file.
@@ -664,7 +667,11 @@ int HDSupervise(pid_t worker,int channel,NSArray<NSDictionary *> *jobs,NSString 
                 pid_t pid=0;BOOL frontboard=[launcher isEqualToString:@"fbs"];int spawnCode=0;
                 if(!frontboard){
                     spawnCode=HDSpawn(HDHostPath(job[@"executable"]),@[],env,YES,-1,&pid,&error);
-                    if(!spawnCode)HDWait(pid,HD_RUNTIME_EXPORT_WAIT_BUDGET_SECONDS,-1,nil,&error);
+                    if(!spawnCode){
+                        id assertion=HDCreateProcessAssertion(pid);
+                        @try{HDWait(pid,HD_RUNTIME_EXPORT_WAIT_BUDGET_SECONDS,-1,nil,&error);}
+                        @finally{HDInvalidateProcessAssertion(assertion);}
+                    }
                     else launchUnavailable=spawnCode==202 || spawnCode==EPERM || spawnCode==EACCES || spawnCode==ENOEXEC || spawnCode==ENOTSUP;
                 }
                 if((frontboard || spawnCode) && !hdSignal && ![launcher isEqualToString:@"spawn"]){

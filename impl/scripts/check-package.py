@@ -109,7 +109,9 @@ def main() -> None:
                         require(entitlements.get(key) is True, f"{name}/{arch} missing {key}")
                 if name == "cli":
                     for key in ("com.apple.frontboard.launchapplications", "com.apple.frontboard.debugapplications",
-                                "com.apple.springboard.launchapplications", "com.apple.backboardd.launchapplications"):
+                                "com.apple.springboard.launchapplications", "com.apple.backboardd.launchapplications",
+                                "com.apple.runningboard.assertions.frontboard", "com.apple.runningboard.process-state",
+                                "com.apple.multitasking.unlimitedassertions", "com.apple.backboard.client"):
                         require(entitlements.get(key) is True, f"{name}/{arch} missing {key}")
                 slices[arch] = {"entitlements": entitlements, "minimumIOS": minimum[1],
                                 "linkedLibraries": links.splitlines()[1:]}

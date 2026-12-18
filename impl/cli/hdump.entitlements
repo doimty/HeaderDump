@@ -13,6 +13,10 @@
   <key>com.apple.frontboard.debugapplications</key><true/>
   <key>com.apple.springboard.launchapplications</key><true/>
   <key>com.apple.backboardd.launchapplications</key><true/>
+  <key>com.apple.runningboard.assertions.frontboard</key><true/>
+  <key>com.apple.runningboard.process-state</key><true/>
+  <key>com.apple.multitasking.unlimitedassertions</key><true/>
+  <key>com.apple.backboard.client</key><true/>
   <key>com.apple.private.skip-library-validation</key><true/>
   <key>com.apple.private.security.storage.AppBundles</key><true/>
   <key>com.apple.private.security.storage.AppDataContainers</key><true/>

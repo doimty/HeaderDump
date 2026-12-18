@@ -63,7 +63,7 @@ FRONTBOARD_COMPLETION
 env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
   -include "$impl/tests/host/SupervisorOverrides.h" \
   -I"$impl/tests/host" -I"$impl/cli" -I"$impl/runtime" -I"$work" "$impl/tests/SupervisorTests.m" \
-  "$impl/cli/HDumpProcess.m" "$impl/cli/HDumpFiles.m" -framework Foundation -lz -o "$work/check-supervisor"
+  "$impl/cli/HDumpProcess.m" "$impl/cli/HDumpAssertion.m" "$impl/cli/HDumpFiles.m" -framework Foundation -lz -o "$work/check-supervisor"
 "$work/check-supervisor"
 for scenario in byte eof eintr eagain reset; do
   "$work/check-supervisor" "--cancel-$scenario"
@@ -75,7 +75,7 @@ done
 "$work/check-supervisor" --supervisor-completion-cancel
 env -u SDKROOT "$compiler" -isysroot "$sdk" -fobjc-arc -fblocks -Wall -Wextra \
   -include "$impl/tests/host/FrontBoardOverrides.h" \
-  -I"$impl/cli" -I"$impl/runtime" "$impl/tests/FrontBoardLaunchTests.m" "$impl/cli/HDumpLaunch.m" \
+  -I"$impl/cli" -I"$impl/runtime" "$impl/tests/FrontBoardLaunchTests.m" "$impl/cli/HDumpLaunch.m" "$impl/cli/HDumpAssertion.m" \
   -framework Foundation -o "$work/check-frontboard"
 "$work/check-frontboard"
 # The scheduler fixture does not link the real dyld constructor. Type-check that

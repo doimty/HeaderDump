@@ -32,6 +32,8 @@ dpkg -i /path/to/com.doimty.headerdump_0.1.0_iphoneos-arm64e.deb
 
 运行时模式生成类、父类、协议、ivar、属性、类/实例方法及 `<image>-Structs.h`。Swift-only 类跳过并记录；category 名称仅在实现符号可恢复时保留，否则使用恢复分组。runtime 本身不提供 block/函数完整签名或已经剥离的 category 信息，头文件中会保留注释/警告。Apple libobjc 的公开 API 不返回协议 optional 属性表；可取得的 getter/setter 会作为 `@optional` 方法保留，无法据此还原属性的全部修饰符。私有父类或外部 category 的声明仍需相应依赖头文件。
 
+运行时通过 FrontBoard 在后台启动目标应用，不请求解锁设备；仅当后台启动请求被拒绝时回退到原前台启动。root supervisor 在取得 PID 后持有 RunningBoard 保活断言（旧系统回退 BKSProcessAssertion），覆盖 `HD_METADATA_BUDGET_SECONDS` 的元数据导出预算，并在成功、失败、超时或取消时释放；无法取得断言时输出一行 `WARN` 并继续后台导出。
+
 应用注入入口只登记任务，等应用启动完成通知返回主队列、最外层主 run loop 首次空闲后，才在独立后台队列读取已加载映像；启动回调中的嵌套循环不会提前放行，扩展只需等待同一空闲边界。生成器用不持有对象的类指针，避免读取元数据时触发目标 `+initialize`，每 32 个元数据单元检查分片、累计约 5ms 后让出后台线程。尚未加载的框架会明确报错，建议选择已经加载的单一映像或使用 ipsw。导出过程会实际启动并在结束时终止目标应用，请先保存应用内工作。此调整针对小红书 discover 9.59.1 在 iOS15.1.1 上的启动 watchdog 崩溃；对应新 deb 与设备复验仍待完成。
 
 category 属性被 runtime 合并进主类时，其已有 getter 声明与属性一起保留在主接口，category 来源写入注释。返回 `Class` 的实例 `init…` 方法需要 ARC method family 回退；导出声明附带 `objc_method_family(none)`、原因注释和警告。这类属性只有 `@dynamic` 元数据、没有 getter 方法条目时，会依据属性补出必要的 getter 声明。协议仅有属性、缺少 getter 方法描述时也作同样回退，并保留 required/optional 范围；原始 method family 属性无法从 runtime 恢复。

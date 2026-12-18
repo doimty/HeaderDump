@@ -72,7 +72,7 @@ build_native() { # output name, executable|dylib, sources...
 
 # The CLI needs the in-process generator, but never the injection constructor.
 build_native hdump executable \
-  cli/main.m cli/HDumpDecrypt.m cli/HDumpFiles.m cli/HDumpLaunch.m \
+  cli/main.m cli/HDumpAssertion.m cli/HDumpDecrypt.m cli/HDumpFiles.m cli/HDumpLaunch.m \
   cli/HDumpModel.m cli/HDumpProcess.m cli/HDumpStatic.m \
   runtime/HDumpRuntime.m runtime/HDHeaderGenerator.m runtime/HDTypeDecoder.m
 # The injected dylib only shares path/output helpers with the CLI.

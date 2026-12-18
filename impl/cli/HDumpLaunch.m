@@ -70,10 +70,11 @@ static BOOL HDLaunchAppViaFBSInternal(NSString *bundleID,NSDictionary<NSString *
         if(HDInterrupted()){if(error)*error=HDError(HDInterruptionStatus(),@"Export interrupted while waiting for the previous application process.");return NO;}
         if(kill(old,0)==0 || errno!=ESRCH){if(error)*error=HDError(71,@"The previous application process did not exit; refusing to reuse it.");return NO;}
     }
-    NSMutableDictionary *options=[@{
-        HDFBSKey(lib,"FBSOpenApplicationOptionKeyUnlockDevice",@"__UnlockDevice"):@YES,
-    } mutableCopy];
-    if(activateSuspended)options[HDFBSKey(lib,"FBSOpenApplicationOptionKeyActivateSuspended",@"__ActivateSuspended")]=@YES;
+    NSMutableDictionary *options=[NSMutableDictionary dictionary];
+    NSString *suspendedKey=HDFBSKey(lib,"FBSOpenApplicationOptionKeyActivateSuspended",@"__ActivateSuspended");
+    NSString *unlockKey=HDFBSKey(lib,"FBSOpenApplicationOptionKeyUnlockDevice",@"__UnlockDevice");
+    if(activateSuspended)options[suspendedKey]=@YES;
+    if(!activateSuspended || requirePID)options[unlockKey]=@YES;
     if(environment.count)options[HDFBSKey(lib,"FBSOpenApplicationOptionKeyDebuggingOptions",@"__DebugOptions")]=@{
         HDFBSKey(lib,"FBSDebugOptionKeyEnvironment",@"__Environment"):environment,
         HDFBSKey(lib,"FBSDebugOptionKeyArguments",@"__Arguments"):@[],
@@ -96,6 +97,8 @@ static BOOL HDLaunchAppViaFBSInternal(NSString *bundleID,NSDictionary<NSString *
         if(HDInterrupted()){if(error)*error=HDError(HDInterruptionStatus(),@"Export interrupted before submitting the FrontBoard launch request.");return NO;}
         if(client==MACH_PORT_NULL && !noPortAPI){if(error)*error=HDError(71,@"Cannot create a FrontBoard launch client port.");return NO;}
         double deadline=HDFBSClock()+submissionBudget;
+        for(;;){
+        if(HDInterrupted() || HDFBSClock()>=deadline){if(error)*error=HDError(HDInterrupted()?HDInterruptionStatus():124,HDInterrupted()?@"Export interrupted during FrontBoard launch.":@"FrontBoard did not answer the launch request.");return NO;}
         submitted=YES;
         if(client!=MACH_PORT_NULL)((void(*)(id,SEL,id,id,mach_port_t,id))objc_msgSend)(service,open,bundleID,options,client,result);
         else ((void(*)(id,SEL,id,id,id))objc_msgSend)(service,openNoPort,bundleID,options,result);
@@ -109,7 +112,12 @@ static BOOL HDLaunchAppViaFBSInternal(NSString *bundleID,NSDictionary<NSString *
         if(!answered || HDInterrupted() || HDFBSClock()>=deadline){
             if(error)*error=HDError(HDInterrupted()?HDInterruptionStatus():124,HDInterrupted()?@"Export interrupted during FrontBoard launch.":@"FrontBoard did not answer the launch request.");return NO;
         }
-        if(replyError){if(error)*error=HDError(71,[NSString stringWithFormat:@"FrontBoard launch failed: %@",replyError.localizedDescription?:replyError.description]);return NO;}
+        if(replyError){
+            if(activateSuspended && !requirePID){activateSuspended=NO;[options removeObjectForKey:suspendedKey];options[unlockKey]=@YES;continue;}
+            if(error)*error=HDError(71,[NSString stringWithFormat:@"FrontBoard launch failed: %@",replyError.localizedDescription?:replyError.description]);return NO;
+        }
+        break;
+        }
         // Runtime injection may exit before lookup; FairPlay requires a live
         // suspended process and therefore treats a missing PID as a failure.
         double pidDeadline=HDFBSClock()+pidBudget;
@@ -129,7 +137,7 @@ static BOOL HDLaunchAppViaFBSInternal(NSString *bundleID,NSDictionary<NSString *
 }
 
 BOOL HDLaunchAppViaFBS(NSString *bundleID,NSDictionary<NSString *,NSString *> *environment,pid_t *pid,NSError **error) {
-    return HDLaunchAppViaFBSInternal(bundleID,environment,NO,HD_FRONTBOARD_SUBMISSION_BUDGET_SECONDS,2.0,NO,pid,error);
+    return HDLaunchAppViaFBSInternal(bundleID,environment,YES,HD_FRONTBOARD_SUBMISSION_BUDGET_SECONDS,2.0,NO,pid,error);
 }
 
 BOOL HDLaunchApplicationSuspended(NSString *bundleID,pid_t *pid,NSError **error) {

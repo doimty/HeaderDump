@@ -1,4 +1,5 @@
 # DEVLOG
+- 运行时 FrontBoard 改为后台启动，由 root supervisor 持有 RunningBoard 保活断言（旧 API 回退 BKSProcessAssertion）直到任务成功、失败、超时或取消；补齐 entitlements、打包/host 编译列表及说明，按要求未运行构建。
 - 续接元数据期限统一：CLI改用共享期限常量覆盖300秒metadata、335秒runtime导出、355秒注入回复及300秒收尾；progress.json更新持续透传，等待不按静默超时处理。同步host夹具与CLI/SPEC说明；按要求未运行构建或Native regressions。
 - `--decrypt` 改为挂起目标进程并通过task memory读取解密范围，删除旧权限fixture与编译步骤，同步README/IPSW/CLI说明；只做静态复核，未运行构建。
 ## 模块：静态共享缓存候选跳过目录与特殊文件（2026-12-18 CST）
