@@ -12,6 +12,9 @@ supervising agent 触发；将构建日志和产物信息写入本文件及 DEVL
 最新功能提交为`59fe8c4`；本轮新增`cb2bf51`（FrontBoard完成观察后60秒期限与旧PID收尾）、
 `59fe8c4`（Clang所有权/Darwin空值宏名过滤）。两模块分别增加10类等待边界及扩展原decoder/
 generator动态元数据与clang入口，均只完成静态检查；后续验收构建也须覆盖这些提交。
+续接新增协议对象setter的独立requirement修复：required属性与optional setter不再因跨段去重
+丢失方法约束，参数从已接受属性恢复并诊断。默认/自定义×类/实例四组真实元数据与重复/反向
+作用域检查沿原generator/协议头clang入口，仅静态核验，待对应CI和设备证据。
 已接入远端`b16e4d3`的设备反馈，构建同时需覆盖
 `8f10b38`（缺完成记录诊断）、`5552357`（解密权限SDK/取消/收尾）、`cbf171f`（supervisor收割后期限）及
 此前`306177d`（暂存时钟确认及最终终态争用）、
@@ -62,6 +65,7 @@ PROT_EXEC映射EPERM；`b16e4d3`的CS_DEBUGGED获取/重试同样未经新构建
 | Clang ownership/Darwin nullability宏名 | 同一HDDeclarationIdentifier再排除7个已核对的编译器宏；沿原decoder和generator真实动态元数据/原clang gates | __strong/__weak/__autoreleasing/__unsafe_unretained与__nonnull/__nullable/__null_unspecified不能成为类/协议/成员/selector名，前置声明和协议限定不含冲突，宏accessor回默认；HD___strong与__weak_0等安全改名仍保留，普通ownership类型输出不受影响 | LLVM llvmorg-19.1.7 InitPreprocessor.cpp宏定义及原fixture增量静态核验，未编译执行，待CI/设备 |
 | readonly 与 setter 冲突元数据 | 原 Mac generator fixture 动态注册 R/S 两种顺序，包含 @dynamic | 生成头 clang 检查通过；只读属性的冲突 setter 留在注释和具体 warning，属性选项中不保留冲突且 @dynamic 注释不丢失 | 用例已写，待 CI |
 | 对象属性 setter 的有效声明 | HDProperty 只从实际输出属性记录 setter，原 Mac generator fixture 动态 class/protocol 元数据与独立协议 clang gate | 命名对象属性不再与 erased id setter 冲突；非法名称/dealloc 注释/readonly/重复属性不隐藏真实方法，首个合法 S 与默认 S 回退一致，被忽略 S 的独立方法保留，类/实例与 requirement 分区保持 | 源码/用例已补，仅静态检查，待 CI |
+| 协议对象setter与属性的requirement不同 | HDProperty保存typed setter；HDProtocolHeader按requirement/类实例分区，沿原setter协议真实动态元数据和独立clang gate | required对象属性/optional setter保留一个显式optional方法，默认/自定义与类/实例四组参数为NSString *；重复只留首项，反向作用域同名id方法独立，省略/readonly/同段行为保持，warning携带协议/selector/原因 | 固定Clang/objc4源码与生产/fixture接线静态核验，未编译执行，待CI/设备 |
 | 异常 dealloc 返回值与属性隐式 getter | 原 Mac generator fixture 动态协议、生成头 clang 入口 | 精确无参数实例 dealloc 的非 void 结果留在原签名注释和具体 warning；默认/自定义 dealloc 实例属性也保留属性及 dynamic 注释，不能隐式发布非法 getter；正常 void、类方法/类属性、__dealloc 和 dealloc: 继续声明，头文件 ARC 检查通过 | 用例已写，待 CI |
 | 对象数组方法参数 ownership | 原 Mac decoder fixture、generator 真实对象数组方法及既有生成头 clang 入口 | 直接/嵌套/Class/命名对象数组参数保留 bounds，带 ownership 注释回退和独立 warning，ARC 声明检查通过；非对象参数和普通对象 ivar 数组不引入无关限定 | 用例已写，待 CI |
 | union 对象成员 ownership | 原 decoder fixture 的 id/命名对象/block/数组/嵌套值/pointer-only 边界及 C round-trip 原型，generator 真实 unsafe union ivar/按值方法，沿原 clang gates | union 按值成员用带原因注释的 unsafe fallback，布局/方法类型保留；Class/指针引用不引入多余限定，重复快照幂等，具体 warning 可见，ARC 声明检查通过 | 用例已写，待 CI/设备 |

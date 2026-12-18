@@ -1,4 +1,9 @@
 # DEVLOG
+## 模块：协议对象setter的独立required/optional状态（2026-12-18 CST）
+- 换机续接先核对feat/v0.1/8b310c2干净，deploy key fetch后与远端一致，main仍9e51db2；未重触发构建。继续审阅生成器确认propertySetters原为跨requirement共享集合：required对象属性拥有optional setter方法时，该方法被直接省略，Clang随后按属性合成required setter，改变元数据约束。只读核对LLVM llvmorg-19.1.7 SemaObjCProperty.cpp的ProcessPropertyDecl：已有setter优先；缺失setter的Required/Optional从property取得。Apple objc4-818.2不支持optional属性描述符，新增用例使用真实可注册的required属性/optional方法，不伪造可选属性。
+- 已接受属性的setter改为保存带属性对象类型的声明，协议按requirement与类/实例两维保留。相同requirement继续由属性隐式声明；不同requirement输出一条带说明的显式setter，沿原方法所在段和required优先去重，warning记录协议/selector/原因。命名对象参数不再退回擦除的id；被省略/readonly/重复属性不产生setter，类头原有属性抑制行为保持。
+- 原HeaderGeneratorTests的setter协议扩展默认/自定义×类/实例四组真实元数据，每组含重复optional方法及反向作用域同名方法；断言属性一次、带NSString参数的optional方法一次、反向id方法仍在及具体warning，并检查注册后的required属性/optional-only方法事实。沿原独立HDGeneratorSetterProperties-Protocol.h clang gate，无新增编译入口。本机重建并通过全量静态suite：5Python/4shell+wrapper/10heredoc/4plist、workflow6脚本/工具链/两分支/3产物、81双语键/92lookup、UIKit/字体、8Markdown/链接、十类Mac入口/注入syntax gate、四份生产抽取逐字比对、38份ObjC/C括号与diff；另核对setter分区/顺序、注册时点及固定Clang源码。未编译执行原生/UI/设备程序，待对应host-checks/deb/package-check与原机启动复验，不合main，goal active。
+
 ## 接续检查点补充（2026-12-18 CST，feat/v0.1）
 - 从同步484331f继续，逐模块deploy key非force推送cb2bf51（FrontBoard完成观察后复查60秒期限/退出旧PID清零）与59fe8c4（Clang ownership/Darwin nullability七宏名过滤）。两模块细节及未运行回归见下；README/CLI与验收表保持当前边界。
 - 59fe8c4后同范围全量静态suite再次通过：5Python/4shell+wrapper/10heredoc/4plist、workflow6脚本与工具链/两分支/3产物、81双语键/92lookup、UIKit/字体、8Markdown/链接、十类Mac入口/注入syntax gate、四份生产抽取逐字比对、括号与diff。FrontBoard10类新增边界和原preamble动态元数据增量仅静态核验，未编译或执行原生/UI/设备代码。现有四页异步/预览/分享、固定ipsw writer与打包来源继续审阅，未为尚无证据的疑虑改动。

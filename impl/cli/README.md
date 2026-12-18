@@ -392,6 +392,12 @@ diagnostics and declarations outside that protocol keep their normal warning set
 Apple libobjc's protocol_copyPropertyList2 does not return optional property descriptors.
 Available optional getter/setter method descriptions are emitted under @optional; missing
 property attributes cannot be reconstructed from those method signatures alone.
+An object setter listed in a different requirement section from its available property
+keeps that method's runtime requirement and +/- scope. Its parameter uses the accepted
+property type, with a comment and warning explaining the recovery. Omitting it would
+let Clang synthesize the property's requirement; emitting its erased id parameter could
+conflict with a named-object property. Same-section setters continue to use the property
+declaration, and duplicate method entries do not add duplicate declarations.
 Missing property type metadata, invalid custom accessors and an exceeded attribute
 limit produce warnings alongside declarable fallbacks, rather than silent omissions.
 Repeated type attributes keep the first encoding, matching libobjc's attribute

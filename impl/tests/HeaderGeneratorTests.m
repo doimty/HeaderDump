@@ -454,12 +454,25 @@ int main(int argc,const char *argv[]){
         Check(setterProperties!=nil,@"Allocate protocol with object setter edge cases");
         if(setterProperties){
             RegisterSetterMetadata(Nil,setterProperties);
+            // A required property can have an explicitly optional setter. Its
+            // erased runtime parameter must be recovered without moving that
+            // method to the property's requirement or the other +/- scope.
+            for(unsigned instance=0;instance<2;instance++)for(unsigned custom=0;custom<2;custom++){
+                NSString *name=[NSString stringWithFormat:@"hd_optional%@%@Object",instance?@"Instance":@"Class",custom?@"Custom":@"Default"];
+                NSString *setter=custom?[name stringByAppendingString:@"Setter:"]:[NSString stringWithFormat:@"set%@%@:",[name substringToIndex:1].uppercaseString,[name substringFromIndex:1]];
+                objc_property_attribute_t attributes[]={{"T","@\"NSString\""},{"N",""},{"C",""},{"S",setter.UTF8String}};
+                protocol_addProperty(setterProperties,name.UTF8String,attributes,custom?4:3,YES,instance);
+                protocol_addMethodDescription(setterProperties,sel_registerName(setter.UTF8String),"v@:@",NO,instance);
+                protocol_addMethodDescription(setterProperties,sel_registerName(setter.UTF8String),"v@:@",NO,instance);
+                protocol_addMethodDescription(setterProperties,sel_registerName(setter.UTF8String),"v@:@",NO,!instance);
+            }
             objc_property_attribute_t first[]={{"T","i"},{"N",""},{"R",""}};
             objc_property_attribute_t duplicate[]={{"T","@\"NSString\""},{"N",""},{"C",""},{"S","hd_duplicateObjectSetter:"}};
             protocol_addProperty(setterProperties,"hd_duplicateSetterProperty",first,3,YES,YES);
             protocol_addProperty(setterProperties,"hd_duplicateSetterProperty",duplicate,4,YES,YES);
             protocol_addMethodDescription(setterProperties,sel_registerName("hd_duplicateObjectSetter:"),"v@:@",YES,YES);
             objc_registerProtocol(setterProperties);
+            Check(protocol_getProperty(setterProperties,"hd_optionalInstanceDefaultObject",YES,YES)!=NULL && protocol_getMethodDescription(setterProperties,sel_registerName("setHd_optionalInstanceDefaultObject:"),NO,YES).name!=NULL && protocol_getMethodDescription(setterProperties,sel_registerName("setHd_optionalInstanceDefaultObject:"),YES,YES).name==NULL,@"The fixture really has a required object property and an optional-only setter description");
             Check(class_addProtocol(HDGeneratorBase.class,setterProperties),@"Adopt setter-edge protocol for production generation");
         }
         Protocol *duplicates=objc_allocateProtocol("HDGeneratorDuplicateProperties");
@@ -555,6 +568,17 @@ int main(int argc,const char *argv[]){
         Check([classHeader containsString:@"getter=displayTitle"] && [classHeader containsString:@"setter=renameTitle:"] && [classHeader containsString:@"nonatomic"] && [classHeader containsString:@"copy"],@"Custom property attributes");
         Check(![classHeader containsString:@"\n- (void)renameTitle:(id)"] && ![classHeader containsString:@"\n- (void)setDelegate:(id)"],@"Accepted named-object properties declare their setters without conflicting erased id signatures");
         NSString *setterHeader=read(@"HDGeneratorSetterProperties-Protocol.h");
+        for(unsigned instance=0;instance<2;instance++)for(unsigned custom=0;custom<2;custom++){
+            NSString *name=[NSString stringWithFormat:@"hd_optional%@%@Object",instance?@"Instance":@"Class",custom?@"Custom":@"Default"];
+            NSString *setter=custom?[name stringByAppendingString:@"Setter:"]:[NSString stringWithFormat:@"set%@%@:",[name substringToIndex:1].uppercaseString,[name substringFromIndex:1]];
+            NSString *declaration=[NSString stringWithFormat:@"%c (void)%@(NSString *)arg1;",instance?'-':'+',setter];
+            NSRange location=[setterHeader rangeOfString:declaration];
+            NSString *prefix=location.location==NSNotFound?@"":[setterHeader substringToIndex:location.location];
+            NSRange required=[prefix rangeOfString:@"@required\n" options:NSBackwardsSearch],optional=[prefix rangeOfString:@"@optional\n" options:NSBackwardsSearch];
+            Check(PropertyCount(setterHeader,name)==1 && location.location!=NSNotFound && [setterHeader componentsSeparatedByString:declaration].count==2 && optional.location!=NSNotFound && (required.location==NSNotFound || optional.location>required.location),@"Default/custom object setters preserve one typed optional declaration for both instance and class properties");
+            Check([setterHeader containsString:[NSString stringWithFormat:@"\n%c (void)%@(id)arg1;",instance?'+':'-',setter]],@"A matching selector in the opposite class/instance scope keeps its independent erased runtime type");
+            Check([[summary[@"warnings"] componentsJoinedByString:@"\n"] containsString:[NSString stringWithFormat:@"Protocol HDGeneratorSetterProperties setter %@ has a different requirement than its property",setter]],@"Requirement/type recovery reports its protocol and setter");
+        }
         for(NSString *header in @[classHeader,setterHeader]){
             for(NSString *selector in @[@"hd_omittedPropertySetter",@"hd_omittedDeallocSetter",@"hd_readonlyObjectSetter",@"hd_spareObjectSetter"])
                 Check([header containsString:[NSString stringWithFormat:@"\n- (void)%@:(id)arg1;",selector]],@"Omitted properties, readonly metadata and ignored accessor attributes do not hide independent runtime methods");
