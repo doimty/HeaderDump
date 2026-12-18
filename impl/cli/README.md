@@ -178,6 +178,18 @@ Experimental decryption checks cancellation during process enumeration, executab
 SC_Info copy and page writes, and before executable mapping/decryption. It cannot
 interrupt a kernel call already in progress; normal cancellation unwinds the private
 staging tree and removes an incomplete decrypted copy.
+If the first staged executable mmap or encrypted remap fails with EPERM, hdump
+checks CS_DEBUGGED and, if needed, uses a private child with only PT_TRACE_ME and
+_exit before checking the actual parent flag. Permission preparation polls waitpid
+with a two-second monotonic deadline and cancellation checks. Stopped/failed children
+cannot authorize a retry; pending children are killed individually and reaped before
+staging cleanup. A reaped PID is never signalled. The original mapping/remap error is
+retained alongside setup failures (77 denied, 124 preparation timeout, 71 system
+failure; cancellation keeps 128+signal). No private ptrace header is required.
+This guard cannot interrupt a kernel call or force the killed child's reap to return.
+The Mac fixture extracts this exact helper and substitutes process/syscall boundaries
+for 19 status, cancellation, wait, cleanup and late-completion cases; it never runs
+ptrace, fork or encrypted mappings. Actual AMFI/PPL behavior remains unverified.
 ZIP creation enumerates input incrementally, reports enumeration failures, and checks
 cancellation between entries and read chunks. Root and child directories have explicit
 UTF-8 entries with Unix/DOS directory attributes, so empty folders survive extraction;

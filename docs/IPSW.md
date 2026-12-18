@@ -19,6 +19,15 @@ root 在 `.hdump-decrypted/.stage-<随机值>/<原 BundleDirName>/` 中创建新
 `cryptid=0`），再交给 mobile worker 调用 ipsw。iOS 15.1.1 Dopamine RootHide/PPL 曾因直接映射
 原主程序触发 PMAP_CS 内核 panic，详情见 `DEVLOG.md`；当前 staging 缓解的设备安全性仍未验证。
 
+设备另报暂存副本的可执行映射被AMFI以EPERM拒绝。只有首次`mmap`/`mremap_encrypted`
+返回EPERM时，才尝试查询当前进程的`CS_DEBUGGED`；尚无该标志时fork一个仅执行
+`PT_TRACE_ME` syscall与`_exit`的私有子进程，再查询父进程的实际标志后最多重试一次。
+不依赖公开iPhoneOS SDK缺失的`sys/ptrace.h`。权限准备的等待使用两秒单调时钟期限，检查
+取消，非正常退出/trace stop不视为成功；超时或取消先终止并回收该私有子进程，再由既有路径
+清理暂存树。错误保留最初映射/解密的原因并附权限准备失败，权限拒绝77、准备超时124、
+系统调用失败71，取消仍为实际130/143。该期限不宣称能中断不返回的内核调用或强制终止后的
+回收；AMFI/PPL是否允许此路径仍需对应新deb上机验证。
+
 ## 固定版本与编译
 
 源码固定为 `https://github.com/blacktop/ipsw.git` 的发布标签 **v3.1.600**，不跟随

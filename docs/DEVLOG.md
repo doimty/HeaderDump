@@ -1,4 +1,10 @@
 # DEVLOG
+## 模块：FairPlay权限准备的SDK兼容、取消与子进程收尾（2026-12-18 CST）
+- `8f10b38`已deploy key非force推送。审阅b16e4d3的新CS_DEBUGGED路径，确认直接导入sys/ptrace.h（公开iPhoneOS16.5 SDK文件清单不含它），以及阻塞waitpid忽略取消且不检查是否真的退出；XNU的traced child即使没有WUNTRACED也会报告stop。只读核对apple-oss-distributions/xnu的xnu-8019.41.5：mach_process.c中PT_TRACE_ME对父子调用cs_allow_invalid，kern_cs.c设置CS_DEBUGGED仍受MAC/PPL检查，ptrace.h中请求值为0；不能仅凭上游机制宣布设备可用。
+- 移除私有头，按固定syscall ABI定义HD_PT_TRACE_ME=0；fork child仅syscall/_exit并传回成功/失败，不接触ObjC/dispatch。父进程在两秒单调期限内WNOHANG轮询，检查取消/实际退出/最终CS_DEBUGGED与同一期限；trace stop、wait异常、超时或取消先SIGKILL私有child再wait回收，ECHILD/已reap身份不再kill，不发进程组信号。强制结束后的回收与内核调用本身仍可能阻塞，不宣称两秒是所有内核操作的硬上限。
+- mmap/mremap首次EPERM最多准备后重试一次；重试前检查取消。先保存最初映射/重映射错误，权限准备的其他syscall不再把它覆盖成Success/无关errno；附准备失败原因并返回拒绝77、准备超时124、系统错误71，原始格式65与实际取消130/143保留，既有finally暂存/不完整副本清理保持。
+- 新Mac DecryptPermissionTests仅对精确抽取的生产helper替换csops/fork/waitpid/kill/clock/nanosleep边界，覆盖已有标志、先取消/查询中取消、查询失败/fork失败、子成功/拒绝/信号/stop/ECHILD/wait错误/EINTR、等待超时/取消、reap时取消/跨期、最终查询迟到/失败/仍无flag共19场景；没有实际fork/ptrace/mmap。脚本语法、Python AST、抽取逐字比对、替换宏范围、状态/调用与diff静态检查通过，未编译执行原生回归或设备程序。IPSW/CLI/验收表记录实际限制，仍待新deb/两报告与原机复验，不触发旧成功构建、不合main，goal active。
+
 ## 模块：应用退出后缺少注入完成记录的可达诊断（2026-12-18 CST）
 - 换机后确认本地feat/v0.1/b08bfd7干净，deploy key fetch发现远端领先b16e4d3，已ff-only接入并保留原提交；main仍9e51db2。新增真机日志属于旧安装包b0351e3的同步constructor，不把它写成当前异步实现复验失败；VALIDATION已明确区分，未触发构建。
 - 通读新增worker诊断后确认：真实启动崩溃没有.terminal时，前置HDRuntimeTerminalError先return，后面的done缺失提示不可达。现对终态70分支仅在lstat确认.terminal不存在时给出可执行文件名、注入未运行/启动崩溃、查看设备日志及CLI/runtime同包提示；有效终态后缺done同样处理。lstat不跟随悬空链接，坏JSON/其他I/O诊断保留65/74，pending/不一致终态仍失败，timeout优先124，成功授权流程不变。

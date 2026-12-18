@@ -9,16 +9,17 @@
 #include <limits.h>
 #include <mach-o/fat.h>
 #include <mach-o/loader.h>
+#include <signal.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
-#include <sys/ptrace.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/sysctl.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 // libproc is exported by libSystem but is absent from some iOS SDK header sets.
@@ -35,10 +36,18 @@ extern int mremap_encrypted(void *,size_t,uint32_t,uint32_t,uint32_t) __attribut
 extern int csops(pid_t,unsigned int,void *,size_t);
 #define HD_CS_OPS_STATUS 0
 #define HD_CS_DEBUGGED 0x10000000
+// XNU bsd/sys/ptrace.h: PT_TRACE_ME is 0. That private header is absent
+// from public iPhoneOS SDKs; use the syscall ABI without importing it.
+#define HD_PT_TRACE_ME 0
 
 static BOOL HDDecryptCancelled(void) {
     if(!HDInterrupted())return NO;
     errno=ECANCELED;return YES;
+}
+static double HDDecryptClock(void) {
+    struct timespec time;
+    if(clock_gettime(CLOCK_MONOTONIC,&time)!=0)return -1;
+    return (double)time.tv_sec+(double)time.tv_nsec/1e9;
 }
 
 // The staged copy of an App Store binary is not a trusted main executable, so
@@ -47,15 +56,56 @@ static BOOL HDDecryptCancelled(void) {
 // that declares itself traced (PT_TRACE_ME), which marks this process as its
 // debugger.
 static BOOL HDDecryptAllowExecutablePages(void) {
+    if(HDDecryptCancelled())return NO;
     uint32_t flags=0;
-    if(csops(getpid(),HD_CS_OPS_STATUS,&flags,sizeof(flags))==0 && (flags&HD_CS_DEBUGGED))return YES;
+    if(csops(getpid(),HD_CS_OPS_STATUS,&flags,sizeof(flags))!=0)return NO;
+    if(flags&HD_CS_DEBUGGED)return !HDDecryptCancelled();
+    double deadline=HDDecryptClock();if(deadline<0)return NO;deadline+=2;
+    if(HDDecryptCancelled())return NO;
     pid_t child=fork();
     if(child<0)return NO;
-    if(child==0){syscall(SYS_ptrace,PT_TRACE_ME,0,0,0);_exit(0);}
-    int status=0;
-    while(waitpid(child,&status,0)<0 && errno==EINTR){}
+    // No Objective-C/libdispatch work is safe in this forked child.
+    if(child==0)_exit(syscall(SYS_ptrace,HD_PT_TRACE_ME,0,0,0)==0?0:1);
+    int status=0,failure=0;BOOL reaped=NO;
+    for(;;){
+        if(HDDecryptCancelled()){failure=ECANCELED;break;}
+        double now=HDDecryptClock();
+        if(now<0){failure=errno;break;}
+        if(now>=deadline){failure=ETIMEDOUT;break;}
+        pid_t result=waitpid(child,&status,WNOHANG);
+        if(result==child){
+            reaped=WIFEXITED(status) || WIFSIGNALED(status);
+            // A traced stop can be reported without WUNTRACED. It is not a
+            // completed child, even if its parent already has CS_DEBUGGED.
+            if(!reaped)failure=EIO;
+            else if(!WIFEXITED(status) || WEXITSTATUS(status)!=0)failure=EPERM;
+            break;
+        }
+        if(result<0){
+            if(errno==EINTR)continue;
+            failure=errno;reaped=failure==ECHILD;break;
+        }
+        struct timespec delay={.tv_sec=0,.tv_nsec=10000000};nanosleep(&delay,NULL);
+    }
+    if(!reaped){
+        // Kill only this private child, never the supervisor's process group.
+        kill(child,SIGKILL);
+        for(;;){
+            pid_t result=waitpid(child,&status,0);
+            if(result<0 && errno==EINTR)continue;
+            if(result==child && !WIFEXITED(status) && !WIFSIGNALED(status))continue;
+            break;
+        }
+    }
+    if(HDDecryptCancelled())return NO;
+    if(failure){errno=failure;return NO;}
     flags=0;
-    return csops(getpid(),HD_CS_OPS_STATUS,&flags,sizeof(flags))==0 && (flags&HD_CS_DEBUGGED);
+    if(csops(getpid(),HD_CS_OPS_STATUS,&flags,sizeof(flags))!=0)return NO;
+    if(HDDecryptCancelled())return NO;
+    double now=HDDecryptClock();if(now<0)return NO;
+    if(now>=deadline){errno=ETIMEDOUT;return NO;}
+    if(!(flags&HD_CS_DEBUGGED)){errno=EPERM;return NO;}
+    return YES;
 }
 
 int HDArm64SliceRank(uint32_t subtype) {
@@ -158,7 +208,7 @@ BOOL HDDecryptMachO(NSString *src,NSString *dst,NSError **error) {
     if(geteuid()!=0){if(error)*error=HDError(77,@"FairPlay decryption requires the root supervisor (install hdump setuid root).");return NO;}
     if(HDDecryptCancelled()){if(error)*error=HDError(HDInterruptionStatus(),@"Export interrupted before FairPlay decryption.");return NO;}
     int input=-1,output=-1,parent=-1,stage=-1,sourceBundle=-1,stagedBundle=-1,scInfo=-1,stagedInfo=-1,stagedInput=-1,stagedOutput=-1;
-    void *mapping=MAP_FAILED;size_t mapLength=0,cryptDelta=0;BOOL ok=NO,created=NO,stageCreated=NO;
+    void *mapping=MAP_FAILED;size_t mapLength=0,cryptDelta=0;BOOL ok=NO,created=NO,stageCreated=NO;int permissionError=0;
     NSString *failure=@"Invalid or unsupported arm64/arm64e Mach-O.";
     NSString *bundle=nil,*stageName=nil;NSError *preflightError=nil;
     struct stat st;uint64_t base=0,sliceSize=0,fileSize=0,cryptField=0;uint32_t magic=0;
@@ -251,16 +301,22 @@ BOOL HDDecryptMachO(NSString *src,NSString *dst,NSError **error) {
             // by mremap_encrypted) also requires VM_PROT_EXECUTE on the mapping, so a
             // read-only fallback cannot work.
             mapping=mmap(NULL,mapLength,PROT_READ|PROT_EXEC,MAP_PRIVATE,stagedInput,(off_t)aligned);
-            if(mapping==MAP_FAILED && errno==EPERM && HDDecryptAllowExecutablePages())
+            if(mapping==MAP_FAILED){
+                int saved=errno;failure=[NSString stringWithFormat:@"Cannot map encrypted pages: %s",strerror(saved)];
+                if(saved!=EPERM)goto finish;
+                if(!HDDecryptAllowExecutablePages()){permissionError=errno;goto finish;}
+                if(HDDecryptCancelled())goto finish;
                 mapping=mmap(NULL,mapLength,PROT_READ|PROT_EXEC,MAP_PRIVATE,stagedInput,(off_t)aligned);
-            if(mapping==MAP_FAILED){failure=[NSString stringWithFormat:@"Cannot map encrypted pages: %s",strerror(errno)];goto finish;}
-            if(HDDecryptCancelled())goto finish;
-            int rc=0;
-            for(int attempt=0;;attempt++){
-                rc=mremap_encrypted?mremap_encrypted(mapping,mapLength,encryption.cryptid,(uint32_t)header.cputype,(uint32_t)header.cpusubtype):(int)syscall(489,mapping,mapLength,encryption.cryptid,(uint32_t)header.cputype,(uint32_t)header.cpusubtype);
-                if(!rc || errno!=EPERM || attempt || !HDDecryptAllowExecutablePages())break;
+                if(mapping==MAP_FAILED){failure=[NSString stringWithFormat:@"Cannot map encrypted pages: %s",strerror(errno)];goto finish;}
             }
-            if(rc!=0){failure=[NSString stringWithFormat:@"mremap_encrypted failed (rc=%d, cryptid=%u): %s",rc,encryption.cryptid,strerror(errno)];goto finish;}
+            for(int attempt=0;;attempt++){
+                if(HDDecryptCancelled())goto finish;
+                int rc=mremap_encrypted?mremap_encrypted(mapping,mapLength,encryption.cryptid,(uint32_t)header.cputype,(uint32_t)header.cpusubtype):(int)syscall(489,mapping,mapLength,encryption.cryptid,(uint32_t)header.cputype,(uint32_t)header.cpusubtype);
+                if(!rc)break;
+                int saved=errno;failure=[NSString stringWithFormat:@"mremap_encrypted failed (rc=%d, cryptid=%u): %s",rc,encryption.cryptid,strerror(saved)];
+                if(saved!=EPERM || attempt)goto finish;
+                if(!HDDecryptAllowExecutablePages()){permissionError=errno;goto finish;}
+            }
         }
         if(HDDecryptCancelled())goto finish;
         output=openat(parent,dst.lastPathComponent.fileSystemRepresentation,O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC|O_NOFOLLOW,0600);
@@ -291,5 +347,10 @@ BOOL HDDecryptMachO(NSString *src,NSString *dst,NSError **error) {
         if(!ok && created)unlinkat(parent,dst.lastPathComponent.fileSystemRepresentation,0);
         if(parent>=0)close(parent);
     }
-    if(!ok && error)*error=HDInterrupted()?HDError(HDInterruptionStatus(),failure):(preflightError?:HDError(65,[NSString stringWithFormat:@"FairPlay decryption failed for %@: %@",src,failure]));return ok;
+    if(!ok && error){
+        NSInteger code=permissionError?(permissionError==ETIMEDOUT?124:permissionError==EPERM?77:71):65;
+        if(permissionError)failure=[failure stringByAppendingFormat:@"; debug permission setup failed: %s",strerror(permissionError)];
+        *error=HDInterrupted()?HDError(HDInterruptionStatus(),failure):(preflightError?:HDError(code,[NSString stringWithFormat:@"FairPlay decryption failed for %@: %@",src,failure]));
+    }
+    return ok;
 }
