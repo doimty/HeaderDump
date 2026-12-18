@@ -5,6 +5,7 @@
 #import "HDumpModel.h"
 #import "HDumpFiles.h"
 #import "HDumpDecrypt.h"
+#import "HDumpProcess.h"
 #import <mach-o/fat.h>
 #import <libkern/OSByteOrder.h>
 #import <fcntl.h>
@@ -32,6 +33,10 @@ static NSString *HDExecutableName(id value) {
     return name.length && ![name containsString:@"/"] && ![name isEqualToString:@"."] && ![name isEqualToString:@".."] && [name rangeOfCharacterFromSet:[NSCharacterSet controlCharacterSet]].location==NSNotFound?name:nil;
 }
 static NSString *HDHostPathForRead(NSString *path) { return HDHostPath(path); }
+static BOOL HDDiscoveryContinues(NSError **error) {
+    if(!HDInterrupted())return YES;
+    if(error)*error=HDError(HDInterruptionStatus(),@"Image discovery interrupted.");return NO;
+}
 static NSString *HDCanonicalExistingPath(NSString *path) {
     char buffer[PATH_MAX];
     if(realpath(HDHostPath(path).fileSystemRepresentation,buffer))return HDRealPath(@(buffer));
@@ -140,6 +145,7 @@ static NSArray<NSString *> *HDAppRoots(void) {
 }
 
 static BOOL HDWalkApps(NSString *directory, NSMutableArray<HDumpApp *> *result, NSUInteger depth, BOOL optional, NSError **error) {
+    if(!HDDiscoveryContinues(error))return NO;
     NSString *view = HDHostPathForRead(directory);
     NSFileManager *fm = NSFileManager.defaultManager;
     // RootHide may expose an application root through a compatibility link;
@@ -156,9 +162,11 @@ static BOOL HDWalkApps(NSString *directory, NSMutableArray<HDumpApp *> *result, 
     if(depth>5)return YES;
     NSError *readError=nil;
     NSArray<NSString *> *entries = [[fm contentsOfDirectoryAtPath:view error:&readError] sortedArrayUsingSelector:@selector(compare:)];
+    if(!HDDiscoveryContinues(error))return NO;
     if(!entries && depth>0)return YES;
     if(!entries){if(error)*error=HDError(74,[NSString stringWithFormat:@"Cannot enumerate application directory %@: %@",directory,readError.localizedDescription?:@"Read failed"]);return NO;}
     for (NSString *entry in entries) {
+        if(!HDDiscoveryContinues(error))return NO;
         if ([entry hasPrefix:@"."]) continue;
         NSString *candidate = [view stringByAppendingPathComponent:entry];
         struct stat st;
@@ -191,20 +199,31 @@ static BOOL HDWalkApps(NSString *directory, NSMutableArray<HDumpApp *> *result, 
 }
 
 NSArray<HDumpApp *> *HDInstalledApps(NSError **error) {
+    if(!HDDiscoveryContinues(error))return nil;
     NSMutableArray<HDumpApp *> *apps = [NSMutableArray array];
     for (NSString *root in HDAppRoots())if(!HDWalkApps(root,apps,0,YES,error))return nil;
     NSMutableDictionary<NSString *, HDumpApp *> *unique = [NSMutableDictionary dictionary];
-    for (HDumpApp *app in apps) if (!unique[app.bundleID]) unique[app.bundleID] = app;
+    for (HDumpApp *app in apps) {
+        if(!HDDiscoveryContinues(error))return nil;
+        if(!unique[app.bundleID])unique[app.bundleID]=app;
+    }
     NSArray *sorted = [unique.allValues sortedArrayUsingComparator:^NSComparisonResult(HDumpApp *a, HDumpApp *b) {
         return [a.bundleID localizedCaseInsensitiveCompare:b.bundleID];
     }];
-    return sorted;
+    return HDDiscoveryContinues(error)?sorted:nil;
 }
 
 HDumpApp *HDResolveApp(NSString *target, NSError **error) {
     NSError *discoveryError=nil;
     NSArray<HDumpApp *> *apps = HDInstalledApps(&discoveryError);
-    for (HDumpApp *app in apps) if ([app.bundleID isEqualToString:target] || [app.path isEqualToString:target] || ([target hasPrefix:@"/"] && [app.path isEqualToString:HDCanonicalExistingPath(target)])) return app;
+    // An explicit path may bypass an unrelated unreadable discovery root, but
+    // cancellation must not fall through and start another round of I/O.
+    if(!HDDiscoveryContinues(error))return nil;
+    for (HDumpApp *app in apps) {
+        if(!HDDiscoveryContinues(error))return nil;
+        if([app.bundleID isEqualToString:target] || [app.path isEqualToString:target] || ([target hasPrefix:@"/"] && [app.path isEqualToString:HDCanonicalExistingPath(target)]))return HDDiscoveryContinues(error)?app:nil;
+    }
+    if(!HDDiscoveryContinues(error))return nil;
     NSString *view = HDHostPathForRead(target);
     BOOL dir = NO;
     if ([[target.pathExtension lowercaseString] isEqualToString:@"app"] && [NSFileManager.defaultManager fileExistsAtPath:view isDirectory:&dir] && dir) {
@@ -219,9 +238,10 @@ HDumpApp *HDResolveApp(NSString *target, NSError **error) {
             app.executable = HDCanonicalExistingPath([view stringByAppendingPathComponent:exeName]);
             uint32_t crypt=0;
             app.encrypted = HDInspectMachO(app.executable,NULL,&crypt,NULL)?(crypt!=0?@YES:@NO):nil;
-            return app;
+            return HDDiscoveryContinues(error)?app:nil;
         }
     }
+    if(!HDDiscoveryContinues(error))return nil;
     if (error) *error = discoveryError?:HDError(66,[NSString stringWithFormat:@"No installed app matches '%@'.",target]);
     return nil;
 }
@@ -281,9 +301,12 @@ static NSArray<NSString *> *HDImageDirectoryEntries(NSString *path,BOOL optional
     return [entries sortedArrayUsingSelector:@selector(compare:)];
 }
 static BOOL HDAddBundleDylibs(NSString *bundle,NSString *host,NSMutableArray<HDumpImage *> *images,NSError **error) {
+    if(!HDDiscoveryContinues(error))return NO;
     NSString *view=HDHostPathForRead(bundle);
-    NSArray *entries=HDImageDirectoryEntries(view,NO,error);if(!entries)return NO;
+    NSArray *entries=HDImageDirectoryEntries(view,NO,error);
+    if(!HDDiscoveryContinues(error) || !entries)return NO;
     for(NSString *entry in entries){
+        if(!HDDiscoveryContinues(error))return NO;
         if(![entry.pathExtension.lowercaseString isEqualToString:@"dylib"])continue;
         NSString *path=[view stringByAppendingPathComponent:entry];struct stat st;
         if(lstat(path.fileSystemRepresentation,&st)!=0)continue;
@@ -292,17 +315,22 @@ static BOOL HDAddBundleDylibs(NSString *bundle,NSString *host,NSMutableArray<HDu
         if(!HDAddImage(images,HDImageBaseName(entry),path,@"dylib",error))return NO;
         if(images.count>before)images.lastObject.hostExecutable=HDCanonicalExistingPath(host);
     }
-    return YES;
+    return HDDiscoveryContinues(error);
 }
 static BOOL HDWalkImages(NSString *root, NSString *host, NSMutableArray<HDumpImage *> *images, NSUInteger depth, BOOL optional, NSError **error) {
+    if(!HDDiscoveryContinues(error))return NO;
     if(!host.length){if(error)*error=HDError(65,@"Application image has no valid executable host.");return NO;}
     // Like the first device build: stop at the depth cap and skip unreadable
     // nested directories; only a broken top-level bundle directory is fatal.
     if(depth>10)return YES;
     NSError *listError=nil;
     NSArray<NSString *> *entries=HDImageDirectoryEntries(root,optional,&listError);
+    // Keep the device's tolerant nested-directory policy for filesystem errors,
+    // while an observed stop always propagates out of the recursive walk.
+    if(!HDDiscoveryContinues(error))return NO;
     if(!entries){if(depth>0)return YES;if(error)*error=listError;return NO;}
     for (NSString *entry in entries) {
+        if(!HDDiscoveryContinues(error))return NO;
         if ([entry hasPrefix:@"."]) continue;
         NSString *path = [root stringByAppendingPathComponent:entry];
         struct stat st;
@@ -339,6 +367,7 @@ static BOOL HDWalkImages(NSString *root, NSString *host, NSMutableArray<HDumpIma
 }
 
 NSArray<HDumpImage *> *HDImagesForApp(HDumpApp *app,NSError **error) {
+    if(!HDDiscoveryContinues(error))return nil;
     NSMutableArray<HDumpImage *> *images = [NSMutableArray array];
     if(!HDInspectMachO(app.executable,NULL,NULL,error))return nil;
     if(!HDAddImage(images, app.executable.lastPathComponent, app.executable, @"main",error))return nil;
@@ -352,7 +381,7 @@ NSArray<HDumpImage *> *HDImagesForApp(HDumpApp *app,NSError **error) {
     NSString *plugins = [app.path stringByAppendingPathComponent:@"PlugIns"];
     if(!HDWalkImages(HDHostPathForRead(plugins),host,images,0,YES,error))return nil;
     if(!HDAddBundleDylibs(app.path,host,images,error))return nil;
-    return images;
+    return HDDiscoveryContinues(error)?images:nil;
 }
 
 NSString *HDSharedCachePath(void) {
@@ -417,6 +446,7 @@ static BOOL HDAddSystemImage(NSMutableDictionary<NSString *,HDumpImage *> *image
     images[path]=image;return YES;
 }
 static BOOL HDSearchSystemTree(NSString *path, NSMutableDictionary<NSString *,HDumpImage *> *images, NSUInteger depth, BOOL optional, NSError **error) {
+    if(!HDDiscoveryContinues(error))return NO;
     NSString *view = HDHostPathForRead(path);
     NSFileManager *fm = NSFileManager.defaultManager;
     struct stat root;
@@ -431,10 +461,12 @@ static BOOL HDSearchSystemTree(NSString *path, NSMutableDictionary<NSString *,HD
     if(depth>8)return YES;
     NSError *failure=nil;
     NSArray *entries=[[fm contentsOfDirectoryAtPath:view error:&failure] sortedArrayUsingSelector:@selector(compare:)];
+    if(!HDDiscoveryContinues(error))return NO;
     // A protected subdirectory deep in a system tree must not hide every other image.
     if(!entries && depth>0)return YES;
     if(!entries){if(error)*error=HDError(74,[NSString stringWithFormat:@"Cannot enumerate system directory %@: %@",path,failure.localizedDescription?:@"Read failed"]);return NO;}
     for (NSString *entry in entries) {
+        if(!HDDiscoveryContinues(error))return NO;
         if ([entry hasPrefix:@"."]) continue;
         NSString *child = [view stringByAppendingPathComponent:entry];
         struct stat st;
@@ -456,33 +488,42 @@ static BOOL HDSearchSystemTree(NSString *path, NSMutableDictionary<NSString *,HD
 }
 
 NSArray<HDumpImage *> *HDSystemImages(NSError **error) {
+    if(!HDDiscoveryContinues(error))return nil;
     NSMutableDictionary<NSString *,HDumpImage *> *images=[NSMutableDictionary dictionary];
-    NSArray *cached=HDSharedCacheImages(error);if(!cached)return nil;
-    for(NSString *path in cached)if(!HDAddSystemImage(images,path,@"shared-cache",error))return nil;
+    NSArray *cached=HDSharedCacheImages(error);
+    if(!HDDiscoveryContinues(error) || !cached)return nil;
+    for(NSString *path in cached){
+        if(!HDDiscoveryContinues(error) || !HDAddSystemImage(images,path,@"shared-cache",error))return nil;
+    }
     for(NSString *root in @[@"/System/Library/Frameworks",@"/System/Library/PrivateFrameworks",@"/usr/lib"])
         if(!HDSearchSystemTree(root,images,0,YES,error))return nil;
-    return [images.allValues sortedArrayUsingComparator:^NSComparisonResult(HDumpImage *a,HDumpImage *b){
+    NSArray *sorted=[images.allValues sortedArrayUsingComparator:^NSComparisonResult(HDumpImage *a,HDumpImage *b){
         NSComparisonResult order=[a.name localizedCaseInsensitiveCompare:b.name];
         return order==NSOrderedSame?[a.path compare:b.path]:order;
     }];
+    return HDDiscoveryContinues(error)?sorted:nil;
 }
 NSString *HDResolveSharedCacheImage(NSString *name,NSError **error) {
     if (!name.length) return nil;
     NSError *discoveryError=nil;NSArray<HDumpImage *> *inventory=HDSystemImages(&discoveryError);
+    if(!HDDiscoveryContinues(error))return nil;
     // A short name cannot be proven unique from a failed inventory. Explicit
     // install paths can still be resolved independently of another root's error.
     if(!inventory && !name.isAbsolutePath){if(error)*error=discoveryError;return nil;}
     NSMutableOrderedSet<NSString *> *matches=[NSMutableOrderedSet orderedSet];
     for(HDumpImage *image in inventory){
+        if(!HDDiscoveryContinues(error))return nil;
         if([image.path isEqualToString:name])return image.path;
         if(HDMatchesImageName(image.path,name))[matches addObject:image.path];
     }
     uint32_t count = _dyld_image_count();
     for (uint32_t i = 0; i < count; i++) {
+        if(!HDDiscoveryContinues(error))return nil;
         const char *p = _dyld_get_image_name(i);
         if(p && [@(p) isEqualToString:name])return @(p);
         if(p && HDMatchesImageName(@(p),name))[matches addObject:@(p)];
     }
+    if(!HDDiscoveryContinues(error))return nil;
     if(matches.count==1)return matches.firstObject;
     if(matches.count>1){
         if(error)*error=HDError(64,[NSString stringWithFormat:@"Image name '%@' is ambiguous. Use a full path from hdump list system --json.",name]);

@@ -1,4 +1,10 @@
 # DEVLOG
+## 模块：目录发现途中协作取消及dump监听前移（2026-12-18 CST）
+- `225ed20`已deploy key非force推送，工作树随后干净。沿list/UI取消链路继续确认HDumpModel的应用/映像/系统递归与合并原完全不看HDInterrupted；1da4626的监听只能等整份清单返回才消费停止。dump原监听更晚于HDTargetImages，准备阶段停止不能进入这些扫描。
+- 原model加共用HDDiscoveryContinues，目录入口/读取后/逐条、应用去重、缓存清单合并、名称匹配与排序后检查现有信号，返回HeaderDump130/143及明确诊断，不交付部分清单；应用/缓存显式路径解析不把取消当普通发现错误继续回退。保持设备已接入的深层不可读/消失/深度跳过及数量上限，未把取消写入shared-cache dispatch_once或改变缓存API。dump原监听移到参数验证后、目标发现前，发现返回后信号优先于普通错误；HDTargetImages在App解析失败回退前也复查，worker继承环境已由原monitor移除UI开关。
+- 原MachOInspectionTests引入process声明并提供仅此主机程序的信号状态边界，沿已有HDHostPath在选中真实目录/文件转换时设SIGINT或SIGTERM；五入口（apps/显式App/images/system/显式cache路径）×两信号×预先/途中共20组合，断言无结果、130/143与诊断、选中路径恰一次/后续目录未读、预先取消零路径访问。取消后重置信号再读普通两App/三映像/系统清单，原坏根/深度/4096上限等fixture保留，无新编译入口。这里只模拟观察到的信号，不冒充UI socket端到端验证。
+- 专项核对中断错误先于深层跳过/显式fallback、两个dump/list监听入口与worker环境、打包仍同链model+process、host shim非设备链接及20组合/恢复调用。全量静态suite通过5Python AST、4shell/postinst+wrapper、10heredoc、4plist、workflow6脚本/工具链/分支/3产物、82双语键/94lookup、UIKit/字体、8Markdown/链接、十类Mac入口/注入syntax gate、四生产抽取逐字比对、38ObjC/C括号/diff。单次filesystem/Mach-O/shared-cache API或排序要先返回，不承诺固定取消延迟；未编译或执行原生/Swift/UI/设备，新回归/对应deb与报告待CI/设备，不重触发已成功构建、不合main，goal active。
+
 ## 模块：分享入口检查后台删除的路径（2026-12-18 CST）
 - 接续从干净ec864dd核对feat/v0.1，deploy key fetch后本地/远端0/0，未切换分支。发现目录分享和公共文件分享原只用canDelete防止运行中导出，未查pendingDeletions；已确认的后台递归删除仍可与同树的新分享同时开始，归档成功回调也只复查导出状态。
 - 在ExportFiles加小型checkShareAllowed，复用原canDelete及isBeingDeleted，分别保留导出中/删除中的现有双语诊断。目录归档前检查一次，成功回调呈现前再次检查原目录；公共share覆盖预览头文件、保存的ZIP行与临时快照，先检查状态再lstat当前文件。回调拒绝/公共入口失败时清理本进程拥有的精确临时快照，不按文件名猜归属；登记/检查/清理保持主队列，不在后台读删除表。

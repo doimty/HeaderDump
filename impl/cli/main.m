@@ -66,6 +66,7 @@ static NSString *HDEnclosingApp(NSString *path) {
 static NSArray<HDumpImage *> *HDTargetImages(NSString *target,BOOL *cache,NSError **error) {
     *cache=NO;
     NSError *appError=nil;HDumpApp *app=HDResolveApp(target,&appError);
+    if(HDInterrupted()){if(error)*error=HDError(HDInterruptionStatus(),@"Image discovery interrupted.");return nil;}
     if(app)return HDImagesForApp(app,error);
     NSString *path=target;
     if([path.pathExtension.lowercaseString isEqualToString:@"framework"] || [path.pathExtension.lowercaseString isEqualToString:@"appex"]){
@@ -325,7 +326,12 @@ static int HDMain(int argc,const char *argv[]) {
     }
     if(![launcher isEqualToString:@"auto"] && ![launcher isEqualToString:@"spawn"] && ![launcher isEqualToString:@"fbs"])return HDFail(HDError(64,@"--launcher must be auto, spawn, or fbs."));
     if(!target.length || (! [mode isEqualToString:@"runtime"] && ![mode isEqualToString:@"ipsw"]))return HDFail(HDError(64,@"Specify dump --mode runtime|ipsw <target>."));
-    BOOL cache=NO;NSArray<HDumpImage *> *images=HDTargetImages(target,&cache,&error);if(!images)return HDFail(error);
+    // Target discovery can walk large application/system trees before the
+    // supervisor starts. Subscribe now; the re-exec worker has no UI switch.
+    if(!HDMonitorCancellation(&error))return HDFail(error);
+    BOOL cache=NO;NSArray<HDumpImage *> *images=HDTargetImages(target,&cache,&error);
+    if(HDInterrupted())return HDFail(HDError(HDInterruptionStatus(),@"Image discovery interrupted."));
+    if(!images)return HDFail(error);
     if(filter){NSMutableArray *selected=[NSMutableArray array];for(HDumpImage *image in images)if([image.name isEqualToString:filter]||[image.path isEqualToString:filter]||[image.path.lastPathComponent isEqualToString:filter])[selected addObject:image];if(selected.count!=1)return HDFail(HDError(64,@"--image must match exactly one image name or full image path."));images=selected;}
     if(!images.count)return HDFail(HDError(66,@"Target contains no readable Mach-O images."));
     if(!output)output=HDDefaultOutputPath(target.lastPathComponent.stringByDeletingPathExtension,mode);
@@ -355,7 +361,6 @@ static int HDMain(int argc,const char *argv[]) {
         int code=0;@try{code=HDDumpWorker(mode,target,output,requests,jobs,cachePath,searchPath,zip,decrypt,3);}@catch(NSException *exception){code=HDFail(HDError(70,exception.reason));}
         close(3);fflush(NULL);return code;
     }
-    if(!HDMonitorCancellation(&error))return HDFail(error);
     if([mode isEqualToString:@"ipsw"] && !cache && !HDPrepareStaticRequests(requests,output,YES,decrypt,&error))return HDFail(error);
     if(HDInterrupted())return HDFail(HDError(HDInterruptionStatus(),@"Export interrupted."));
     char self[4096];uint32_t selfSize=sizeof(self);if(_NSGetExecutablePath(self,&selfSize)!=0)return HDFail(HDError(71,@"Cannot resolve hdump executable path."));

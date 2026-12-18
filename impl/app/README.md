@@ -25,6 +25,11 @@ List commands subscribe to the same stdin cancellation socket as exports before
 discovering or formatting results. A failed list-pipe read therefore reaches their
 existing interruption checks instead of leaving that socket unobserved; cancellation
 is cooperative and cannot interrupt a filesystem/runtime call already in progress.
+Dump also subscribes before target discovery. Application/image/system directory
+walks check the existing signal state between entries and directories, return no
+partial list after a stop, and prevent cancelled resolution from continuing through
+an explicit-path fallback. Sorting and a shared-cache/filesystem/Mach-O call already
+in progress must finish before another check; cancellation has no fixed latency.
 
 `jbroot("/usr/bin/hdump")` locates the tool, with `/var/jb/usr/bin/hdump` fallback.
 The bridge translates host filesystem views through `/rootfs` when RootHide exposes it,

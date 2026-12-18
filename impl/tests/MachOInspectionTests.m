@@ -1,6 +1,7 @@
 #import <Foundation/Foundation.h>
 #import "HDumpModel.h"
 #import "HDumpFiles.h"
+#import "HDumpProcess.h"
 #include <libkern/OSByteOrder.h>
 #include <mach-o/fat.h>
 #include <mach-o/loader.h>
@@ -8,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <signal.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -23,10 +25,22 @@ NSError *HDError(NSInteger code,NSString *message) {return [NSError errorWithDom
 static NSString *applicationRoot;
 static NSDictionary<NSString *,NSString *> *systemRoots;
 static NSDictionary<NSString *,NSString *> *cachePaths;
+// Only the existing signal-state boundary is substituted. A selected real
+// filesystem-view lookup observes cancellation while a traversal is active.
+static int discoverySignal,cancelWithSignal;
+static NSString *cancelAtPath,*unvisitedPath;
+static NSUInteger cancellationTriggers,unvisitedReads,discoveryPathReads;
+BOOL HDInterrupted(void){return discoverySignal!=0;}
+int HDInterruptionStatus(void){return discoverySignal?128+discoverySignal:143;}
 // The parent observes a real directory; only the recursive read sees the
 // missing/replaced path. No runtime API or stat implementation is substituted.
 static NSString *changingSubtree,*changedView;
 NSString *HDHostPath(NSString *path) {
+    discoveryPathReads++;
+    if([path isEqualToString:unvisitedPath])unvisitedReads++;
+    if(cancelAtPath && [path isEqualToString:cancelAtPath]){
+        discoverySignal=cancelWithSignal;cancelAtPath=nil;cancellationTriggers++;
+    }
     if(cachePaths[path])return cachePaths[path];
     if(changingSubtree && [path isEqualToString:changingSubtree])return changedView;
     if(applicationRoot && [@[@"/Applications",@"/private/var/containers/Bundle/Application",@"/var/containers/Bundle/Application"] containsObject:path])
@@ -256,6 +270,65 @@ static void CheckAppImages(NSString *root){
     Check([fm removeItemAtPath:frameworks error:nil] && [fm removeItemAtPath:app.executable error:nil],@"Remove limit and main fixtures");
     error=nil;Check(HDImagesForApp(app,&error)==nil && error.code==65,@"Missing main cannot turn frameworks into the main image");
 }
+static void ArmDiscoveryCancellation(NSString *path,NSString *later,int signal){
+    discoverySignal=0;cancelWithSignal=signal;cancelAtPath=path;unvisitedPath=later;
+    cancellationTriggers=unvisitedReads=discoveryPathReads=0;
+}
+static void CheckCancelledDiscovery(id result,NSError *error,int signal,BOOL duringWalk){
+    Check(!result && [error.domain isEqualToString:@"HeaderDump"] && error.code==128+signal && [error.localizedDescription containsString:@"discovery interrupted"],@"Cancelled discovery returns no partial inventory or explicit-path fallback and preserves SIGINT/SIGTERM status");
+    Check(cancellationTriggers==(duringWalk?1u:0u) && unvisitedReads==0,@"The selected real path observes cancellation exactly once and a later sibling is never inspected");
+    if(!duringWalk)Check(discoveryPathReads==0,@"A previously cancelled discovery performs no filesystem-view lookup");
+    discoverySignal=0;cancelAtPath=nil;unvisitedPath=nil;
+}
+static void CheckDiscoveryCancellation(NSString *root){
+    char resolved[PATH_MAX];
+    if(!realpath(Directory(root,@"DiscoveryCancellation").fileSystemRepresentation,resolved)){Check(NO,@"Resolve cancellation fixture root");return;}
+    NSString *directory=@(resolved);
+    applicationRoot=Directory(directory,@"Applications");
+    NSString *firstApps=Directory(applicationRoot,@"A"),*laterApps=Directory(applicationRoot,@"Z");
+    NSString *explicitApp=Directory(firstApps,@"First.app");
+    for(NSString *bundle in @[explicitApp,Directory(laterApps,@"Later.app")]){
+        Check([@{@"CFBundleIdentifier":[@"com.example.headerdump.cancel." stringByAppendingString:bundle.lastPathComponent],@"CFBundleExecutable":@"Fixture"} writeToFile:[bundle stringByAppendingPathComponent:@"Info.plist"] atomically:YES],@"Write cancellable application metadata");
+        Check([Thin(CPU_SUBTYPE_ARM64_ALL,0) writeToFile:[bundle stringByAppendingPathComponent:@"Fixture"] atomically:YES],@"Write cancellable application executable");
+    }
+    NSString *system=Directory(directory,@"System");
+    for(NSString *leaf in @[@"A/First.dylib",@"Z/Later.dylib"]){
+        NSString *path=[system stringByAppendingPathComponent:leaf];Directory(system,leaf.stringByDeletingLastPathComponent);
+        Check([Thin(CPU_SUBTYPE_ARM64_ALL,0) writeToFile:path atomically:YES],@"Write cancellable system image");
+    }
+    systemRoots=@{@"/System/Library/Frameworks":system,@"/System/Library/PrivateFrameworks":[directory stringByAppendingPathComponent:@"MissingPrivate"],@"/usr/lib":[directory stringByAppendingPathComponent:@"MissingLibraries"]};
+    HDumpApp *app=[HDumpApp new];app.path=Directory(directory,@"Images.app");app.executable=[app.path stringByAppendingPathComponent:@"Fixture"];
+    Check([Thin(CPU_SUBTYPE_ARM64_ALL,0) writeToFile:app.executable atomically:YES],@"Write cancellable image-plan main executable");
+    NSString *firstImage=[Directory(app.path,@"Frameworks/A") stringByAppendingPathComponent:@"First.dylib"];
+    NSString *laterImage=[Directory(app.path,@"Frameworks/Z") stringByAppendingPathComponent:@"Later.dylib"];
+    for(NSString *path in @[firstImage,laterImage])Check([Thin(CPU_SUBTYPE_ARM64_ALL,0) writeToFile:path atomically:YES],@"Write cancellable application image");
+    @try{
+        for(NSNumber *number in @[@(SIGINT),@(SIGTERM)])for(unsigned scenario=0;scenario<5;scenario++){
+            int signal=number.intValue;NSError *error=nil;id result=nil;
+            NSString *trigger=scenario<2?firstApps:(scenario==2?firstImage:@"/System/Library/Frameworks/A");
+            NSString *later=scenario<2?laterApps:(scenario==2?laterImage:@"/System/Library/Frameworks/Z");
+            ArmDiscoveryCancellation(trigger,later,signal);
+            if(scenario==0)result=HDInstalledApps(&error);
+            else if(scenario==1)result=HDResolveApp(explicitApp,&error);
+            else if(scenario==2)result=HDImagesForApp(app,&error);
+            else if(scenario==3)result=HDSystemImages(&error);
+            else result=HDResolveSharedCacheImage(@"/System/Library/Frameworks/A/First.dylib",&error);
+            CheckCancelledDiscovery(result,error,signal,YES);
+
+            ArmDiscoveryCancellation(nil,nil,signal);discoverySignal=signal;error=nil;result=nil;
+            if(scenario==0)result=HDInstalledApps(&error);
+            else if(scenario==1)result=HDResolveApp(explicitApp,&error);
+            else if(scenario==2)result=HDImagesForApp(app,&error);
+            else if(scenario==3)result=HDSystemImages(&error);
+            else result=HDResolveSharedCacheImage(@"/System/Library/Frameworks/A/First.dylib",&error);
+            CheckCancelledDiscovery(result,error,signal,NO);
+        }
+        NSError *error=nil;
+        Check(HDInstalledApps(&error).count==2 && error==nil,@"Application inventory remains available after fixture cancellation resets");
+        Check(HDImagesForApp(app,&error).count==3 && error==nil,@"Application image inventory remains complete without cancellation");
+        Check(HDSystemImages(&error)!=nil && error==nil,@"System inventory remains available without caching a cancellation failure");
+    }@finally{discoverySignal=0;cancelAtPath=nil;unvisitedPath=nil;applicationRoot=nil;systemRoots=nil;}
+}
 int main(void) {
     @autoreleasepool {
         NSString *root=[NSTemporaryDirectory() stringByAppendingPathComponent:[@"headerdump-inspect-" stringByAppendingString:NSUUID.UUID.UUIDString]];
@@ -301,6 +374,7 @@ int main(void) {
             CheckAppDiscovery(root);
             CheckSystemDiscovery(root);
             CheckSharedCachePaths(root);
+            CheckDiscoveryCancellation(root);
         } @finally {[NSFileManager.defaultManager removeItemAtPath:root error:nil];}
         fprintf(stderr,"Mach-O inspector: %s (%lu failures)\n",failures?"FAILED":"passed",(unsigned long)failures);
         return failures?1:0;

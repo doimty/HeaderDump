@@ -102,12 +102,22 @@ List/version output checks both flush failures and a previously recorded stream
 error. Text lists also stop at the first failed printf, before another row can
 replace errno. Text/JSON list EPIPE from an early-closing reader exits quietly
 with 0; other stdout failures return 74 with ERR. Version output failures remain 74.
+Discovery now checks SIGINT/SIGTERM at application/image/system directory boundaries,
+between entries, during inventory merging/name matching, and after sorting. It
+returns no partial inventory when cancelled; explicit app/cache-path resolution
+cannot turn that cancellation into a fallback success. Nested unreadable/missing
+directory tolerance and the existing depth/count limits remain in place. The
+shared-cache API call, an individual filesystem/Mach-O call and sorting must return
+before the next cooperative check; no fixed cancellation latency is claimed.
 List commands also consume SIGINT/SIGTERM after inventory calls, between metadata
 and text rows, after JSON serialization and at final output handling. An observed
 interruption returns 130/143 with ERR, taking priority over a simultaneous EPIPE
 or discovery/write error; an in-progress filesystem API must return first.
 Lists also register the optional UI stdin socket before discovery, so the app's
-failed-read cancellation request reaches those same checks. This remains cooperative;
+failed-read cancellation request reaches those same checks. Dump subscribes before
+target discovery too, so Stop Export can be observed before a supervisor/helper
+is launched; a re-exec worker inherits no UI-monitor environment switch.
+This remains cooperative;
 no socket monitor can interrupt an in-progress filesystem call or blocked write.
 The help command checks its stderr output as well and returns 74 if it cannot be written.
 Dump completion also checks the stderr protocol stream. Failed status writes return
